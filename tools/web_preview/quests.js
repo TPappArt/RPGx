@@ -1,0 +1,254 @@
+// RPGx Lab: quests (Lab only so far). Owner, round 6: "Let's add a quest, one of the NPCs in the
+// camp gives it to you. Reward is a warhammer."
+//
+// Quests and their givers are data (tools/asset_gen/quests_data.py → combat_data.json). A quest
+// moves through four stages: 'offered' (the giver shows !), 'active' (you are on it), 'ready' (the
+// goal is met: go back, the giver shows ?) and 'done'. Goals: defeat N of a creature species (wild
+// creatures), of an enemy id or of any bandit of a faction; reach a place; clear a dungeon (bring
+// down its boss). Round 8: quest chains (tools/asset_gen/questlines_data.py, questgen.py): a quest
+// may need others done first (`requires`); a giver offers the first one you can take.
+// 2026-10-26 (owner: "go from one to the other rather than aimlessly wandering"): the main story
+// (tools/asset_gen/story_data.py, `main`) comes first wherever it is on offer; a "talk" step sends you
+// on to someone else: it is done as soon as you take it and handed in to them (`turn_in`).
+// Round 18 (owner, 2026-11-01: "make a bunch more Quests around the map ' find me this item', 'bring back some guy
+// to a camp'"): three more goals. 'find': pick up something lying at a spot out in the land (the world index's
+// quest_spots); 'bring': have N of an item in your bag (wood, ore, pelts...), given over when you hand in;
+// 'escort': someone waits at a spot; talk to them and they follow you; bring them to a place.
+// Round 19 (owner, 2026-11-02: "make secondary quests be available in every town"): a quest with `repeat` (s) is a
+// bounty: handed in, it is on offer again `repeat` seconds of play later (tick()).
+// The log is kept in the save slot (save()/load()).
+// No rendering here: run `node tools/web_preview/test_quests.js`.
+(function (root) {
+  'use strict';
+  const C = root.RPGxCombat || require('./combat.js');
+  const DATA = C.DATA;
+  const QUESTS = DATA.quests || {};
+  const GIVERS = DATA.quest_givers || {};
+  const STAGES = ['offered', 'active', 'ready', 'done'];
+
+  // What a fallen fighter counts as: a creature's species, or an enemy's id.
+  const kindOf = (c) => (c.wild ? c.wild.species : c.id);
+
+  class QuestLog {
+    constructor() {
+      this.state = {};          // quest id -> {stage, count}
+      this.events = [];         // {type: 'quest', what: 'accepted'|'declined'|'progress'|'ready'|'done', id, count?}
+    }
+
+    stage(id) { return (this.state[id] && this.state[id].stage) || 'offered'; }
+    count(id) { return (this.state[id] && this.state[id].count) || 0; }
+
+    // True when every quest this one needs is done (and a bounty is not still waiting to come back).
+    open(id) {
+      const st = this.state[id];
+      if (st && st.wait > 0) return false;
+      return (QUESTS[id].requires || []).every((r) => this.stage(r) === 'done');
+    }
+    // (round 19) time passes: bounties come back
+    tick(dt) { for (const st of Object.values(this.state)) if (st.wait > 0) st.wait = Math.max(0, st.wait - dt); }
+    times(id) { return (this.state[id] && this.state[id].times) || 0; }
+
+    // Who you hand a quest in to: its giver, or for a "talk" step the person it sends you to.
+    static handInTo(id) { return QUESTS[id].turn_in || QUESTS[id].giver; }
+
+    // The quest a giver talks about: one to hand in to them, else one on offer (the main story's
+    // first), else one you are on (the story's first), else the last one done.
+    questOf(giver) {
+      const ids = Object.keys(QUESTS);
+      const mine = ids.filter((q) => QUESTS[q].giver === giver);
+      const main = (q) => !!QUESTS[q].main, own = (q) => !QUESTS[q].repeat;
+      const offered = mine.filter((q) => this.stage(q) === 'offered' && this.open(q));
+      const active = mine.filter((q) => this.stage(q) === 'active');
+      // (round 19: their own work before their bounties, which are always there)
+      return ids.find((q) => this.stage(q) === 'ready' && QuestLog.handInTo(q) === giver) ||
+        offered.find(main) || offered.find(own) || active.find(main) || active.find(own) || offered[0] || active[0] ||
+        mine.filter((q) => this.stage(q) === 'done').pop() || null;
+    }
+    // (round 19) everything else this giver has on offer now, besides `but` (the dialog lists them)
+    alsoOffered(giver, but) {
+      return Object.keys(QUESTS).filter((q) => QUESTS[q].giver === giver && q !== but && this.stage(q) === 'offered' && this.open(q));
+    }
+    // (round 19) 'bounty' when the ! over a giver is for a bounty (drawn in another colour)
+    markerKind(giver) {
+      const id = this.questOf(giver);
+      return id && QUESTS[id].repeat && this.stage(id) === 'offered' ? 'bounty' : '';
+    }
+    // Over the giver's head: '!' a quest to give, '?' come back for the reward, '…' on it, '' nothing.
+    marker(giver) {
+      const id = this.questOf(giver);
+      if (!id) return '';
+      const st = this.stage(id);
+      if (st === 'ready' && QuestLog.handInTo(id) !== giver) return '';
+      return { offered: '!', active: '…', ready: '?', done: '' }[st];
+    }
+
+    accept(id, inv = null) {
+      if (!QUESTS[id] || this.stage(id) !== 'offered' || !this.open(id)) return false;
+      this.state[id] = { stage: 'active', count: 0 };
+      if (inv && QUESTS[id].goal.kind === 'bring') { this.events.push({ type: 'quest', what: 'accepted', id }); this.onBag(inv); return true; }
+      this.events.push({ type: 'quest', what: 'accepted', id });
+      if (QUESTS[id].goal.kind === 'talk') this._step(id, QUESTS[id]);     // go and talk to them: done on the spot
+      return true;
+    }
+
+    // The main story's next step after `id` (for following the story on), or null.
+    nextMain(id) {
+      const q = QUESTS[id];
+      if (!q || !q.main) return null;
+      return Object.keys(QUESTS).find((n) => QUESTS[n].main && (QUESTS[n].requires || []).includes(id)) || null;
+    }
+    // The main story step you are at: one on offer, on, or to hand in (null when it's all done).
+    currentMain() {
+      return Object.keys(QUESTS).find((q) => QUESTS[q].main && this.stage(q) !== 'done' && this.open(q)) || null;
+    }
+    decline(id) {
+      if (QUESTS[id] && this.stage(id) === 'offered') this.events.push({ type: 'quest', what: 'declined', id });
+    }
+
+    // A creature or enemy fell: count it for every quest that wants it (its species or id, or any
+    // bandit of the faction the quest names).
+    onDefeat(combatant) {
+      if (!combatant || combatant.isPlayer) return;
+      const kind = kindOf(combatant), group = combatant.profile && combatant.profile.group;
+      for (const [id, q] of Object.entries(QUESTS)) {
+        if (this.stage(id) !== 'active' || q.goal.kind !== 'defeat') continue;
+        if (q.goal.faction ? q.goal.faction !== group : q.goal.species !== kind) continue;
+        this._step(id, q);
+      }
+    }
+    // You came to a place (world.js Atlas): quests that want you there are met.
+    onReach(placeId) {
+      for (const [id, q] of Object.entries(QUESTS)) {
+        if (this.stage(id) === 'active' && q.goal.kind === 'reach' && q.goal.place === placeId) this._step(id, q);
+      }
+    }
+    // A dungeon's boss fell.
+    onClear(dungeonId) {
+      for (const [id, q] of Object.entries(QUESTS)) {
+        if (this.stage(id) === 'active' && q.goal.kind === 'clear' && q.goal.dungeon === dungeonId) this._step(id, q);
+      }
+    }
+    // (round 18) you picked up what a 'find' quest wants
+    onFind(id) {
+      const q = QUESTS[id];
+      if (q && this.stage(id) === 'active' && q.goal.kind === 'find') this._step(id, q);
+    }
+    // (round 18) an 'escort': you spoke to them and they follow you; they reached the place
+    following(id) { return !!(this.state[id] && this.state[id].following); }
+    meet(id) {
+      const q = QUESTS[id];
+      if (!q || this.stage(id) !== 'active' || q.goal.kind !== 'escort' || this.following(id)) return false;
+      this.state[id].following = true;
+      this.events.push({ type: 'quest', what: 'follow', id });
+      return true;
+    }
+    arrive(id) {
+      const q = QUESTS[id];
+      if (q && this.stage(id) === 'active' && q.goal.kind === 'escort' && this.following(id)) this._step(id, q);
+    }
+    // (round 18) a 'bring' quest counts what is in your bag (and goes back to "on it" if you sell some)
+    onBag(inv) {
+      for (const [id, q] of Object.entries(QUESTS)) {
+        if (q.goal.kind !== 'bring') continue;
+        const st = this.state[id];
+        if (!st || (st.stage !== 'active' && st.stage !== 'ready')) continue;
+        const have = Math.min(q.goal.count, inv.count(q.goal.item));
+        if (have === st.count) continue;
+        const was = st.stage;
+        st.count = have;
+        st.stage = have >= q.goal.count ? 'ready' : 'active';
+        if (st.stage === 'ready' && was !== 'ready') this.events.push({ type: 'quest', what: 'ready', id, count: have });
+        else if (st.stage === 'active') this.events.push({ type: 'quest', what: 'progress', id, count: have });
+      }
+    }
+    _step(id, q) {
+      const st = this.state[id];
+      st.count = Math.min(q.goal.count, st.count + 1);
+      if (st.count >= q.goal.count) { st.stage = 'ready'; this.events.push({ type: 'quest', what: 'ready', id, count: st.count }); }
+      else this.events.push({ type: 'quest', what: 'progress', id, count: st.count });
+    }
+
+    // Round 20 (the path is chosen at the start now): a plain weapon in a quest's reward that your path can't use comes
+    // as your path's weapon nearest it in price (its rarity and bonuses kept); named weapons and everything else as they are.
+    // `inv`: anything with `cls` and `allowed(id)` (inventory.js). The reward's items, as you would get them.
+    rewardItems(id, inv) {
+      const q = QUESTS[id];
+      if (!q) return [];
+      const classes = (DATA.talents && DATA.talents.classes) || {}, P = inv && inv.cls && classes[inv.cls];
+      return q.reward.items.map((x) => {
+        const wid = typeof x === 'string' ? x : x.id, it = DATA.items[wid];
+        if (!P || !it || it.kind !== 'weapon' || (typeof x === 'object' && x.leg) || inv.allowed(wid)) return x;
+        const swap = P.weapons.filter((w) => DATA.items[w]).sort((a, b) => Math.abs(DATA.items[a].price - it.price) - Math.abs(DATA.items[b].price - it.price))[0];
+        return !swap ? x : typeof x === 'string' ? swap : Object.assign({}, x, { id: swap });
+      });
+    }
+
+    // Hand in a finished quest: the reward goes into `inv` (inventory.js) and its experience to
+    // `progress` (progression.js, optional). 'ok', 'full' or 'not_ready'. A reward item is an id or
+    // {id, r, s} for a green or blue piece.
+    handIn(id, inv, progress) {
+      const q = QUESTS[id];
+      if (!q || this.stage(id) !== 'ready') return 'not_ready';
+      if (q.goal.kind === 'bring' && inv.count(q.goal.item) < q.goal.count) { this.onBag(inv); return 'not_ready'; }
+      if (!(inv.fits ? inv.fits(q.reward.items) : inv.bag.length + q.reward.items.length <= DATA.bag_size)) return 'full';   // (round 21b: each in its own bag)
+      if (q.goal.kind === 'bring') inv.remove(q.goal.item, q.goal.count);        // (round 18: what you brought is theirs now)
+      for (const item of this.rewardItems(id, inv)) inv.add(item, 1);
+      inv.coins += q.reward.coins || 0;
+      if (progress && q.reward.xp) progress.gain(q.reward.xp);
+      if (q.repeat) {                                   // (round 19: a bounty: on offer again in a while)
+        this.state[id] = { stage: 'offered', count: 0, wait: q.repeat, times: this.times(id) + 1 };
+        this.events.push({ type: 'quest', what: 'done', id });
+        return 'ok';
+      }
+      this.state[id].stage = 'done';
+      this.events.push({ type: 'quest', what: 'done', id });
+      return 'ok';
+    }
+
+    // What the giver says at a stage ('offer', 'accepted', 'active', 'ready', 'full', 'done', …).
+    say(id, key) {
+      const q = QUESTS[id], total = q.goal.count, count = this.count(id);
+      return (q.talk[key] || '').replace(/\{left\}/g, String(total - count)).replace(/\{count\}/g, String(count)).replace(/\{total\}/g, String(total))
+        .replace(/^(\d)/, (d) => ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][+d]);
+    }
+
+    // For the tracker under your health: quests you are on, with their progress.
+    tracked() {
+      const out = [];
+      for (const [id, q] of Object.entries(QUESTS)) {
+        const st = this.stage(id);
+        if (st !== 'active' && st !== 'ready') continue;
+        const to = QuestLog.handInTo(id);
+        const label = q.goal.kind === 'escort' && this.following(id) && q.goal.label_follow ? q.goal.label_follow : q.goal.label;
+        out.push({ id, name: q.name, ready: st === 'ready', count: this.count(id), total: q.goal.count, label,
+          giver: GIVERS[to] ? GIVERS[to].name : '', back: to === q.giver, main: !!q.main, kind: q.goal.kind,
+          chain: q.line_name ? `${q.line_name} ${q.step} / ${q.of}` : '' });
+      }
+      return out.sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+    }
+
+    save() { return JSON.parse(JSON.stringify(this.state)); }
+
+    static load(saved) {
+      const log = new QuestLog();
+      if (!saved || typeof saved !== 'object') return log;
+      for (const [id, st] of Object.entries(saved)) {
+        if (QUESTS[id] && st && QUESTS[id].repeat && st.stage === 'offered') {       // (round 19: a bounty waiting to come back)
+          log.state[id] = { stage: 'offered', count: 0, wait: Math.max(0, Math.min(QUESTS[id].repeat, Number(st.wait) || 0)), times: Math.max(0, Math.floor(Number(st.times) || 0)) };
+          continue;
+        }
+        if (!QUESTS[id] || !st || STAGES.indexOf(st.stage) < 1) continue;
+        const total = QUESTS[id].goal.count;
+        log.state[id] = { stage: st.stage, count: Math.max(0, Math.min(total, Math.floor(Number(st.count) || 0))) };
+        if (st.following && QUESTS[id].goal.kind === 'escort') log.state[id].following = true;       // (round 18)
+        if (st.times) log.state[id].times = Math.max(0, Math.floor(Number(st.times) || 0));          // (round 19)
+        if (st.stage === 'active' && log.state[id].count >= total) log.state[id].stage = 'ready';
+      }
+      return log;
+    }
+  }
+
+  const api = { QuestLog, QUESTS, GIVERS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.RPGxQuests = api;
+})(typeof window !== 'undefined' ? window : globalThis);

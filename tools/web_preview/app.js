@@ -1,0 +1,7601 @@
+// RPGx Lab: renders the simulation (sim.js + combat.js) with three.js and wires up
+// keyboard/mouse, touch and gamepad. Built into one page by build.py.
+(function () {
+  'use strict';
+  const S = window.RPGxSim;
+  const C = window.RPGxCombat;
+  const WL = window.RPGxWildlife;          // wild creatures (wildlife.js)
+  const INV = window.RPGxInventory;       // bag, loot, chests, trader (inventory.js)
+  const AR = window.RPGxArmour;           // armour shells on the bodies (armour.js)
+  const CA = window.RPGxCreatureAnim;     // creature poses (creature_anim.js)
+  const IC = window.RPGxIcons;            // drawn item icons (icons.js)
+  const SV = window.RPGxSaves;            // save slots and settings (saves.js)
+  const QL = window.RPGxQuests;           // quests (quests.js)
+  const PR = window.RPGxProgress;         // levels, experience, stats (progression.js)
+  const TL = window.RPGxTalents;          // talent trees: Melee, Ranged, Magic (talents.js, 2026-10-26)
+  const DN = window.RPGxDungeon;          // the dungeons (dungeon.js)
+  const WD = window.RPGxWorld;            // the four areas: places, camps, finding and tracking (world.js)
+  const BU = window.RPGxBuild;            // round 16: gathering and building (build.js)
+  const FR = window.RPGxFrontier;         // round 17: the Frontier, the continent as land (frontier.js)
+  const STY = window.RPGxStory;           // round 14: barks and small story scenes (story.js)
+  const MU = window.RPGxMusic;            // round 14: the music (music.js)
+  const CD = C.DATA;
+  const V = S.V;
+  const STEP = 1 / 60;
+  const MOUSE_SENSITIVITY = 0.0025;   // camera_rig.gd
+  const DRAG_SENSITIVITY = 0.005;
+  const TOUCH_SENSITIVITY = 0.006;    // touch_controls.gd
+  const STICK_SPEED = 3.0;            // camera_rig.gd stick_speed
+  const STORE_KEY = 'rpgx-movement-lab-tuning';
+  const SOUND_KEY = 'rpgx-lab-sound';
+  const SEEN_KEY = 'rpgx-lab-seen';
+  const $ = (id) => document.getElementById(id);
+  const ROMAN = ['', 'I', 'II', 'III'];   // save slot numbers
+
+  let started = false;
+
+  function loadStored() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function store(values) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(values)); } catch (e) { /* storage unavailable */ }
+  }
+  // Sound settings: on/off and a volume (0-1) for each group. Older pages stored 'on' or 'off'.
+  const SOUND_DEFAULTS = { on: true, master: 0.8, world: 0.7, creatures: 0.8, effects: 0.8, music: 0.55, voice: 0.85 };
+  function loadSound() {
+    let v = null;
+    try { v = localStorage.getItem(SOUND_KEY); } catch (e) { /* storage unavailable */ }
+    const out = Object.assign({}, SOUND_DEFAULTS);
+    if (v === 'off') out.on = false;
+    else if (v && v[0] === '{') {
+      try {
+        const o = JSON.parse(v);
+        for (const k of Object.keys(SOUND_DEFAULTS)) if (typeof o[k] === typeof SOUND_DEFAULTS[k]) out[k] = o[k];
+      } catch (e) { /* keep the defaults */ }
+    }
+    return out;
+  }
+  function storeSound(v) {
+    try { localStorage.setItem(SOUND_KEY, JSON.stringify(v)); } catch (e) { /* storage unavailable */ }
+  }
+  function firstVisit() {
+    try {
+      if (localStorage.getItem(SEEN_KEY)) return false;
+      localStorage.setItem(SEEN_KEY, '1');
+    } catch (e) { /* storage unavailable: treat as seen */ return false; }
+    return true;
+  }
+  function clearStore() {
+    try { localStorage.removeItem(STORE_KEY); } catch (e) { /* storage unavailable */ }
+  }
+
+  function start(saved) {
+    if (started) return;
+    started = true;
+    saved = saved || {};
+    // Save slots and the settings shared by all of them (saves.js). A game from before the slots
+    // existed moves into slot 1 the first time.
+    const saves = new SV.Saves();
+    saves.migrate();
+    const settings = saves.settings();
+    // 'title' (main menu over the world), 'create' (a new character) or 'play'. The world only
+    // moves while you play; the slot you play in saves itself (see "save slots and the main menu").
+    let mode = 'title', activeSlot = 0, creatingSlot = 0, played = 0, autosaveIn = 20;
+    const app = $('app');
+    const canvas = $('view');
+    // the page never scrolls (a focused control out of view must not shift the whole game)
+    app.addEventListener('scroll', () => { app.scrollTop = 0; app.scrollLeft = 0; });
+    if (typeof THREE === 'undefined') {
+      $('loading-status').textContent = 'The 3D library did not load. Check your connection and reload.';
+      return;
+    }
+
+    // ---------------------------------------------------------------- renderer & scene
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      $('loading-status').textContent = 'This browser could not start WebGL, so the 3D view is unavailable.';
+      return;
+    }
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    // Adaptive resolution: when the frame rate stays low the view draws fewer pixels (down to 72%),
+    // and goes back up when it has been smooth for a while (adaptResolution, in frame()).
+    const PIXEL_BASE = Math.min(window.devicePixelRatio || 1, coarse ? 1.75 : 2);
+    const PIXEL_STEPS = [1, 0.85, 0.72].map((k) => PIXEL_BASE * k);
+    let pixelLevel = 0;
+    renderer.setPixelRatio(PIXEL_STEPS[0]);
+    renderer.shadowMap.enabled = true;
+    // Phones and tablets: the plain filtered shadows (about half the shadow lookups of the soft ones).
+    renderer.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+    const scene = new THREE.Scene();
+    const srgb = (c) => new THREE.Color(c[0], c[1], c[2]).convertSRGBToLinear();
+    // Round 8: the land reaches ~370 m out and the distant mountains ~970 m, so the far plane is far.
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1600);
+
+    // Sky: vertical gradient sphere. Lighting, sky and fog are mirrored in
+    // tools/asset_gen/preview_env.py (LIGHT), which renders the environment for checking.
+    const HORIZON = ENV.horizon;                 // sRGB, shared with the baked distant hills
+    const skyTop = srgb([0.33, 0.53, 0.82]);
+    const skyHorizon = srgb(HORIZON);
+    // three.js mixes fog in after converting to screen colours, so the fog colour is given as
+    // screen (sRGB) values: far things then fade into exactly the horizon colour.
+    scene.fog = new THREE.Fog(new THREE.Color(HORIZON[0], HORIZON[1], HORIZON[2]), 40, 190);
+    const SKY_R = 1500;                          // beyond the distant mountains (~970 m, seen from anywhere), inside the far plane
+    const skyGeo = new THREE.SphereGeometry(SKY_R, 48, 24);
+    const skyColors = [];
+    const skyPos = skyGeo.attributes.position;
+    for (let i = 0; i < skyPos.count; i++) {
+      const t = Math.max(0, skyPos.getY(i) / SKY_R);
+      const c = skyHorizon.clone().lerp(skyTop, Math.pow(t, 0.6));
+      skyColors.push(c.r, c.g, c.b);
+    }
+    skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(skyColors, 3));
+    const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({
+      vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false,
+    }));
+    sky.renderOrder = -1;
+    scene.add(sky);
+    // Round 17c (owner, 2026-11-01: "give us a nice painted skybox"): a painted picture of the whole sky on the
+    // same sphere (tools/asset_gen/skypaint.py: its pixels are the sphere's own directions). Below the horizon it
+    // is the fog's colour, as the gradient was. The plain gradient stays for a Lab tools switch, and if it can't load.
+    const plainSky = sky.material;
+    let paintedSky = null;
+    function skyPainted(on) { sky.material = on && paintedSky ? paintedSky : plainSky; }
+    function skyIsPainted() { return !!paintedSky && sky.material === paintedSky; }
+    if (typeof WORLD !== 'undefined' && WORLD.sky && THREE.TextureLoader) {
+      new THREE.TextureLoader().load(WORLD.sky, (tex) => {
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        paintedSky = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false });
+        skyPainted(true);
+      });
+    }
+
+    // Golden late-afternoon light after the concept art (cool sky light, warm low sun, long shadows).
+    const hemi = new THREE.HemisphereLight(srgb([0.60, 0.70, 0.90]), srgb([0.50, 0.42, 0.30]), 0.72);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(srgb([1.0, 0.82, 0.58]), 1.95);
+    // Lower than the Godot sun (about 38 degrees up), from the same side.
+    const SUN_OFFSET = new THREE.Vector3(12.65, 17.0, 18.0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 80 });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun);
+    scene.add(sun.target);
+
+    // Round 10 texture pass: small tileable grey textures (tools/asset_gen/textures.py), tiled over the
+    // ground, rocks, trees and buildings on top of their colours (2 x the texture: mid-grey changes
+    // nothing). Every triangle names its texture (detailLayer, materials.py). A texture array needs
+    // WebGL2; without it the colours stay plain.
+    const DETAIL_UNIFORMS = { map: { value: null }, scale: { value: [] }, strength: { value: [] }, on: false };
+    if (typeof DETAIL !== 'undefined' && DETAIL && renderer.capabilities && renderer.capabilities.isWebGL2) {
+      DETAIL_UNIFORMS.on = true;
+      DETAIL_UNIFORMS.scale.value = DETAIL.scale.map((s) => 1 / s);
+      DETAIL_UNIFORMS.strength.value = DETAIL.strength.slice();
+      const img = new Image();
+      img.onload = () => {
+        const n = DETAIL.size, L = DETAIL.layers.length;
+        const c = document.createElement('canvas');
+        c.width = n; c.height = n * L;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const px = g.getImageData(0, 0, n, n * L).data, data = new Uint8Array(n * n * L);
+        for (let i = 0; i < data.length; i++) data[i] = px[i * 4];
+        const tex = new THREE.DataTexture2DArray(data, n, n, L);
+        tex.format = THREE.RedFormat;
+        tex.type = THREE.UnsignedByteType;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        tex.unpackAlignment = 1;
+        tex.needsUpdate = true;
+        DETAIL_UNIFORMS.map.value = tex;
+      };
+      img.src = 'data:image/png;base64,' + DETAIL.png;
+    }
+
+    // ---------------------------------------------------------------- environment
+    // Terrain, trees, rocks, ruins and props come from tools/asset_gen/environment.py
+    // (env_data.json, embedded by build.py). Each prop shape is drawn with instancing and split
+    // into 40 m chunks, so chunks off screen (or outside the sun's shadow area) are skipped.
+    const SRGB_TO_LINEAR = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const c = i / 255;
+      SRGB_TO_LINEAR[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+    function bytesOf(b64) {
+      const text = atob(b64);
+      const out = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+      return out;
+    }
+    function int16Of(b64) { const u = bytesOf(b64); return new Int16Array(u.buffer, 0, u.length >> 1); }
+    // Flat-shaded triangles: 9 position numbers (metres) and 3 sRGB bytes per triangle.
+    // `layers` (round 10): the texture of each triangle (one byte each; textures.py LAYERS).
+    function facetGeometry(positions, colors, layers) {
+      const n = positions.length / 9;
+      const col = new Float32Array(n * 9);
+      for (let t = 0; t < n; t++) {
+        const r = SRGB_TO_LINEAR[colors[t * 3]], g = SRGB_TO_LINEAR[colors[t * 3 + 1]], b = SRGB_TO_LINEAR[colors[t * 3 + 2]];
+        for (let v = 0; v < 3; v++) { col[t * 9 + v * 3] = r; col[t * 9 + v * 3 + 1] = g; col[t * 9 + v * 3 + 2] = b; }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (layers) {
+        const lay = new Uint8Array(n * 3);
+        for (let t = 0; t < n; t++) lay[t * 3] = lay[t * 3 + 1] = lay[t * 3 + 2] = layers[t] || 0;
+        geo.setAttribute('detailLayer', new THREE.BufferAttribute(lay, 1));
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    // The texture pass in a material's shaders (round 10): world-space position to the fragment
+    // shader; there the facet's own normal (from the screen derivatives: these are flat facets)
+    // weighs three projections of its texture, which darkens or lightens its colour.
+    const DETAIL_ON = typeof DETAIL_UNIFORMS !== 'undefined' && DETAIL_UNIFORMS.on;
+    function withDetail(material, key) {
+      if (!DETAIL_ON) return material;
+      const before = material.onBeforeCompile, oldKey = material.customProgramCacheKey;
+      material.onBeforeCompile = (shader, r) => {
+        if (before) before(shader, r);
+        shader.uniforms.detailMap = DETAIL_UNIFORMS.map;
+        shader.uniforms.detailScale = DETAIL_UNIFORMS.scale;
+        shader.uniforms.detailStrength = DETAIL_UNIFORMS.strength;
+        shader.vertexShader = 'attribute float detailLayer;\nvarying float vDetailLayer;\nvarying vec3 vDetailPos;\n' +
+          shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+          vDetailLayer = detailLayer;
+          vec4 dwp = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            dwp = instanceMatrix * dwp;
+          #endif
+          vDetailPos = (modelMatrix * dwp).xyz;`);
+        const L = DETAIL_UNIFORMS.strength.value.length;
+        shader.fragmentShader = `uniform mediump sampler2DArray detailMap;
+uniform float detailScale[${L}];
+uniform float detailStrength[${L}];
+varying float vDetailLayer;
+varying vec3 vDetailPos;
+` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+          {
+            int dl = int(vDetailLayer + 0.5);
+            float ds = dl > 0 && dl < ${L} ? detailStrength[dl] : 0.0;
+            if (ds > 0.0) {
+              vec3 dn = normalize(cross(dFdx(vDetailPos), dFdy(vDetailPos)));
+              vec3 dw = abs(dn); dw = dw * dw; dw = dw * dw; dw /= (dw.x + dw.y + dw.z);
+              vec3 dp = vDetailPos * detailScale[dl];
+              float dt = 0.0;
+              if (dw.y > 0.02) dt += texture(detailMap, vec3(dp.xz, vDetailLayer)).r * dw.y;
+              if (dw.x > 0.02) dt += texture(detailMap, vec3(dp.zy, vDetailLayer)).r * dw.x;
+              if (dw.z > 0.02) dt += texture(detailMap, vec3(dp.xy, vDetailLayer)).r * dw.z;
+              diffuseColor.rgb *= mix(1.0, dt * 2.0, ds);
+            }
+          }`);
+      };
+      material.customProgramCacheKey = () => (oldKey && oldKey !== THREE.Material.prototype.customProgramCacheKey ? oldKey.call(material) : '') + '+detail';
+      return material;
+    }
+    const envMaterial = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true }));
+    // Plants sway in the wind: the vertex shader bends each copy by its height above its base
+    // (taller = more), with a slow gust that rolls across the land (Lab "faux atmospherics").
+    const wind = { time: { value: 0 }, strength: { value: 1 } };
+    function swaying(material) {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.windTime = wind.time;
+        shader.uniforms.windStrength = wind.strength;
+        shader.vertexShader = 'uniform float windTime;\nuniform float windStrength;\n' + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec2 base = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          #endif
+          #ifdef USE_INSTANCING
+            float hgt = max(transformed.y, 0.0), size = 1.0;
+          #else
+            // merged copies (the hub's plants, see mergeInstances): base and size come per vertex
+            vec2 base = swayBase.xz;
+            float size = swayBase.w, hgt = max((transformed.y - swayBase.y) / size, 0.0);
+          #endif
+          float gust = 0.55 + 0.45 * sin(windTime * 0.35 + base.x * 0.045 + base.y * 0.03);
+          float bend = windStrength * gust * hgt * hgt * 0.0042 * size;
+          float wob = sin(windTime * 1.7 + base.x * 0.31 + base.y * 0.27 + hgt * 0.6);
+          transformed.x += bend * (0.8 + 0.35 * wob);
+          transformed.z += bend * 0.35 * cos(windTime * 1.3 + base.y * 0.2);`);
+        shader.vertexShader = '#ifndef USE_INSTANCING\nattribute vec4 swayBase;\n#endif\n' + shader.vertexShader;
+      };
+      material.customProgramCacheKey = () => 'sway';
+      return material;
+    }
+    const foliageMaterial = withDetail(swaying(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true })));
+    const isFoliage = (id) => id.startsWith('patch_') || id.startsWith('meadow');
+    // The open land: each 40 m chunk of plants is drawn in 3D only near the camera; further away
+    // its trees become their image-card twins and small plants are hidden (frame() switches them).
+    // Each kind of plant (and of card) is ONE instanced mesh holding only the chunks shown now,
+    // refilled when the camera crosses a chunk edge: a handful of draw calls instead of one per
+    // chunk and kind (round 8 fix: ~400 draws of one to three copies each).
+    const LOD = ENV.lod || { chunk: 40, near: 55 };
+    const lodNear = coarse ? LOD.near * 0.75 : LOD.near;
+    const lodSets = [];            // { mesh, twin, total, full (matrices), tint (colours), chunks }
+    const lodChunks = [];          // every chunk of every set: { x0, z0, idx (copies), on, twin, set }
+    const fireMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });     // flames: flicker in frame()
+    const glyphMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });    // rune glow: slow pulse
+    const envStats = { props: 0, placed: 0, terrain: 0, meshes: 0, cards: 0 };
+    // Place copies of one shape: `set` is {k, d} from env_data.json (k 's' = x,y,z,yaw,scale in
+    // cm/milliradians/thousandths; 'f' = x,y,z, 3 angles, 3 scales in cm and a tint).
+    const CHUNK = 40;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
+    const p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), c3 = new THREE.Color(), corner = new THREE.Vector3();
+    // One instanced mesh for the whole set. `lod` 'near' (plants) or 'twin' (their far cards): the
+    // copies are kept per 40 m chunk and updateLod() puts the shown chunks' copies in the mesh.
+    // `parent`/`off`: an area's copies are stored relative to its middle and drawn in a group placed there.
+    function placeInstances(base, reach, set, material, castShadow, receiveShadow, lod, parent = scene, off = null) {
+      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = d.length / stride;
+      const geo = new THREE.BufferGeometry();         // shares the shape's buffers
+      for (const name of Object.keys(base.attributes)) geo.setAttribute(name, base.attributes[name]);
+      const mesh = new THREE.InstancedMesh(geo, material, count);
+      const box = new THREE.Box3();
+      const chunks = lod ? new Map() : null;
+      for (let i = 0; i < count; i++) {
+        const o = i * stride;
+        p3.set(d[o] / 100, d[o + 1] / 100, d[o + 2] / 100);
+        if (stride === 5) {
+          e.set(0, d[o + 3] / 1000, 0);
+          s3.setScalar(d[o + 4] / 1000);
+        } else {
+          e.set(d[o + 3] / 1000, d[o + 4] / 1000, d[o + 5] / 1000);
+          s3.set(d[o + 6] / 100, d[o + 7] / 100, d[o + 8] / 100);
+          mesh.setColorAt(i, c3.setRGB(SRGB_TO_LINEAR[d[o + 9]], SRGB_TO_LINEAR[d[o + 10]], SRGB_TO_LINEAR[d[o + 11]]));
+        }
+        q.setFromEuler(e);
+        mesh.setMatrixAt(i, m4.compose(p3, q, s3));
+        const r = reach * Math.max(s3.x, s3.y, s3.z);
+        box.expandByPoint(corner.set(p3.x - r, p3.y - r, p3.z - r));
+        box.expandByPoint(corner.set(p3.x + r, p3.y + r, p3.z + r));
+        if (chunks) {
+          const key = Math.floor(p3.x / CHUNK) + ',' + Math.floor(p3.z / CHUNK);
+          if (!chunks.has(key)) chunks.set(key, []);
+          chunks.get(key).push(i);
+        }
+      }
+      // Every copy gets a colour (white when the set has no tints). three.js r128 picks a material's
+      // shader for the first mesh it draws and does not switch it between meshes with and without
+      // instance colours: a tinted set drawn first made the next plain one crash every frame (round 8
+      // bug: "Loading arena" stayed up and nobody was drawn), a plain one first dropped the tints.
+      if (!mesh.instanceColor) { mesh.setColorAt(0, c3.setRGB(1, 1, 1)); mesh.instanceColor.array.fill(1); }
+      // Culling uses the geometry's bounding sphere: make it cover the copies.
+      geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+      envStats.meshes++;
+      if (chunks) {
+        const entry = { mesh, twin: lod === 'twin', total: count, chunks: [],
+          full: mesh.instanceMatrix.array.slice(), tint: mesh.instanceColor.array.slice() };
+        for (const [key, idx] of chunks) {
+          const [cx, cz] = key.split(',').map(Number);
+          const c = { x0: cx * CHUNK + (off ? off.x : 0), z0: cz * CHUNK + (off ? off.z : 0), idx, on: null, twin: entry.twin, set: entry };
+          entry.chunks.push(c);
+          lodChunks.push(c);
+        }
+        lodSets.push(entry);
+        mesh.count = 0;                               // updateLod() fills it on the first frame
+        mesh.visible = false;
+      }
+      return count;
+    }
+    // Put a set's shown chunks' copies at the front of its mesh and draw only those.
+    function fillLod(s) {
+      const m = s.mesh, A = m.instanceMatrix.array, C = m.instanceColor.array;
+      let n = 0;
+      for (const c of s.chunks) {
+        if (!c.on) continue;
+        for (const i of c.idx) {
+          A.set(s.full.subarray(i * 16, i * 16 + 16), n * 16);
+          C.set(s.tint.subarray(i * 3, i * 3 + 3), n * 3);
+          n++;
+        }
+      }
+      m.count = n;
+      m.visible = n > 0;
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor.needsUpdate = true;
+    }
+    // The hub's scenery never changes, so its copies are baked into one mesh per 40 m chunk (and
+    // per material and shadow setting): far fewer draw calls than one instanced mesh per shape.
+    // Plants keep their sway: each vertex carries its copy's base and size (swayBase).
+    const merged = new Map();          // key -> { material, cast, receive, sway, parts: [] }
+    // (test_env.js builds the scene both ways and checks they match)
+    const MERGE_HUB = typeof LAB_MERGE_HUB === 'undefined' ? true : LAB_MERGE_HUB;
+    function mergeInstances(base, set, material, castShadow, receiveShadow, off = null) {
+      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = d.length / stride;
+      const sway = material === foliageMaterial, ox = off ? off.x : 0, oz = off ? off.z : 0;
+      for (let i = 0; i < count; i++) {
+        const o = i * stride;
+        const key = [Math.floor((d[o] / 100 + ox) / CHUNK), Math.floor((d[o + 2] / 100 + oz) / CHUNK), sway ? 'plants' : 'solid', castShadow, receiveShadow].join('|');
+        if (!merged.has(key)) merged.set(key, { material, cast: castShadow, receive: receiveShadow, sway, parts: [], tris: 0 });
+        const m = merged.get(key);
+        m.parts.push({ base, d, o, stride, ox, oz });
+        m.tris += base.attributes.position.count / 3;
+      }
+      return count;
+    }
+    function buildMerged() {
+      for (const m of merged.values()) {
+        const n = m.tris * 3;
+        const pos = new Float32Array(n * 3), col = new Uint16Array(n * 3), sway = m.sway ? new Float32Array(n * 4) : null;
+        const lay = new Uint8Array(n);                     // round 10: each copy keeps its triangles' textures
+        let k = 0;
+        for (const { base, d, o, stride, ox, oz } of m.parts) {
+          p3.set(d[o] / 100 + ox, d[o + 1] / 100, d[o + 2] / 100 + oz);
+          let tint = null;
+          if (stride === 5) { e.set(0, d[o + 3] / 1000, 0); s3.setScalar(d[o + 4] / 1000); } else {
+            e.set(d[o + 3] / 1000, d[o + 4] / 1000, d[o + 5] / 1000);
+            s3.set(d[o + 6] / 100, d[o + 7] / 100, d[o + 8] / 100);
+            tint = [SRGB_TO_LINEAR[d[o + 9]], SRGB_TO_LINEAR[d[o + 10]], SRGB_TO_LINEAR[d[o + 11]]];
+          }
+          const te = m4.compose(p3, q.setFromEuler(e), s3).elements;
+          const bp = base.attributes.position.array, bc = base.attributes.color.array, size = Math.max(s3.x, s3.y, s3.z);
+          const bl = base.attributes.detailLayer ? base.attributes.detailLayer.array : null;
+          for (let i = 0; i < bp.length / 3; i++, k++) {
+            const x = bp[i * 3], y = bp[i * 3 + 1], z = bp[i * 3 + 2];
+            pos[k * 3] = te[0] * x + te[4] * y + te[8] * z + te[12];
+            pos[k * 3 + 1] = te[1] * x + te[5] * y + te[9] * z + te[13];
+            pos[k * 3 + 2] = te[2] * x + te[6] * y + te[10] * z + te[14];
+            for (let c = 0; c < 3; c++) col[k * 3 + c] = Math.round(65535 * Math.min(1, bc[i * 3 + c] * (tint ? tint[c] : 1)));
+            if (sway) { sway[k * 4] = p3.x; sway[k * 4 + 1] = p3.y; sway[k * 4 + 2] = p3.z; sway[k * 4 + 3] = size; }
+            if (bl) lay[k] = bl[i];
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+        if (sway) geo.setAttribute('swayBase', new THREE.BufferAttribute(sway, 4));
+        geo.setAttribute('detailLayer', new THREE.BufferAttribute(lay, 1));
+        geo.computeVertexNormals();
+        geo.computeBoundingSphere();
+        if (m.sway && geo.boundingSphere) geo.boundingSphere.radius += 1;     // room for the sway
+        const mesh = new THREE.Mesh(geo, m.material);
+        mesh.castShadow = m.cast;
+        mesh.receiveShadow = m.receive;
+        scene.add(mesh);
+        envStats.meshes++;
+        envStats.merged = (envStats.merged || 0) + 1;
+        envStats.mergedCopies = (envStats.mergedCopies || 0) + m.parts.length;
+      }
+      merged.clear();
+    }
+    function reachOf(positions) {
+      let reach = 0;
+      for (let i = 0; i < positions.length; i += 3) reach = Math.max(reach, Math.hypot(positions[i], positions[i + 1], positions[i + 2]));
+      return reach;
+    }
+    const waterMeshes = [];
+    const walkGrounds = [];         // the walkable height grids (home land, each area), for sim.js Ground (collision)
+    let backdropMesh = null;        // the distant hills (hidden in the cave)
+    // Prop shapes: the few detail patches (tree, bushes, grass, rock merged into one shape),
+    // the walls' stones and planks, and the props of the camp, yard, ruins, arena and the cave.
+    const shapes = {};
+    const shapeOf = (id) => {
+      if (shapes[id]) return shapes[id];
+      const tpl = ENV.templates[id] || WORLD.kit[id];                 // round 8: the areas' and dungeons' extra shapes
+      const raw = int16Of(tpl.p);
+      const positions = new Float32Array(raw.length);
+      for (let i = 0; i < raw.length; i++) positions[i] = raw[i] / 1000;
+      let top = 0;
+      for (let i = 1; i < positions.length; i += 3) top = Math.max(top, positions[i]);
+      shapes[id] = { tpl, geo: facetGeometry(positions, bytesOf(tpl.c), tpl.m ? bytesOf(tpl.m) : null), reach: reachOf(positions), tris: positions.length / 9, top };
+      return shapes[id];
+    };
+    const materialOf = (id, tpl) => (tpl.glow === 'fire' ? fireMaterial : tpl.glow === 'glyph' ? glyphMaterial : isFoliage(id) ? foliageMaterial : envMaterial);
+    // Copies of shapes: open-land patches (lod 'near') are drawn per 40 m chunk near the camera only;
+    // the rest is merged into a few meshes (the hub's way) unless it glows.
+    function placeSets(sets, lod, parent, off) {
+      for (const [id, set] of Object.entries(sets)) {
+        const { tpl, geo, reach, tris, top } = shapeOf(id);
+        const material = materialOf(id, tpl);
+        // knee-high plants (flowers, heather, lavender, mushrooms) cast no shadow: the shadow pass
+        // costs as much as drawing them again, for shadows you would hardly see
+        const cast = !!tpl.shadow && !(isFoliage(id) && top < 1.0);
+        const count = lod || tpl.glow || !MERGE_HUB ? placeInstances(geo, reach, set, material, cast, !tpl.glow, lod, parent, off)
+          : mergeInstances(geo, set, material, cast, true, off);
+        envStats.props += tris * count;
+        envStats.placed += count;
+      }
+    }
+    // Distant trees: image cards of the same patches (two crossed quads, see-through edges).
+    let cardMaterial = null;
+    const cardGeos = {};
+    function cardGeo(id) {
+      if (cardGeos[id]) return cardGeos[id];
+      if (!cardMaterial) {
+        const tex = new THREE.TextureLoader().load(ENV.cards.atlas);
+        tex.encoding = THREE.sRGBEncoding;
+        cardMaterial = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false });
+      }
+      const it = ENV.cards.items[id];
+      const x0 = it.x0, x1 = it.x0 + it.w, h = it.h;
+      const qa = [[x0, 0, 0], [x1, 0, 0], [x1, h, 0], [x0, h, 0]];
+      const qb = [[0, 0, -x0], [0, 0, -x1], [0, h, -x1], [0, h, -x0]];     // same quad turned 90 degrees
+      const uv = [[it.u0, it.v0], [it.u1, it.v0], [it.u1, it.v1], [it.u0, it.v1]];
+      const pos = [], uvs = [];
+      for (const quad of [qa, qb]) {
+        for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(quad[k][0], quad[k][1], quad[k][2]); uvs.push(uv[k][0], uv[k][1]); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+      cardGeos[id] = { geo, reach: reachOf(pos) };
+      return cardGeos[id];
+    }
+    function addWater(w) {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(w.r, 28),
+        new THREE.MeshStandardMaterial({ color: srgb([0.30, 0.44, 0.45]), roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.82 }));
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(w.x, w.y, w.z);
+      disc.receiveShadow = true;
+      disc.renderOrder = 1;
+      scene.add(disc);
+      waterMeshes.push(disc);
+    }
+    // A ground grid: two triangles per cell (black ones are holes: another grid draws that bit).
+    function addGround(g) {
+      const h = int16Of(g.h), col = bytesOf(g.c), nx = g.nx, gm = g.m ? bytesOf(g.m) : null;
+      const pos = [], cols = [], lays = [];
+      const vx = (i, j) => [g.x0 + i * g.cell, h[j * (nx + 1) + i] / 100, g.z0 + j * g.cell];
+      let t = 0;
+      for (let j = 0; j < g.nz; j++) {
+        for (let i = 0; i < nx; i++) {
+          const a = vx(i, j), b = vx(i + 1, j), cc = vx(i, j + 1), dd = vx(i + 1, j + 1);
+          const pair = (i + j) % 2 === 0 ? [a, cc, dd, a, dd, b] : [a, cc, b, b, cc, dd];   // same as environment.py
+          for (let k = 0; k < 2; k++, t++) {
+            if (!col[t * 3] && !col[t * 3 + 1] && !col[t * 3 + 2]) continue;          // hole under the fine grid
+            for (let v = 0; v < 3; v++) pos.push(pair[k * 3 + v][0], pair[k * 3 + v][1], pair[k * 3 + v][2]);
+            cols.push(col[t * 3], col[t * 3 + 1], col[t * 3 + 2]);
+            lays.push(gm ? gm[t] : 0);
+          }
+        }
+      }
+      if (g.walk) {
+        const hm = new Float32Array(h.length);
+        for (let i = 0; i < h.length; i++) hm[i] = h[i] / 100;
+        walkGrounds.push({ x0: g.x0, z0: g.z0, cell: g.cell, nx: g.nx, nz: g.nz, h: hm });
+      }
+      const ground = new THREE.Mesh(facetGeometry(new Float32Array(pos), cols, lays), envMaterial);
+      ground.receiveShadow = true;
+      scene.add(ground);
+      envStats.terrain += pos.length / 9;
+      return ground;
+    }
+    function buildEnvironment() {
+      placeSets(ENV.instances, null, scene, null);
+      placeSets(ENV.wild || {}, 'near', scene, null);
+      if (ENV.cards) {
+        for (const id of Object.keys(ENV.cards.instances)) {
+          const { geo, reach } = cardGeo(id);
+          envStats.cards += placeInstances(geo, reach, ENV.cards.instances[id], cardMaterial, false, false);
+          if (ENV.cards.twins && ENV.cards.twins[id]) envStats.cards += placeInstances(geo, reach, ENV.cards.twins[id], cardMaterial, false, false, 'twin');
+        }
+      }
+      for (const w of ENV.water || []) addWater(w);
+      // Ground: a fine flat grid over the play area and a coarse hilly one around it.
+      for (const g of ENV.terrain) addGround(g);
+      // Round 8: the four areas (make_world.py): ground, water, buildings and plants, each area's
+      // copies in a group placed at its middle.
+      for (const A of Object.values(WORLD.areas)) {
+        const off = { x: A.centre[0], z: A.centre[2] };
+        const group = new THREE.Group();
+        group.position.set(off.x, 0, off.z);
+        scene.add(group);
+        placeSets(A.instances, null, group, off);
+        placeSets(A.wild, 'near', group, off);
+        for (const [id, set] of Object.entries(A.twins || {})) {
+          if (!ENV.cards || !ENV.cards.items[id]) continue;
+          const { geo, reach } = cardGeo(id);
+          envStats.cards += placeInstances(geo, reach, set, cardMaterial, false, false, 'twin', group, off);
+        }
+        for (const w of A.water) addWater(w);
+        addGround(A.terrain);
+      }
+      buildMerged();
+      // Distant hills and mountains: unlit, no fog, colours already shaded and hazed.
+      const bp = int16Of(ENV.backdrop.p);
+      const bpos = new Float32Array(bp.length);
+      const unit = ENV.backdrop.unit || 0.01;                   // decimetres: it reaches ~970 m out
+      for (let i = 0; i < bp.length; i++) bpos[i] = bp[i] * unit;
+      backdropMesh = new THREE.Mesh(facetGeometry(bpos, bytesOf(ENV.backdrop.c)),
+        new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }));
+      scene.add(backdropMesh);
+    }
+    buildEnvironment();
+    // Collision boxes of an area or a dungeon (make_world.py): x, y, z, size x, y, z in cm from the
+    // origin, yaw in hundredths of a degree, 1 if the camera stops at it.
+    function blocksOf(c) {
+      const d = int16Of(c.d), o = c.o, out = [];
+      for (let i = 0; i < d.length; i += 8) {
+        const spec = { pos: [o[0] + d[i] / 100, o[1] + d[i + 1] / 100, o[2] + d[i + 2] / 100], size: [d[i + 3] / 100, d[i + 4] / 100, d[i + 5] / 100] };
+        if (d[i + 6]) spec.rot = [0, d[i + 6] / 100, 0];
+        if (!d[i + 7]) spec.cam = false;
+        out.push(spec);
+      }
+      return out;
+    }
+    const areaBlocks = [].concat(...Object.values(WORLD.areas).map((A) => blocksOf(A.colliders)));
+    const dungeonBlocks = [].concat(...Object.values(WORLD.dungeons).map((G) => blocksOf(G.colliders)));
+    // Show open-land chunks in 3D near the camera, their card twins further out (4 times a second).
+    let lodAt = -1;
+    function updateLod(t) {
+      if (t - lodAt < 0.25) return;
+      lodAt = t;
+      const cx = camera.position.x, cz = camera.position.z;
+      for (const s of lodSets) {
+        let changed = false;
+        for (const c of s.chunks) {
+          const dx = Math.max(c.x0 - cx, 0, cx - (c.x0 + CHUNK)), dz = Math.max(c.z0 - cz, 0, cz - (c.z0 + CHUNK));
+          const near = Math.hypot(dx, dz) < lodNear;
+          const on = s.twin ? !near : near;
+          if (on !== c.on) { c.on = on; changed = true; }
+        }
+        if (changed) fillLod(s);
+      }
+    }
+    // ---------------------------------------------------------------- (end of the environment section)
+
+    // Any block without an environment look (a new test piece) still shows as a dev checker box.
+    function makeGridTexture() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ececec'; g.fillRect(0, 0, 256, 256);
+      g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+      g.strokeStyle = '#c4c4c4'; g.lineWidth = 1;
+      for (let p = 0; p <= 256; p += 32) {
+        g.beginPath(); g.moveTo(p + 0.5, 0); g.lineTo(p + 0.5, 256); g.moveTo(0, p + 0.5); g.lineTo(256, p + 0.5); g.stroke();
+      }
+      g.strokeStyle = '#aaaaaa'; g.lineWidth = 2; g.strokeRect(1, 1, 254, 254);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return tex;
+    }
+    const grid = makeGridTexture();
+    const blockMaterials = {};
+    for (const spec of S.BLOCKS) {
+      if (ENV.skinned.indexOf(spec.color) >= 0) continue;
+      const [w, h, d] = spec.size;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      // One checker repeat per 2 m on every face, like the Godot world-triplanar material.
+      const uv = geo.attributes.uv;
+      const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+      for (let f = 0; f < 6; f++) {
+        for (let k = 0; k < 4; k++) {
+          const i = f * 4 + k;
+          uv.setXY(i, uv.getX(i) * faces[f][0] * 0.5, uv.getY(i) * faces[f][1] * 0.5);
+        }
+      }
+      if (!blockMaterials[spec.color]) {
+        blockMaterials[spec.color] = new THREE.MeshStandardMaterial({
+          color: srgb(S.COLORS[spec.color]), map: grid, roughness: 0.9, metalness: 0,
+        });
+      }
+      const mesh = new THREE.Mesh(geo, blockMaterials[spec.color]);
+      mesh.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+      if (spec.rot) {
+        mesh.rotation.order = 'YXZ';
+        mesh.rotation.set(spec.rot[0] * S.DEG, spec.rot[1] * S.DEG, spec.rot[2] * S.DEG);
+      }
+      mesh.castShadow = spec.color !== 'floor';
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+
+    // ---------------------------------------------------------------- characters
+    // The owner's ten base bodies (Human, Brann, Veyli, Nymari, Keth; male and female), rigged by
+    // tools/asset_gen/bases.py: a skinned mesh whose bones carry the same joint names the
+    // animator (anim.js) drives. No armour for now. Weapons and the dummy still come from .glb.
+    const geometryCache = new Map();
+    function geometry(key, mmVertices) {
+      if (!geometryCache.has(key)) {
+        const positions = new Float32Array(mmVertices.length);
+        for (let i = 0; i < mmVertices.length; i++) positions[i] = mmVertices[i] / 1000;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.computeVertexNormals();
+        geometryCache.set(key, geo);
+      }
+      return geometryCache.get(key);
+    }
+    const materialCache = new Map();
+    // m = [r, g, b] linear, metalness, roughness (weapons and the dummy).
+    function material(owner, name, m) {
+      const key = owner + '/' + name;
+      if (!materialCache.has(key)) {
+        const doubleSided = name.indexOf('Cloth') === 0 || name === 'Fur' || name === 'String';
+        const mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(m[0], m[1], m[2]), metalness: m[3], roughness: m[4], flatShading: true,
+          side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+        });
+        if (name === 'Gem' || name === 'Crystal') { mat.emissive = mat.color.clone(); mat.emissiveIntensity = 0.7; }
+        materialCache.set(key, mat);
+      }
+      return materialCache.get(key);
+    }
+    function mesh(geo, mat) {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+    // One material for every body: colours are per facet (vertex colours). r128 needs skinning: true.
+    const bodyMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, skinning: true });
+    const toLinear = (c) => c.map((x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+    // Body geometry for one base, skin option and colour overrides ({material name: sRGB}).
+    // `hide`: armour region codes whose triangles are left out (covered by armour).
+    // Animated (skinned) meshes are culled with their rest pose's sphere made 2.5 times as big: that holds
+    // every pose, a body lying flat too. (They used to be drawn always, shadows too: in a dungeon every
+    // bandit of every chamber, ~50 extra draws.)
+    function padSphere(geo, k = 2.5) {
+      const p = geo.attributes.position.array;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < p.length; i += 3) {
+        x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]);
+      }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+      let r = 0;
+      for (let i = 0; i < p.length; i += 3) r = Math.max(r, Math.hypot(p[i] - cx, p[i + 1] - cy, p[i + 2] - cz));
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.max(0.3, r) * k);
+      return geo;
+    }
+    function bodyGeometry(baseId, skin, overrides, hide) {
+      const key = baseId + '/' + skin + '/' + JSON.stringify(overrides || {}) + '/' + (hide || []).join(',');
+      if (geometryCache.has(key)) return geometryCache.get(key);
+      const b = MODEL.bases[baseId];
+      const v = int16Of(b.v), sk = bytesOf(b.sk), sw = bytesOf(b.sw), m = bytesOf(b.m);
+      const fb = bytesOf(b.f), f = new Uint16Array(fb.buffer, 0, fb.length >> 1);
+      const skinRGB = b.skins[skin] || b.skins[0], baseSkin = b.skins[0];
+      const rg = hide && hide.length ? bytesOf(b.rg) : null;
+      const colours = b.mats.map((mt) => {
+        let c = mt.c;
+        if (overrides && overrides[mt.n]) c = overrides[mt.n];
+        else if (mt.n.indexOf('skin') === 0) c = c.map((x, k) => Math.min(1, x * skinRGB[k] / Math.max(baseSkin[k], 1e-3)));
+        return toLinear(c);
+      });
+      const keep = [];
+      for (let t = 0; t < f.length / 3; t++) if (!rg || hide.indexOf(rg[t]) < 0) keep.push(t);
+      const corners = keep.length * 3, pos = new Float32Array(corners * 3), col = new Float32Array(corners * 3);
+      const si = new Uint16Array(corners * 4), swt = new Float32Array(corners * 4);
+      for (let n = 0; n < keep.length; n++) {
+        const t = keep[n];
+        const h = Math.sin(t * 12.9898 + 4.1) * 43758.5453;
+        const shade = 0.96 + 0.08 * (h - Math.floor(h));          // each facet a slightly different shade
+        const c = colours[m[t]];
+        for (let k = 0; k < 3; k++) {
+          const o = n * 3 + k, i = f[t * 3 + k];
+          pos[o * 3] = v[i * 3] / 1000; pos[o * 3 + 1] = v[i * 3 + 1] / 1000; pos[o * 3 + 2] = v[i * 3 + 2] / 1000;
+          col[o * 3] = c[0] * shade; col[o * 3 + 1] = c[1] * shade; col[o * 3 + 2] = c[2] * shade;
+          for (let q = 0; q < 4; q++) { si[o * 4 + q] = sk[i * 4 + q]; swt[o * 4 + q] = sw[i * 4 + q] / 255; }
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swt, 4));
+      geo.computeVertexNormals();
+      padSphere(geo);
+      geometryCache.set(key, geo);
+      return geo;
+    }
+    // Armour pieces as one skinned mesh sharing the body's skeleton (armour.js builds the shells).
+    function armourGeometry(baseId, armour) {
+      const key = 'armour/' + baseId + '/' + JSON.stringify(armour);
+      if (geometryCache.has(key)) return geometryCache.get(key);
+      const a = AR.buildArmour(MODEL.bases[baseId], armour, CD.armour_sets, MODEL.regions);
+      const col = new Float32Array(a.col.length);
+      for (let i = 0; i < col.length; i += 3) {
+        const c = toLinear([a.col[i], a.col[i + 1], a.col[i + 2]]);
+        col[i] = c[0]; col[i + 1] = c[1]; col[i + 2] = c[2];
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(a.pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(a.sk, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(a.sw, 4));
+      geo.computeVertexNormals();
+      padSphere(geo);
+      const out = { geo, hide: a.hide, tris: a.tris };
+      geometryCache.set(key, out);
+      return out;
+    }
+    const wearsArmour = (look) => !!(look.armour && Object.keys(look.armour).some((k) => look.armour[k]));
+    // look = {base: 'keth_female', skin: 0, overrides?: {underwear: [r, g, b]}, armour?: {slot: set}}
+    function buildLook(look) {
+      const b = MODEL.bases[look.base];
+      const arm = wearsArmour(look) ? armourGeometry(look.base, look.armour) : null;
+      const root = new THREE.Group(), visual = new THREE.Group(), model = new THREE.Group();
+      root.add(visual);
+      visual.add(model);
+      const bones = [], joints = {};
+      b.joints.forEach((j) => {
+        const bone = new THREE.Bone();
+        bone.name = j.n;
+        bone.rotation.order = 'YXZ';
+        bone.position.set(j.t[0] / 1000, j.t[1] / 1000, j.t[2] / 1000);
+        if (j.p >= 0) bones[j.p].add(bone);
+        bones.push(bone);
+        joints[j.n] = bone;
+      });
+      const body = new THREE.SkinnedMesh(bodyGeometry(look.base, look.skin || 0, look.overrides, arm ? arm.hide : null), bodyMaterial);
+      body.add(bones[0]);
+      body.bind(new THREE.Skeleton(bones));
+      body.castShadow = true;
+      body.receiveShadow = true;
+      model.add(body);
+      if (arm && arm.tris) {
+        const worn = new THREE.SkinnedMesh(arm.geo, bodyMaterial);
+        worn.bind(body.skeleton, body.bindMatrix);
+        worn.castShadow = true;
+        worn.receiveShadow = true;
+        model.add(worn);
+      }
+      const shown = body.geometry.attributes.position.count / 3;
+      return { root, visual, model, joints, bodyTris: shown, gearTris: arm ? arm.tris : 0, hipsY: joints.Hips.position.y, weapon: null };
+    }
+    // The training dummy (assets/models/props/dummy.glb): one "Hips" joint to wobble.
+    function buildDummy() {
+      const root = new THREE.Group(), visual = new THREE.Group(), model = new THREE.Group(), hips = new THREE.Group();
+      hips.rotation.order = 'YXZ';
+      root.add(visual); visual.add(model); model.add(hips);
+      MODEL.dummy.pieces.forEach((piece, i) => {
+        hips.add(mesh(geometry('dummy:' + i, piece.v), material('dummy', piece.m, MODEL.dummy.materials[piece.m])));
+      });
+      return { root, visual, model, joints: { Hips: hips }, bodyTris: 0, gearTris: 0, hipsY: 0, weapon: null, dummy: true };
+    }
+    // Put weapon `id` in the hand that holds it (replacing any weapon already there).
+    function setWeaponVisual(vis, id) {
+      if (vis.weapon) { vis.weapon.parent.remove(vis.weapon); vis.weapon = null; }
+      const w = id && MODEL.weapons[id];
+      if (!w || !vis.joints[w.joint]) return;
+      const group = new THREE.Group();
+      w.pieces.forEach((piece, i) => group.add(mesh(geometry('weapon:' + id + ':' + i, piece.v), material('weapon:' + id, piece.m, w.materials[piece.m]))));
+      vis.joints[w.joint].add(group);
+      vis.weapon = group;
+      vis.weaponTris = w.pieces.reduce((n, piece) => n + piece.v.length / 9, 0);
+    }
+    const baseId = (race, gender) => race + '_' + gender;
+    const portraitOf = (key) => MODEL.portraits[key] || '';
+
+    // ---------------------------------------------------------------- creatures (looks)
+    // Models from tools/asset_gen/creatures.py: rigid parts on a few joints, drawn as one skinned
+    // mesh each; creature_anim.js poses the joints. Butterflies get a colour each, fish a faint glow.
+    const creatureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, skinning: true });
+    const fishMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.4, metalness: 0, skinning: true,
+      emissive: srgb([0.22, 0.18, 0.42]), emissiveIntensity: 0.6, transparent: true, opacity: 0.88 });
+    const BUTTERFLY_COLOURS = [[0.98, 0.78, 0.28], [0.95, 0.95, 0.9], [0.62, 0.72, 0.98], [0.95, 0.55, 0.32], [0.82, 0.62, 0.92]];
+    const butterflyMaterials = BUTTERFLY_COLOURS.map((c) => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true,
+      roughness: 0.8, metalness: 0, skinning: true, side: THREE.DoubleSide, color: srgb(c) }));
+    const creatureGeos = {};
+    function creatureGeometry(sid) {
+      if (creatureGeos[sid]) return creatureGeos[sid];
+      const sp = CREATURES.species[sid];
+      const p = int16Of(sp.p), c = bytesOf(sp.c), j = bytesOf(sp.j);
+      const n = j.length;
+      const pos = new Float32Array(n * 9), col = new Float32Array(n * 9), si = new Uint16Array(n * 12), sw = new Float32Array(n * 12);
+      for (let t = 0; t < n; t++) {
+        const r = SRGB_TO_LINEAR[c[t * 3]], g = SRGB_TO_LINEAR[c[t * 3 + 1]], b = SRGB_TO_LINEAR[c[t * 3 + 2]];
+        for (let k = 0; k < 3; k++) {
+          const o = t * 3 + k;
+          pos[o * 3] = p[o * 3] / 1000; pos[o * 3 + 1] = p[o * 3 + 1] / 1000; pos[o * 3 + 2] = p[o * 3 + 2] / 1000;
+          col[o * 3] = r; col[o * 3 + 1] = g; col[o * 3 + 2] = b;
+          si[o * 4] = j[t]; sw[o * 4] = 1;
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      geo.computeVertexNormals();
+      padSphere(geo);
+      creatureGeos[sid] = geo;
+      return geo;
+    }
+    // (round 21: a ranged beast is its kind's model in its own colour, `tint`: one material for each)
+    const tintedCreature = {};
+    function creatureTint(tint) {
+      const key = tint.join(',');
+      return tintedCreature[key] || (tintedCreature[key] = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85,
+        metalness: 0, skinning: true, color: new THREE.Color(tint[0], tint[1], tint[2]) }));
+    }
+    function buildCreature(sid, variant = 0, tint = null) {
+      const sp = CREATURES.species[sid];
+      const root = new THREE.Group(), visual = new THREE.Group();
+      visual.rotation.order = 'YXZ';
+      root.add(visual);
+      const bones = [], byName = {}, bind = {};
+      for (const jt of sp.joints) {
+        const bone = new THREE.Bone();
+        bone.rotation.order = 'YXZ';
+        const parent = jt.parent ? sp.joints.find((x) => x.n === jt.parent) : null;
+        const local = parent ? [jt.p[0] - parent.p[0], jt.p[1] - parent.p[1], jt.p[2] - parent.p[2]] : jt.p.slice();
+        bone.position.set(local[0], local[1], local[2]);
+        if (parent) byName[parent.n].add(bone);
+        bones.push(bone);
+        byName[jt.n] = bone;
+        bind[jt.n] = local;
+      }
+      const mat = sid === 'ribbonfin' ? fishMaterial : sid === 'butterfly' ? butterflyMaterials[variant % butterflyMaterials.length] : tint ? creatureTint(tint) : creatureMaterial;
+      const mesh = new THREE.SkinnedMesh(creatureGeometry(sid), mat);
+      mesh.add(bones[0]);
+      mesh.bind(new THREE.Skeleton(bones));
+      const big = sp.radius > 0.3;
+      mesh.castShadow = big;
+      mesh.receiveShadow = big;
+      visual.add(mesh);
+      return { root, visual, mesh, bones: byName, bind, sp, sid };
+    }
+    function poseCreature(vis, state, t, o) {
+      const P = CA.pose(vis.sp, vis.sid, state, t, o);
+      for (const n of Object.keys(vis.bones)) {
+        const q = P[n], b = vis.bones[n], l = vis.bind[n];
+        b.position.set(l[0] + q.dx, l[1] + q.dy, l[2] + q.dz);
+        b.rotation.set(q.rx, q.ry, q.rz);
+        b.scale.set(q.sx, q.sy, q.sz);
+      }
+    }
+
+    // Test pieces + trees, rocks, props; the open land's ground grids underfoot outside the walls.
+    // (the dungeons' walls too: they lie far off, past the edge of the land; see dungeon.js)
+    // (round 15c: and the waystones, see below)
+    const world = new S.World(S.BLOCKS.concat(ENV.colliders, areaBlocks, dungeonBlocks, frontierWalls(), waystoneBlocks()), walkGrounds);
+    // round 17: the Frontier (frontier.js, lab_frontier.py): the continent plan as land, far past the
+    // dungeons. Its ground answers wherever it lies (World.ground asks it first there); its towns', camps'
+    // and sites' walls are solid like the areas'.
+    const frontier = frontierLand(), frontierBlocks = frontierWalls();
+    if (frontier) world.ground = new FR.Composite(world.ground, frontier);
+    var frontierMade;                // (made on first use: the world above needs it before this line)
+    function frontierLand() {
+      if (frontierMade === undefined) {
+        frontierMade = { land: WORLD.frontier && FR ? new FR.Land(WORLD.frontier, WD.W.frontier || {}, (WD.W.nodes || []).filter((n) => n.area === 'frontier')) : null };
+        frontierMade.walls = frontierMade.land ? [].concat(...WORLD.frontier.parts.map((P) => blocksOf(P.colliders))) : [];
+      }
+      return frontierMade.land;
+    }
+    function frontierWalls() { frontierLand(); return frontierMade.walls; }
+    // round 15c: the waystones (fast travel; world.js): each a tall standing stone, solid like any prop
+    function waystoneBlocks() {
+      const size = [0.95, 2.3, 0.72], land = frontierLand(), ground = land ? new FR.Composite(new S.GroundSet(walkGrounds), land) : new S.GroundSet(walkGrounds);
+      return WD.STONES.map((st) => {
+        const g = ground.at(st.pos[0], st.pos[1]), y = g ? g.y : 0;
+        return { pos: [st.pos[0], y + size[1] / 2 - 0.15, st.pos[1]], size, rot: [0, st.yaw / S.DEG, 0] };
+      });
+    }
+    // what they look like: the land's standing stone, stretched tall, with a rune on its face that glows
+    // teal once you have touched it (a rune nobody can read)
+    const STONE_PORTAL = [0.36, 0.86, 0.82];
+    const runeAwake = new THREE.MeshBasicMaterial({ color: new THREE.Color(...STONE_PORTAL), side: THREE.DoubleSide });
+    const runeAsleep = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.17, 0.2, 0.2), side: THREE.DoubleSide });
+    const runeGeo = (() => {
+      const strokes = [[0, 0.95, 0, 1.8], [0, 1.6, 0.2, 1.8], [0, 1.6, -0.2, 1.8], [0, 1.25, 0.17, 1.08], [0, 1.25, -0.17, 1.08]], w = 0.075, pos = [];
+      for (const [x1, y1, x2, y2] of strokes) {
+        const L = Math.hypot(x2 - x1, y2 - y1), nx = -(y2 - y1) / L * w / 2, ny = (x2 - x1) / L * w / 2;
+        const a = [x1 + nx, y1 + ny], b = [x1 - nx, y1 - ny], c = [x2 - nx, y2 - ny], d = [x2 + nx, y2 + ny];
+        for (const q of [a, b, c, a, c, d]) pos.push(q[0], q[1], 0);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      return g;
+    })();
+    const stoneGeo = shapeOf('standing_stone').geo.clone();
+    stoneGeo.scale(0.9, 2.1, 0.7);
+    const stoneRunes = new Map();
+    for (const st of WD.STONES) {
+      const g = new THREE.Group();
+      g.position.set(st.pos[0], world.groundY(st.pos[0], st.pos[1]) - 0.05, st.pos[1]);
+      g.rotation.y = st.yaw;
+      const m = new THREE.Mesh(stoneGeo, envMaterial);
+      m.castShadow = m.receiveShadow = true;
+      const rune = new THREE.Mesh(runeGeo, runeAsleep);
+      rune.position.z = 0.37;
+      g.add(m, rune);
+      scene.add(g);
+      stoneRunes.set(st.id, rune);
+    }
+    function refreshStones() { for (const [id, rune] of stoneRunes) rune.material = atlas && atlas.knowsStone(id) ? runeAwake : runeAsleep; }
+
+    // ---------------------------------------------------------------- the Frontier, drawn near you (round 17)
+    // Owner, 2026-11-01: "can we add the new map we developed as well. populate with current monsters for now".
+    // Its ground is built in FR.CHUNK m pieces round you (a few a frame, nearest first; far ones are dropped)
+    // with its water, roads and rivers and its trees and rocks (one instanced mesh per shape for all of
+    // them; the solid ones get a trunk or rock box while their piece is built). Its towns, camps and sites
+    // (lab_frontier.py parts) are built when you first come within PART_NEAR m and shown only that near.
+    const FRONTIER_NEAR = coarse ? 210 : 270;
+    const PART_NEAR = FRONTIER_NEAR + 25;              // (round 17b: the fog hides anything further; the land is crowded now)
+    // (round 20: on the half-size land twice as many are in sight: a bandit camp or a little scene only this near)
+    const SMALL_PART_NEAR = coarse ? 150 : 190;
+    const fr = frontier ? {
+      chunks: new Map(), queue: [], props: {}, propsDirty: false, parts: WORLD.frontier.parts.map((P) => ({ P, group: null, small: /_camp\d+$|^fr_v_/.test(P.id) })),
+      at: 0, look: false, seg: -2, safe: null, fog: null, seaAt: 0,
+      waterMat: new THREE.MeshStandardMaterial({ color: srgb([0.30, 0.44, 0.45]), roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.82 }),
+      roadMat: new THREE.MeshStandardMaterial({ color: srgb([0.50, 0.42, 0.31]), roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      riverMat: new THREE.MeshStandardMaterial({ color: srgb([0.27, 0.42, 0.45]), roughness: 0.3, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    } : null;
+    const frEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    function frMesh(pos, material) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, material);
+      m.receiveShadow = true;
+      return m;
+    }
+    // one piece of ground: its triangles, water, roads and rivers, its trees' and rocks' boxes, and a small
+    // picture of it for the minimap (2 m a pixel)
+    function frBuildChunk(i, j, key) {
+      const c = frontier.chunk(i, j), group = new THREE.Group();
+      const ground = new THREE.Mesh(facetGeometry(c.pos, c.col, c.lay), envMaterial);
+      ground.receiveShadow = true;
+      group.add(ground);
+      const sq = frontier.water(i, j);
+      if (sq.length) {
+        const pos = [];
+        for (const [x, z, size, y] of sq) {
+          const h = size / 2;
+          pos.push(x - h, y, z - h, x - h, y, z + h, x + h, y, z + h, x - h, y, z - h, x + h, y, z + h, x + h, y, z - h);
+        }
+        const m = frMesh(pos, fr.waterMat);
+        m.renderOrder = 1;
+        group.add(m);
+      }
+      const rb = frontier.ribbons(i, j);
+      if (rb.road.length) group.add(frMesh(rb.road, fr.roadMat));
+      if (rb.river.length) group.add(frMesh(rb.river, fr.riverMat));
+      scene.add(group);
+      const props = frontier.props(i, j), blocks = [];
+      for (const pr of props) {
+        if (!pr.solid) continue;
+        blocks.push(world.addBlock({ pos: [pr.x, pr.y + pr.solid[1] / 2, pr.z], size: pr.solid, rot: [0, pr.yaw / S.DEG, 0], cam: !FR.TREE.has(pr.id) }));
+      }
+      // round 20: the natural barriers' discs whose middles are here: you can't walk in (sim.js Pillar), arrows and
+      // sight stop at them, and the camera too (as at a wall: not lost in the leaves)
+      for (const bi of frontier.barriersIn(i, j)) {
+        for (const [x, z, r] of frontier.barriers[bi].discs) {
+          if (frontier.chunkAt(x, z)[0] !== i || frontier.chunkAt(x, z)[1] !== j) continue;
+          const pl = world.addPillar({ pos: [x, frontier.groundY(x, z), z], r: r - frontier.blockIn, cam: true });
+          pl.barrier = bi;
+          blocks.push(pl);
+        }
+      }
+      // the minimap's picture: each pixel the colour of the triangle under it (water where it lies)
+      const mini = document.createElement('canvas');
+      const per = FR.CHUNK / FR.STEP, P = per * 2;
+      mini.width = mini.height = P;
+      const g2 = mini.getContext('2d'), img = g2.createImageData(P, P);
+      for (let py = 0; py < P; py++) {
+        for (let px = 0; px < P; px++) {
+          const ci = px >> 1, cj = py >> 1, u = (px & 1) * 0.5 + 0.25, w = (py & 1) * 0.5 + 0.25;
+          const gi = i * per + ci, gj = j * per + cj;
+          const k = (gi + gj) % 2 === 0 ? (u <= w ? 0 : 1) : (u + w <= 1 ? 0 : 1);
+          const t = (cj * per + ci) * 2 + k, o = (py * P + px) * 4;
+          const x = c.x0 + px * 2 + 1, z = c.z0 + py * 2 + 1, wl = frontier.waterAt(x, z);
+          const y = (c.pos[t * 9 + 1] + c.pos[t * 9 + 4] + c.pos[t * 9 + 7]) / 3;
+          if (wl !== null && y < wl) { img.data[o] = 79; img.data[o + 1] = 127; img.data[o + 2] = 136; } else {
+            img.data[o] = Math.min(255, c.col[t * 3] * 1.18); img.data[o + 1] = Math.min(255, c.col[t * 3 + 1] * 1.18); img.data[o + 2] = Math.min(255, c.col[t * 3 + 2] * 1.18);
+          }
+          img.data[o + 3] = 255;
+        }
+      }
+      g2.putImageData(img, 0, 0);
+      fr.chunks.set(key, { i, j, x0: c.x0, z0: c.z0, group, props, blocks, mini });
+      fr.propsDirty = true;
+    }
+    function frDropChunk(key, ch) {
+      scene.remove(ch.group);
+      ch.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      world.removeBlocks(ch.blocks);
+      fr.chunks.delete(key);
+      fr.propsDirty = true;
+    }
+    // every tree, bush and rock on the pieces built now: one instanced mesh per shape
+    // Round 17c: with the woods' undergrowth and the meadows' flowers there are thousands of small things; past
+    // SMALL_NEAR m (in the haze) they are left out, trees, logs and rocks are not.
+    const SMALL_NEAR = coarse ? 105 : 150, SMALL_STEP = 35;
+    // and the woods are thinned out in the haze: past THIN_NEAR m only THIN_KEEP of their trees are drawn
+    const THIN_NEAR = coarse ? 95 : 140, THIN_KEEP = coarse ? 0.45 : 0.6;
+    const isSmall = (id) => !FR.TREE.has(id) && !/rock|stone|log|stump|column/.test(id);
+    const ONE3 = [1, 1, 1];
+    function frFillProps() {
+      fr.propsDirty = false;
+      const by = {}, cp = camera.position;
+      fr.fillAt = { x: cp.x, z: cp.z };
+      for (const ch of fr.chunks.values()) {
+        for (const pr of ch.props) {
+          const d = Math.hypot(pr.x - cp.x, pr.z - cp.z);
+          const wall = pr.bar !== undefined;                    // (round 20: a barrier's bushes and trees stay: they are its wall)
+          if (isSmall(pr.id) && d > SMALL_NEAR && !(wall && /bush/.test(pr.id))) continue;
+          if (d > THIN_NEAR && FR.TREE.has(pr.id) && !wall && FR.hash2(Math.round(pr.x * 10), Math.round(pr.z * 10), 31) > THIN_KEEP) continue;
+          (by[pr.id] = by[pr.id] || []).push(pr);
+        }
+      }
+      for (const id of FR.SHAPES) {
+        const list = by[id] || [];
+        let entry = fr.props[id];
+        if (!list.length && !entry) continue;
+        if (!entry || entry.cap < list.length) {
+          if (entry) { scene.remove(entry.mesh); entry.mesh.dispose(); }
+          const { tpl, geo } = shapeOf(id);
+          const g = new THREE.BufferGeometry();
+          for (const name of Object.keys(geo.attributes)) g.setAttribute(name, geo.attributes[name]);
+          const mesh = new THREE.InstancedMesh(g, materialOf(id, tpl), Math.max(64, Math.ceil(list.length * 1.5)));
+          mesh.setColorAt(0, c3.setRGB(1, 1, 1));              // (every copy coloured: see placeInstances)
+          mesh.instanceColor.array.fill(1);
+          mesh.castShadow = !!tpl.shadow;
+          mesh.receiveShadow = true;
+          mesh.frustumCulled = false;                           // copies all round you: no one sphere holds them
+          scene.add(mesh);
+          entry = fr.props[id] = { mesh, cap: mesh.count };
+        }
+        const leafy = !/rock|stone|pebble|column|log|stump/.test(id);
+        list.forEach((pr, k) => {
+          entry.mesh.setMatrixAt(k, m4.compose(p3.set(pr.x, pr.y, pr.z), q.setFromEuler(frEuler.set(0, pr.yaw, 0)), s3.setScalar(pr.s)));
+          // (round 17c, owner: "Add some variation": whole stretches of wood a little warmer or cooler, and each
+          // tree, bush and rock its own shade within that)
+          const hx = Math.round(pr.x * 10), hz = Math.round(pr.z * 10), v = 0.86 + 0.24 * FR.hash2(hx, hz, 9);
+          const warm = FR.field(pr.x, pr.z, 90, 5) - 0.5, own = FR.hash2(hx, hz, 21) - 0.5, how = leafy ? 1 : 0.35;
+          const tn = pr.tint || ONE3;                           // (round 20: a barrier's look may tint its rocks or bushes)
+          entry.mesh.setColorAt(k, c3.setRGB(v * tn[0] * (1 + (warm * 0.55 + own * 0.14) * how), v * tn[1] * (1 + (own * 0.07 - Math.abs(warm) * 0.06) * how),
+            v * tn[2] * (0.97 - (warm * 0.5 - own * 0.1) * how)));
+        });
+        entry.mesh.count = list.length;
+        entry.mesh.visible = list.length > 0;
+        entry.mesh.instanceMatrix.needsUpdate = true;
+        entry.mesh.instanceColor.needsUpdate = true;
+      }
+    }
+    function frBuildPart(pp) {
+      const P = pp.P, group = new THREE.Group();
+      group.position.set(P.centre[0], P.centre[1], P.centre[2]);
+      for (const [id, set] of Object.entries(P.instances)) {
+        const { tpl, geo, reach } = shapeOf(id);
+        placeInstances(geo, reach, set, materialOf(id, tpl), !!tpl.shadow, !tpl.glow, null, group, null);
+      }
+      scene.add(group);
+      pp.group = group;
+    }
+    // In the Frontier: a longer view (the fog further out) and no far hills of the home land.
+    function frontierLook(on) {
+      if (on === fr.look) return;
+      fr.look = on;
+      if (!fr.fog) fr.fog = { near: scene.fog.near, far: scene.fog.far };
+      if (on) { scene.fog.near = 70; scene.fog.far = FRONTIER_NEAR - 15; } else if (!den.active) { scene.fog.near = fr.fog.near; scene.fog.far = fr.fog.far; }
+      if (backdropMesh && !den.active) backdropMesh.visible = !on;
+    }
+    const inFrontier = (pos) => !!(frontier && !den.active && frontier.inside(pos.x, pos.z));
+    function updateFrontier(dt) {
+      if (!frontier) return;
+      const cp = camera.position, pl = player.position, M = FRONTIER_NEAR;
+      const near = !den.active && pl.x > frontier.x0 - M && pl.x < frontier.x1 + M && pl.z > frontier.z0 - M && pl.z < frontier.z1 + M;
+      const inside = near && frontier.inside(pl.x, pl.z);
+      frontierLook(inside);
+      fr.at -= dt;
+      if (fr.at <= 0) {
+        fr.at = 0.25;
+        const [nI, nJ] = frontier.chunkCount(), C2 = FR.CHUNK;
+        fr.queue.length = 0;
+        if (near) {
+          const [ci, cj] = frontier.chunkAt(cp.x, cp.z), r = Math.ceil(M / C2) + 1;
+          for (let j = cj - r; j <= cj + r; j++) {
+            for (let i = ci - r; i <= ci + r; i++) {
+              if (i < 0 || j < 0 || i >= nI || j >= nJ) continue;
+              const d = Math.hypot(frontier.x0 + (i + 0.5) * C2 - cp.x, frontier.z0 + (j + 0.5) * C2 - cp.z), key = i + ',' + j;
+              if (d < M + C2 * 0.7 && !fr.chunks.has(key)) fr.queue.push({ i, j, key, d });
+            }
+          }
+          fr.queue.sort((a, b) => a.d - b.d);
+        }
+        for (const [key, ch] of fr.chunks) {
+          const d = Math.hypot(ch.x0 + C2 / 2 - cp.x, ch.z0 + C2 / 2 - cp.z);
+          if (!near || d > M + C2 * 1.6) frDropChunk(key, ch);
+        }
+        for (const pp of fr.parts) {
+          const d = Math.hypot(pp.P.centre[0] - cp.x, pp.P.centre[2] - cp.z);
+          const lim = pp.small ? SMALL_PART_NEAR : PART_NEAR;
+          if (near && d < lim && !pp.group) frBuildPart(pp);
+          if (pp.group) pp.group.visible = near && d < lim;
+        }
+      }
+      for (let k = 0, n = fr.chunks.size < 4 ? 4 : 1; k < n && fr.queue.length; k++) {
+        const c = fr.queue.shift();
+        if (!fr.chunks.has(c.key)) frBuildChunk(c.i, c.j, c.key);
+      }
+      // (round 17c: the small things, ferns, flowers, grass, are only put out near you: again every SMALL_STEP m you go)
+      if (near && fr.fillAt && Math.hypot(cp.x - fr.fillAt.x, cp.z - fr.fillAt.z) > SMALL_STEP) fr.propsDirty = true;
+      if (fr.propsDirty) frFillProps();
+      if (!inside || mode !== 'play') { fr.safe = null; return; }
+      // (the regions are the world's areas: world.js Atlas says which one you walk into)
+      // out at sea: too deep to wade, back you go
+      if (frontier.deepSea(pl.x, pl.z) && fr.safe) {
+        player.position.x = fr.safe.x; player.position.z = fr.safe.z;
+        player.position.y = Math.max(player.position.y, world.groundY(fr.safe.x, fr.safe.z));
+        player.velocity = V.make();
+        if (cw.time > fr.seaAt) { fr.seaAt = cw.time + 6; toast('The sea is too deep to wade any further.'); }
+      } else if (!frontier.deepSea(pl.x, pl.z)) fr.safe = V.copy(pl);
+    }
+    // the region you are in ({name, levels, ...}) or null
+    const frontierRegion = (pos) => (inFrontier(pos) ? frontier.segment(pos.x, pos.z) : null);
+    const rig = new S.CameraRig();
+    const input = {
+      keys: new Set(), jumpQueued: false, dashQueued: false,
+      touchMove: { x: 0, y: 0 }, touchJump: false, touchSprint: false,
+      padMove: { x: 0, y: 0 }, padJump: false, padSprint: false, padDash: false, padBack: false,
+    };
+    const held = (...codes) => codes.some((c) => input.keys.has(c));
+
+    // The browser version of PlayerController (player_controller.gd).
+    let playerCombat = null;
+    const playerController = {
+      updateIntent(ch) {
+        let x = (held('KeyD', 'ArrowRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft') ? 1 : 0);
+        let y = (held('KeyS', 'ArrowDown') ? 1 : 0) - (held('KeyW', 'ArrowUp') ? 1 : 0);
+        x += input.touchMove.x + input.padMove.x;
+        y += input.touchMove.y + input.padMove.y;
+        const length = Math.hypot(x, y);
+        if (length > 1) { x /= length; y /= length; }
+        const steer = rig.moveDirection(x, y);
+        // Walks into range of the target when you're not steering (combat.js playerMove).
+        const move = playerCombat ? C.playerMove(playerCombat, steer) : steer;
+        ch.setMoveInput(move, held('ShiftLeft', 'ShiftRight') || input.touchSprint || input.padSprint);
+        ch.setJumpHeld(held('Space') || input.touchJump || input.padJump);
+        if (input.jumpQueued) { ch.requestJump(); input.jumpQueued = false; }
+        if (input.dashQueued) { ch.requestDash(); input.dashQueued = false; }
+      },
+    };
+
+    const player = new S.GameCharacter(S.DEFINITIONS.wanderer, S.PLAYER_START, playerController);
+    world.characters.push(player);
+    // Villagers: one of each other people, using the bodies of their portraits.
+    // The Cindermaw trader (items_data.py TRADER) wears what she sells.
+    const TRADER = CD.trader;
+    const traderWear = {};
+    for (const id of TRADER.look.wear) traderWear[CD.items[id].slot] = CD.items[id].set;
+    // She keeps to her stall and turns to face you when you come close.
+    function StallKeeper(home, facing) {
+      return {
+        updateIntent(ch) {
+          const d = V.sub(home, ch.position); d.y = 0;
+          if (V.len(d) > 0.3) { ch.setMoveInput(V.scale(V.norm(d), 0.4), false); return; }
+          ch.setMoveInput(V.make(), false);
+          const to = V.sub(player.position, ch.position);
+          ch.setFaceDirection(Math.hypot(to.x, to.z) < 7 ? to : facing);
+        },
+      };
+    }
+    const NPC_LOOKS = {
+      brann_villager: { base: TRADER.look.base, skin: TRADER.look.skin, armour: traderWear }, nymari_villager: { base: 'nymari_female', skin: 1 },
+      veyli_villager: { base: 'veyli_male', skin: 0 }, keth_villager: { base: 'keth_female', skin: 0 },
+    };
+    const QUEST_GIVERS = CD.quest_givers || {};
+    for (const [id, g] of Object.entries(QUEST_GIVERS)) NPC_LOOKS[id] = { base: g.look.base, skin: g.look.skin || 0, armour: Object.assign({}, g.look.wear || {}) };
+    const npcLooks = [];
+    for (const npc of S.NPCS) {
+      const def = S.DEFINITIONS[npc.id];
+      // The trader keeps to her stall; quest givers (quests_data.py) stand at their spot, facing the start.
+      const giver = QUEST_GIVERS[npc.id];
+      const home = V.make(...npc.pos);
+      const facing = giver ? V.sub(V.make(...S.PLAYER_START), home) : V.make(1, 0, 0);
+      world.characters.push(new S.GameCharacter(def, npc.pos, npc.id === TRADER.npc || giver ? StallKeeper(home, facing) : new S.WanderController()));
+      npcLooks.push(NPC_LOOKS[npc.id] || { base: baseId(def.race, 'male'), skin: 0 });
+    }
+    const actors = world.characters.map((ch) => ({ ch, vis: null, anim: null, prev: V.copy(ch.position), look: null }));
+    function placeVisual(actor) {
+      const p = actor.ch.position;
+      actor.vis.root.position.set(p.x, p.y, p.z);
+      actor.vis.visual.rotation.y = actor.ch.facingYaw;
+      scene.add(actor.vis.root);
+      actor.anim = new S.CharacterAnimator(actor.ch, actor.vis.joints, actor.vis.hipsY);
+      if (actor.ch.combat) setWeaponVisual(actor.vis, actor.ch.combat.weaponId);
+    }
+    function setLook(actor, look) {
+      if (actor.vis) scene.remove(actor.vis.root);
+      S.applyRace(actor.ch.def, MODEL.bases[look.base].race);
+      actor.look = Object.assign({}, look);
+      actor.vis = buildLook(actor.look);
+      placeVisual(actor);
+    }
+    const playerActor = actors[0];
+    const follow = { position: V.copy(player.position) };
+    rig.setTarget(player);
+    rig.target = follow;
+
+    // ---------------------------------------------------------------- combat world
+    const cw = new C.CombatWorld(world, (Date.now() % 100000) + 1);
+    playerCombat = cw.addPlayer(player);
+    // Coins, the bag and worn armour (inventory.js); armour softens every hit you take.
+    // Coins, the bag, worn armour and the weapon in hand (inventory.js). The game itself (this, the
+    // look, where you are…) comes from a save slot (saves.js) once you pick one in the main menu;
+    // until then a fresh start stands behind the menu.
+    let inventory = INV.Inventory.starting();
+    let questLog = new QL.QuestLog();          // quests (quests.js), kept in the save slot
+    let progress = new PR.Progress();          // level, experience and stats (progression.js), kept in the slot
+    let statSpeed = 1;                         // Agility: you walk and run a little faster
+    let talentTaken = 1;                       // round 21: the survival trees take a share off every hit
+    playerCombat.takenMultiplier = () => inventory.damageTaken(cw.time) * talentTaken;
+    playerCombat.setWeapon(inventory.equipped.weapon || CD.start.weapon);
+    syncHeldWeapon();
+    playerCombat.autoApproach = settings.autoApproach;
+    playerCombat.autoTarget = settings.autoTarget;
+    // Your stats (progression.js) with the bonuses on what you wear and hold: max health, damage
+    // and attack speed with the weapon in hand, move speed, and health back every second.
+    function applyStats() {
+      const e = progress.effects(inventory.gearStats());
+      const tf = progress.talents.effects();                   // (round 21: health, damage taken, critical hits, lifesteal)
+      e.health = Math.round(e.health * (1 + tf.health));
+      playerCombat.charLevel = progress.level;               // (round 14: a bandit above it won't give up)
+      const share = playerCombat.maxHealth > 0 ? playerCombat.health / playerCombat.maxHealth : 1;
+      playerCombat.maxHealth = e.health;
+      if (!playerCombat.dead) playerCombat.health = Math.min(e.health, Math.max(1, Math.round(share * e.health)));
+      playerCombat.critBonus = tf.crit;
+      playerCombat.lifesteal = tf.lifesteal;
+      talentTaken = 1 - tf.taken;
+      // talents (2026-10-26): the tree of the weapon in hand adds damage or speed; the ability buttons
+      playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w);
+      playerCombat.attackRate = () => e.rate * progress.talents.rateFor(playerCombat.weaponId);
+      playerCombat.abilityFor = (slot, w) => progress.talents.ability(slot, w);
+      playerCombat.bonusRegen = e.regen;
+      statSpeed = e.speed;
+      return e;
+    }
+    applyStats();
+    const actorByCh = new Map(actors.map((x) => [x.ch, x]));
+    // Enemies use the bodies too (no armour yet): race from combat_data, and their cloth colour
+    // on the underwear so bandits read as one gang. Dummies stay dummies.
+    const ENEMY_GENDER = { bandit: 'male', bandit_archer: 'male', brute: 'male' };
+    // Bandits wear odd bits of leather (their red cloth still shows), the brute iron.
+    const ENEMY_ARMOUR = { bandit: { chest: 'leather', boots: 'leather' }, bandit_archer: { gloves: 'leather', boots: 'leather' },
+      brute: { chest: 'iron', gloves: 'iron', boots: 'iron' } };
+    function lookOf(id) {
+      const e = CD.enemies[id];
+      if (e.model === 'dummy') return null;
+      // Lab-only enemies carry their own look (the Sandscar bandits: dungeon_data.py)
+      if (e.look) return { base: baseId(e.race, e.look.gender || 'male'), skin: e.look.skin || 0,
+        overrides: e.look.cloth ? { underwear: e.look.cloth } : null, armour: e.look.armour || null };
+      const cloth = e.colors && e.colors.Cloth;
+      return { base: baseId(e.race, ENEMY_GENDER[id] || 'male'), skin: id === 'brute' ? 1 : 0,
+        overrides: cloth ? { underwear: cloth } : null, armour: ENEMY_ARMOUR[id] || null };
+    }
+    function addCombatActor(c) {
+      const actor = { ch: c.ch, vis: null, anim: null, prev: V.copy(c.ch.position), look: null, combatant: c };
+      const look = lookOf(c.id);
+      actor.vis = look ? buildLook(look) : buildDummy();
+      if (c.size) actor.vis.root.scale.setScalar(c.size);           // (round 13: an elite is bigger)
+      placeVisual(actor);
+      actors.push(actor);
+      actorByCh.set(c.ch, actor);
+    }
+    function removeActor(ch) {
+      const actor = actorByCh.get(ch);
+      if (!actor) return;
+      scene.remove(actor.vis.root);
+      actors.splice(actors.indexOf(actor), 1);
+      actorByCh.delete(ch);
+      dropPlate(actor);
+    }
+    // The player's look: {base, skin, name}. Older saves stored {race, outfit}: keep the race.
+    setLook(playerActor, { base: 'human_male', skin: MODEL.bases.human_male.skin || 0, name: '', armour: inventory.look() });
+    actors.slice(1).forEach((actor, i) => setLook(actor, npcLooks[i]));
+    C.placeTrainingYard(cw);
+    // (2026-10-26: no bandit camp by the dig camp any more; the watchtower stands there. The
+    // EnemyCamp code stays for the tests and the Godot port.)
+    const arena = new C.ArenaChallenge(cw);
+    // The dungeons (dungeon.js): their bandits only exist while you are inside one. `den` is the one
+    // you are in (den.id; den.active), whichever it is.
+    const den = new DN.Dungeon(cw);
+    const DUNGEONS = CD.dungeons || {};
+    // Round 8: bandit camps out in the areas (world.js) and the places you have found and track.
+    const camps = new WD.Camps(cw);
+    // Round 13: the world bosses, one in each area's clearing (world.js; their fights: bossfight.js)
+    const worldBosses = new WD.WorldBosses(cw);
+    let atlas = new WD.Atlas();
+
+    // ---------------------------------------------------------------- the open land: creatures, loot, chests
+    // wildlife.js runs the creatures (fighters join the combat world), inventory.js the loot bags
+    // and chests. Here they get their looks.
+    // (round 8: the areas' creature pockets too, each with its level, and their chests)
+    // (round 20: the territories hold 12 to 20 each, so packs come in a little nearer than before; nearer still on a phone)
+    const wilds = new WL.Wilds(cw, { wildlife: (ENV.wildlife || []).concat(WD.W.pockets || []), water: ENV.water }, CREATURES.species,
+      { lazy: true, near: coarse ? 110 : 135, far: coarse ? 150 : 185 });
+    const ALL_CHESTS = (ENV.chests || []).concat(WD.W.chests || []);
+    let pickups = new INV.Pickups(ALL_CHESTS, ENV.ground_items || []);
+    const creatureActors = [];
+    const creatureByCh = new Map();
+    function addCreature(c) {
+      const vis = buildCreature(c.wild.model || c.wild.species, 0, c.profile.tint || null);
+      if (c.size) vis.root.scale.setScalar(c.size);                 // (round 13: an elite is bigger)
+      const actor = { kind: 'fighter', ch: c.ch, combatant: c, vis, prev: V.copy(c.ch.position), seed: c.wild.seed };
+      scene.add(vis.root);
+      creatureActors.push(actor);
+      creatureByCh.set(c.ch, actor);
+    }
+    function addWalker(w) {
+      const vis = buildCreature('hollowback');
+      const actor = { kind: 'walker', ch: w.ch, walker: w, vis, prev: V.copy(w.ch.position), seed: w.seed };
+      scene.add(vis.root);
+      creatureActors.push(actor);
+    }
+    wilds.critters.forEach((cr, i) => {
+      const vis = buildCreature(cr.species, i);
+      scene.add(vis.root);
+      creatureActors.push({ kind: 'critter', cr, vis, seed: cr.seed });
+    });
+    function removeCreature(ch) {
+      const actor = creatureByCh.get(ch);
+      if (!actor) return false;
+      scene.remove(actor.vis.root);
+      creatureActors.splice(creatureActors.indexOf(actor), 1);
+      creatureByCh.delete(ch);
+      dropPlate(actor);
+      return true;
+    }
+    // What the animator should show for a fighter right now.
+    function creatureState(a) {
+      const c = a.combatant, w = c.wild;
+      const speed = a.ch.getHorizontalSpeed();
+      let st = w.anim || 'idle';
+      if ((st === 'graze' || st === 'idle' || st === 'still') && speed > 0.5 && w.species !== 'shardmantis') st = 'walk';
+      if (st === 'walk' && speed > 2.6) st = 'run';
+      if (w.species === 'shardmantis' && st === 'attack') st = 'strike';
+      return { st, speed };
+    }
+    function updateCreatures(alpha) {
+      const cx = camera.position.x, cz = camera.position.z, t = cw.time;
+      for (const a of creatureActors) {
+        let x, y, z, yaw, pitch = 0, roll = 0, state, o;
+        if (a.kind === 'critter') {
+          const cr = a.cr;
+          x = cr.pos.x; y = cr.pos.y; z = cr.pos.z; yaw = cr.yaw; roll = cr.roll || 0;
+          state = cr.anim || 'idle';
+          if (cr.species === 'songbird' && state === 'fly') pitch = -0.2;
+          o = { speed: cr.speed, seed: a.seed };
+        } else {
+          const p = a.prev, c = a.ch.position;
+          x = p.x + (c.x - p.x) * alpha; y = p.y + (c.y - p.y) * alpha; z = p.z + (c.z - p.z) * alpha;
+          yaw = a.ch.facingYaw;
+          if (a.kind === 'walker') {
+            state = a.walker.anim; o = { speed: a.ch.getHorizontalSpeed(), seed: a.seed };
+          } else {
+            const c2 = a.combatant;
+            if (c2.dead) { state = 'dead'; o = { deadFor: t - c2.deadTime, seed: a.seed }; } else {
+              const cs = creatureState(a);
+              state = cs.st;
+              o = { speed: cs.speed, act: c2.wild.act || 0, hit: c2.hitFlash / 0.25, seed: a.seed, sink: c2.wild.sink || 0 };
+              y += c2.wild.lift || 0;              // round 13: a boss leaping or up in the air (bossfight.js)
+            }
+          }
+        }
+        const d = Math.hypot(x - cx, z - cz);
+        const sp = a.vis.sp;
+        // (round 20: the territories put 12 to 20 in one stretch: the bigger ones drawn to 115 m, 90 on a phone; small in the haze past that)
+        const range = sp.radius > 0.3 || a.vis.sid === 'bellkite' ? (coarse ? 90 : 115) : (a.vis.sid === 'butterfly' ? 30 : 50);
+        a.vis.root.visible = d < range;
+        if (!a.vis.root.visible) continue;
+        a.vis.root.position.set(x, y, z);
+        a.vis.visual.rotation.set(pitch, yaw, roll);
+        poseCreature(a.vis, state, t + a.seed * 10, o);
+      }
+    }
+
+    // Loot bags and chests.
+    const sackMaterial = new THREE.MeshStandardMaterial({ color: srgb([0.52, 0.40, 0.25]), roughness: 0.9, flatShading: true });
+    const tieMaterial = new THREE.MeshStandardMaterial({ color: srgb([0.80, 0.62, 0.30]), roughness: 0.6, flatShading: true });
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.82, 0.45]), transparent: true, opacity: 0.45,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const sackGeo = new THREE.IcosahedronGeometry(0.22, 0);
+    sackGeo.scale(1, 0.85, 1);
+    const tieGeo = new THREE.CylinderGeometry(0.05, 0.09, 0.14, 6);
+    const ringGeo = new THREE.RingGeometry(0.42, 0.62, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    const propShapes = {};
+    for (const id of Object.keys(ENV.props || {})) {
+      const tpl = ENV.props[id];
+      const raw = int16Of(tpl.p);
+      const positions = new Float32Array(raw.length);
+      for (let i = 0; i < raw.length; i++) positions[i] = raw[i] / 1000;
+      propShapes[id] = facetGeometry(positions, bytesOf(tpl.c));
+    }
+    const pickupVisuals = new Map();
+    // A weapon lying on the ground: its hand-held model turned so the long side lies flat.
+    function weaponLying(id) {
+      const w = MODEL.weapons[id];
+      const g = new THREE.Group();
+      if (!w) return g;
+      const inner = new THREE.Group();
+      w.pieces.forEach((piece, i) => inner.add(mesh(geometry('weapon:' + id + ':' + i, piece.v), material('weapon:' + id, piece.m, w.materials[piece.m]))));
+      const size = new THREE.Box3().setFromObject(inner).getSize(new THREE.Vector3());
+      if (size.y >= size.x && size.y >= size.z) inner.rotation.z = Math.PI / 2;
+      inner.rotation.x = 0.08;
+      inner.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(inner);
+      const mid = box.getCenter(new THREE.Vector3());
+      inner.position.set(-mid.x, 0.03 - box.min.y, -mid.z);
+      g.add(inner);
+      return g;
+    }
+    let goldMat = null;
+    function goldChestMaterial() {
+      if (!goldMat) {
+        goldMat = envMaterial.clone();
+        goldMat.color = srgb([1.0, 0.78, 0.32]);
+        goldMat.emissive = srgb([0.35, 0.22, 0.04]);
+        goldMat.metalness = 0.45; goldMat.roughness = 0.45;
+      }
+      return goldMat;
+    }
+    // Round 14b (owner, 2026-10-27: "make a glow over drops, chests etc so you can see them"): a soft
+    // column of light and a glow over every loot bag, chest and weapon on the ground, in the colour of
+    // the best thing in it (grey, green, blue, purple, orange; gold for chests and coins). It goes out
+    // when the chest is opened or the bag taken.
+    const RARITY_ORDER = ['grey', 'green', 'blue', 'purple', 'orange'];
+    const lootBeamGeo = new THREE.CylinderGeometry(0.05, 0.16, 2.8, 8, 1, true);
+    lootBeamGeo.translate(0, 1.4, 0);
+    let lootBeamTex = null;
+    const lootBeamMats = new Map();
+    function lootBeamMat(hex) {
+      if (!lootBeamTex) {
+        const c = document.createElement('canvas');
+        c.width = 4; c.height = 64;
+        const g2 = c.getContext('2d'), grad = g2.createLinearGradient(0, 0, 0, 64);
+        grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.6, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,1)');
+        g2.fillStyle = grad; g2.fillRect(0, 0, 4, 64);
+        lootBeamTex = new THREE.CanvasTexture(c);
+      }
+      if (!lootBeamMats.has(hex)) lootBeamMats.set(hex, new THREE.MeshBasicMaterial({ map: lootBeamTex, color: new THREE.Color(hex), transparent: true,
+        opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      return lootBeamMats.get(hex);
+    }
+    function lootColour(p) {
+      if (p.kind === 'chest') return p.gold ? '#ffcf4a' : '#ffd88a';
+      let best = -1;
+      for (const x of p.items || []) { const m = INV.modOf(x); best = Math.max(best, RARITY_ORDER.indexOf((m && m.r) || 'grey')); }
+      if (best < 0) return '#ffd88a';                                     // only coins
+      return (CD.progression.rarities[RARITY_ORDER[best]] || {}).color || '#ffffff';     // (fix: the rarities live under progression)
+    }
+    function pickupVisual(p) {
+      const g = new THREE.Group();
+      g.position.set(p.pos.x, p.pos.y, p.pos.z);
+      g.rotation.y = p.yaw || 0;
+      const ring = new THREE.Mesh(ringGeo, glowMaterial);
+      ring.position.y = 0.03;
+      g.add(ring);
+      let lid = null;
+      if (p.kind === 'chest') {
+        const mat = p.gold ? goldChestMaterial() : envMaterial;      // round 9: the golden chest at a dungeon's end
+        const base = new THREE.Mesh(propShapes.chest_base, mat);
+        base.castShadow = base.receiveShadow = true;
+        g.add(base);
+        lid = new THREE.Group();
+        lid.position.set(0, 0.54, -0.33);
+        const lm = new THREE.Mesh(propShapes.chest_lid, mat);
+        lm.castShadow = true;
+        lid.add(lm);
+        g.add(lid);
+        ring.scale.setScalar(p.gold ? 2.2 : 1.5);
+      } else if (p.kind === 'ground') {
+        g.add(weaponLying(CD.items[INV.idOf(p.items[0])].weapon));
+        ring.scale.setScalar(1.3);
+      } else {
+        const sack = new THREE.Mesh(sackGeo, sackMaterial);
+        sack.position.y = 0.17; sack.castShadow = true;
+        const tie = new THREE.Mesh(tieGeo, tieMaterial);
+        tie.position.y = 0.38;
+        g.add(sack, tie);
+        // a weapon in the loot lies beside the bag
+        const wid = p.items.map(INV.idOf).find((id) => CD.items[id].kind === 'weapon');
+        if (wid) {
+          const wv = weaponLying(CD.items[wid].weapon);
+          wv.position.set(0.55, 0, 0.1);
+          wv.rotation.y = 0.5;
+          g.add(wv);
+          ring.scale.setScalar(1.5);
+        }
+      }
+      const hue = lootColour(p), beam = new THREE.Mesh(lootBeamGeo, lootBeamMat(hue));
+      const halo = glowSprite(new THREE.Color(hue).toArray(), p.kind === 'chest' ? 1.8 : 1.3);
+      halo.material.fog = true; halo.material.opacity = 0.55;
+      halo.position.y = p.kind === 'chest' ? 1.0 : 0.6;
+      beam.scale.setScalar(p.kind === 'chest' ? 1.25 : 1);
+      g.add(beam, halo);
+      scene.add(g);
+      const v = { group: g, ring, lid, open: 0, beam, halo };
+      pickupVisuals.set(p.id, v);
+      return v;
+    }
+    for (const p of pickups.items) pickupVisual(p);
+    function updatePickupVisuals(dt, t) {
+      // (round 14b fix: the events are taken first, so one that goes wrong is never tried again every frame)
+      const evs = pickups.events.splice(0);
+      for (const ev of evs) {
+        try {
+          if (ev.type === 'drop') pickupVisual(ev.pickup);
+          if (ev.type === 'expire' || (ev.type === 'take' && ev.pickup.kind !== 'chest')) {
+            const v = pickupVisuals.get(ev.pickup.id);
+            if (v && (ev.type === 'expire' || ev.pickup.open)) { scene.remove(v.group); pickupVisuals.delete(ev.pickup.id); }
+          }
+        } catch (err) { reportOnce('pickups', err); }
+      }
+      const pulse = 0.3 + 0.2 * Math.sin(t * 3);
+      glowMaterial.opacity = pulse;
+      for (const m of lootBeamMats.values()) m.opacity = 0.4 + 0.18 * Math.sin(t * 2.2);
+      for (const p of pickups.items) {
+        const v = pickupVisuals.get(p.id);
+        if (!v) continue;
+        if (p.kind === 'chest') {
+          v.open = p.open ? Math.min(1, v.open + dt * 2.5) : 0;      // (round 14b: a chest that filled again is shut)
+          v.lid.rotation.x = -1.75 * v.open * (2 - v.open);
+          v.ring.visible = v.beam.visible = v.halo.visible = !p.open;
+        }
+      }
+    }
+    const npcActor = (id) => { const i = S.NPCS.findIndex((n) => n.id === id); return i < 0 ? null : actors[1 + i] || null; };
+    const traderActor = npcActor(TRADER.npc);
+    const questActors = {};
+    for (const id of Object.keys(QUEST_GIVERS)) if (npcActor(id)) questActors[id] = npcActor(id);
+
+    // ---------------------------------------------------------------- the people of the areas (world.js)
+    // The traders, quest givers and folk of the towns and camps (make_world.py) are only in the
+    // world while you are within 100 m (they go again past 130 m): bodies cost to draw and animate.
+    const TRADERS = CD.traders || {};
+    const traderOf = new Map();            // actor -> trader {id, name, title, greeting, stock, face}
+    if (traderActor) traderOf.set(traderActor, Object.assign({ id: 'home', face: MODEL.portraitForNpc[TRADER.npc] }, TRADER));
+    const areaPeople = new Map();          // npc id -> actor
+    function addPerson(n) {
+      const race = MODEL.bases[n.base] ? MODEL.bases[n.base].race : 'human';
+      const def = Object.assign({}, S.DEFINITIONS[race + '_villager'] || S.DEFINITIONS.wanderer, { id: n.id });
+      const home = V.make(...n.pos), facing = V.make(Math.sin(n.yaw), 0, Math.cos(n.yaw));
+      const roles = n.roles || [n.role];                   // (round 14d: the raid's keeper both trades and gives a quest)
+      const folk = roles.includes('folk');
+      const controller = folk ? Object.assign(new S.WanderController(), { radius: 3 }) : StallKeeper(home, facing);
+      const ch = new S.GameCharacter(def, n.pos, controller);
+      ch.facingYaw = n.yaw;
+      world.characters.push(ch);
+      const actor = { ch, vis: null, anim: null, prev: V.copy(ch.position), look: null, npc: n };
+      actors.push(actor);
+      actorByCh.set(ch, actor);
+      setLook(actor, { base: n.base, skin: n.skin || 0, armour: Object.assign({}, n.wear || {}) });
+      areaPeople.set(n.id, actor);
+      if (roles.includes('trader') && TRADERS[n.trader]) traderOf.set(actor, Object.assign({ id: n.trader, face: MODEL.portraitFor[n.base] }, TRADERS[n.trader]));
+      if (roles.includes('giver')) questActors[n.id] = actor;
+    }
+    // Round 14d: people who stand inside a dungeon (the keeper of the warden-fires in the raid's Great
+    // Hall): the dungeon's `npcs`, at world positions.
+    const denPeopleOf = {};
+    function denPeople(id) {
+      const D = DUNGEONS[id];
+      if (!D) return [];
+      if (!denPeopleOf[id]) denPeopleOf[id] = (D.npcs || []).map((n) => Object.assign({}, n, { pos: [D.origin[0] + n.pos[0], D.origin[1] + 0.05, D.origin[2] + n.pos[2]] }));
+      return denPeopleOf[id];
+    }
+    function removePerson(id) {
+      const actor = areaPeople.get(id);
+      if (!actor) return;
+      if (shopTrader && traderOf.get(actor) === shopTrader) setShop(false);
+      if (dialogGiver === id) closeDialog();
+      world.removeCharacter(actor.ch);
+      scene.remove(actor.vis.root);
+      actors.splice(actors.indexOf(actor), 1);
+      actorByCh.delete(actor.ch);
+      traderOf.delete(actor);
+      if (questActors[id] === actor) delete questActors[id];
+      areaPeople.delete(id);
+    }
+    // ---------------------------------------------------------------- round 18: things to find, people to bring home
+    // Owner, 2026-11-01: "make a bunch more Quests around the map ' find me this item', 'bring back some guy to a camp'".
+    // A 'find' quest's thing lies at its spot (the world index's quest_spots) while you are on it: a small bundle with a
+    // glow over it; walk up and press G. An 'escort' quest's person waits at theirs; talk to them (G) and they follow
+    // you (they keep up, and come along when you travel by waystone); at the place they're going they walk over to
+    // whoever sent you, and go home when you hand the quest in. Nobody attacks them.
+    const questThings = new Map(), escorts = new Map();
+    const THING_NEAR = 140, PERSON_NEAR = 110;
+    function makeQuestThing(qid) {
+      const sp = WD.questSpot(qid), y = world.groundY(sp.pos[0], sp.pos[2]);
+      const g = new THREE.Group();
+      const shape = shapeOf('sack');
+      const m = new THREE.Mesh(shape.geo, envMaterial);
+      m.scale.setScalar(0.9);
+      m.rotation.y = sp.yaw || 0;
+      m.castShadow = true;
+      g.add(m);
+      const halo = glowSprite([1.0, 0.85, 0.45], 1.4);
+      halo.position.y = 0.6;
+      g.add(halo);
+      g.position.set(sp.pos[0], y, sp.pos[2]);
+      scene.add(g);
+      return { group: g, x: sp.pos[0], z: sp.pos[2] };
+    }
+    function findIt(qid) {
+      const q = CD.quests[qid], v = questThings.get(qid);
+      if (v) { scene.remove(v.group); questThings.delete(qid); }
+      questLog.onFind(qid);
+      sound.coin();
+      afterQuest();
+      toast(`You found ${q.goal.item}. Take it back to ${QUEST_GIVERS[q.giver].name}.`);
+    }
+    function addEscort(qid, at) {
+      const q = CD.quests[qid], who = q.goal.person, sp = WD.questSpot(qid);
+      const n = { id: 'escort_' + qid, role: 'escort', base: who.base, skin: who.skin || 0, wear: who.wear || {}, pos: at || sp.pos.slice(), yaw: sp.yaw || 0 };
+      n.pos[1] = world.groundY(n.pos[0], n.pos[2]) + 0.05;
+      const race = MODEL.bases[n.base] ? MODEL.bases[n.base].race : 'human';
+      const def = Object.assign({}, S.DEFINITIONS[race + '_villager'] || S.DEFINITIONS.wanderer, { id: n.id });
+      const e = { qid, goal: null, sprint: false };
+      const ch = new S.GameCharacter(def, n.pos, {
+        updateIntent: (c) => {                         // walk to `goal` (behind you, or to whoever sent you); else stand
+          if (!e.goal) { c.setMoveInput(V.make(), false); return; }
+          const dx = e.goal.x - c.position.x, dz = e.goal.z - c.position.z, d = Math.hypot(dx, dz);
+          if (d < (e.goal.stop || 1.2)) { c.setMoveInput(V.make(), false); return; }
+          c.setMoveInput(V.make(dx / d, 0, dz / d), d > 6);
+        },
+      });
+      ch.facingYaw = n.yaw;
+      world.characters.push(ch);
+      const actor = { ch, vis: null, anim: null, prev: V.copy(ch.position), look: null, npc: n };
+      actors.push(actor);
+      actorByCh.set(ch, actor);
+      setLook(actor, { base: n.base, skin: n.skin, armour: Object.assign({}, n.wear) });
+      e.actor = actor;
+      escorts.set(qid, e);
+      return e;
+    }
+    function removeEscort(qid) {
+      const e = escorts.get(qid);
+      if (!e) return;
+      world.removeCharacter(e.actor.ch);
+      scene.remove(e.actor.vis.root);
+      actors.splice(actors.indexOf(e.actor), 1);
+      actorByCh.delete(e.actor.ch);
+      escorts.delete(qid);
+    }
+    function meetEscort(qid) {
+      const q = CD.quests[qid], e = escorts.get(qid);
+      if (!questLog.meet(qid)) return;
+      if (e && q.talk.meet) bubble(e.actor, q.talk.meet, q.goal.person.name.split(' ')[0]);
+      afterQuest();
+    }
+    function escortHome(qid) {
+      const e = escorts.get(qid);
+      if (e) { e.goal = null; e.leaving = 2.5; }           // (they go home a moment after you hand it in)
+    }
+    let questSpotsAt = 0;
+    function updateQuestSpots(dt) {
+      // (every frame: the followers' steps; every half second: what should be in the world)
+      for (const [qid, e] of escorts) {
+        const ch = e.actor.ch, p = player.position, q = CD.quests[qid];
+        if (e.leaving !== undefined && (e.leaving -= dt) <= 0) { removeEscort(qid); continue; }
+        if (questLog.stage(qid) === 'active' && questLog.following(qid)) {
+          const back = V.make(p.x - Math.sin(player.facingYaw) * 2.2, 0, p.z - Math.cos(player.facingYaw) * 2.2);
+          e.goal = { x: back.x, z: back.z, stop: 0.8 };
+          const far = Math.hypot(ch.position.x - p.x, ch.position.z - p.z);
+          if (far > 40 && !den.active) {                       // (you ran ahead, or travelled: they catch up)
+            ch.position = V.make(back.x, world.groundY(back.x, back.z) + 0.05, back.z);
+            ch.velocity = V.make();
+            e.actor.prev = V.copy(ch.position);
+          }
+          const to = WD.place(q.goal.to);
+          if (to && Math.hypot(ch.position.x - to.pos[0], ch.position.z - to.pos[1]) < to.r + 6) {
+            questLog.arrive(qid);
+            if (q.talk.home) bubble(e.actor, q.talk.home, q.goal.person.name.split(' ')[0]);
+            afterQuest();
+          }
+        } else if (questLog.stage(qid) === 'ready') {
+          const g = giverAt(q.giver);
+          e.goal = g ? { x: g.x + 1.6, z: g.z + 1.2, stop: 1.0 } : null;
+        }
+      }
+      if ((questSpotsAt -= dt) > 0) return;
+      questSpotsAt = 0.5;
+      const p = player.position;
+      for (const [qid, q] of Object.entries(CD.quests)) {
+        const g = q.goal;
+        if (g.kind !== 'find' && g.kind !== 'escort') continue;
+        const st = questLog.stage(qid), sp = WD.questSpot(qid);
+        if (!sp) continue;
+        const d = Math.hypot(sp.pos[0] - p.x, sp.pos[2] - p.z);
+        if (g.kind === 'find') {
+          const want = st === 'active' && !den.active && d < THING_NEAR;
+          if (want && !questThings.has(qid)) questThings.set(qid, makeQuestThing(qid));
+          if (!want && questThings.has(qid)) { scene.remove(questThings.get(qid).group); questThings.delete(qid); }
+          continue;
+        }
+        const following = questLog.following(qid), e = escorts.get(qid);
+        if (e && e.leaving !== undefined) continue;
+        if (st === 'active' && !following) {                      // waiting at their spot while you are near
+          if (!e && d < PERSON_NEAR && !den.active) addEscort(qid);
+          else if (e && d > PERSON_NEAR + 30) removeEscort(qid);
+        } else if (st === 'active' && following) {               // (a loaded game: they are with you)
+          if (!e && !den.active) addEscort(qid, [p.x - 2, p.y, p.z - 2]);
+        } else if (st === 'ready') {                              // home: by whoever sent you, while you are near
+          const giv = giverAt(q.giver), dg = giv ? Math.hypot(giv.x - p.x, giv.z - p.z) : 1e9;
+          if (!e && giv && dg < PERSON_NEAR && !den.active) addEscort(qid, [giv.x + 1.6, 0, giv.z + 1.2]);
+          else if (e && dg > PERSON_NEAR + 30) removeEscort(qid);
+        } else if (e) removeEscort(qid);
+      }
+    }
+
+    let peopleTimer = 0;
+    function updatePeople(dt) {
+      peopleTimer -= dt;
+      if (peopleTimer > 0) return;
+      peopleTimer = 0.5;
+      const inDen = den.active ? denPeople(den.id) : null;
+      const want = new Set(inDen ? inDen.map((n) => n.id) : WD.npcsNear(player.position, areaPeople).map((n) => n.id));
+      for (const id of [...areaPeople.keys()]) if (!want.has(id)) removePerson(id);
+      for (const n of inDen || WD.W.npcs || []) if (want.has(n.id) && !areaPeople.has(n.id)) addPerson(n);
+      if (inDen) greetInDen(inDen);
+    }
+    // Round 14d: the keeper calls out to you the first time you come near on each visit (what she says
+    // follows the raid: the seal shut, the seal open, the bottom cleared).
+    const greeted = new Set();
+    function greetInDen(list) {
+      for (const n of list) {
+        const a = areaPeople.get(n.id);
+        if (!a || !n.greet || greeted.has(n.id)) continue;
+        if (Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z) > 13) continue;
+        greeted.add(n.id);
+        const key = story.flags.has('raid_done') ? 'done' : den.sealOpen() ? 'open' : 'shut';
+        if (n.greet[key]) bubble(a, n.greet[key], n.name.split(' ')[0]);
+      }
+    }
+    // Where a quest giver stands (the one in the dig camp, or one out in a town, there or not yet).
+    function giverAt(gid) {
+      const a = questActors[gid];
+      if (a) return { x: a.ch.position.x, z: a.ch.position.z };
+      const n = (WD.W.npcs || []).find((x) => x.id === gid);
+      if (n) return { x: n.pos[0], z: n.pos[2] };
+      // round 14d: someone who stands inside a dungeon (the raid's keeper): its way in
+      const D = Object.values(DUNGEONS).find((d) => (d.npcs || []).some((x) => x.id === gid));
+      return D && D.mouth ? { x: D.mouth.enter[0], z: D.mouth.enter[2] } : null;
+    }
+    // Combat options are settings (all slots); weapon levels and difficulty belong to the game.
+    function saveCombatSettings() {
+      settings.autoApproach = playerCombat.autoApproach;
+      settings.autoTarget = playerCombat.autoTarget;
+      saves.storeSettings(settings);
+      saveGame();
+    }
+
+    // ---------------------------------------------------------------- tuning (Lab tools → Tune)
+    const sliders = {};
+    const sliderBox = $('sliders');
+    for (const [prop, label, min, max, step] of S.TUNABLES) {
+      const wrap = document.createElement('div');
+      wrap.className = 'slider';
+      wrap.innerHTML = `<label for="t-${prop}">${label}</label><output id="o-${prop}" for="t-${prop}"></output>` +
+        `<input type="range" id="t-${prop}" min="${min}" max="${max}" step="${step}">`;
+      sliderBox.appendChild(wrap);
+      const range = wrap.querySelector('input');
+      const out = wrap.querySelector('output');
+      range.addEventListener('input', () => {
+        player.def[prop] = parseFloat(range.value);
+        out.textContent = formatValue(player.def[prop]);
+        store(currentTuning());
+      });
+      sliders[prop] = { range, out };
+    }
+    function formatValue(v) { return (Math.round(v * 100) / 100).toFixed(2); }
+    function currentTuning() {
+      const t = {};
+      for (const [prop] of S.TUNABLES) t[prop] = player.def[prop];
+      return t;
+    }
+    function applyTuning(values) {
+      if (!values) return;
+      for (const [prop, , min, max] of S.TUNABLES) {
+        const v = Number(values[prop]);
+        if (Number.isFinite(v)) player.def[prop] = Math.min(max, Math.max(min, v));
+      }
+    }
+    function syncSliders() {
+      for (const [prop] of S.TUNABLES) {
+        sliders[prop].range.value = player.def[prop];
+        sliders[prop].out.textContent = formatValue(player.def[prop]);
+      }
+    }
+    applyTuning(saved.tuning || loadStored());
+    syncSliders();
+
+    const stats = $('stats');
+    const statRows = {};
+    for (const [key, label] of [['state', 'State'], ['speed', 'Speed'], ['floor', 'On floor'],
+      ['dash', 'Dash ready in'], ['pos', 'Position'], ['fps', 'Frame rate'], ['res', 'Resolution'], ['draws', 'Draw calls'], ['tris', 'Triangles drawn']]) {
+      const dt = document.createElement('dt'); dt.textContent = label;
+      const dd = document.createElement('dd');
+      stats.append(dt, dd);
+      statRows[key] = dd;
+    }
+
+    function godotNumber(v) {
+      const r = Math.round(v * 1000) / 1000;
+      return Number.isInteger(r) ? r.toFixed(1) : String(r);
+    }
+    const copyBox = $('copy-box');
+    $('copy-btn').addEventListener('click', () => {
+      const text = '# Paste over the matching lines in data/characters/wanderer.tres\n' +
+        S.TUNABLES.map(([prop]) => `${prop} = ${godotNumber(player.def[prop])}`).join('\n');
+      copyBox.value = text;
+      const showBox = () => {
+        copyBox.hidden = false;
+        copyBox.focus();
+        copyBox.select();
+        toast('Copying is blocked here. Select the text below and copy it.');
+      };
+      try {
+        navigator.clipboard.writeText(text).then(() => {
+          copyBox.hidden = false;
+          toast('Copied. Paste it into data/characters/wanderer.tres');
+        }, showBox);
+      } catch (e) { showBox(); }
+    });
+    $('reset-btn').addEventListener('click', () => {
+      applyTuning(S.DEFINITIONS.wanderer);
+      syncSliders();
+      clearStore();
+      toast('Values reset to the Godot defaults');
+    });
+    $('respawn-btn').addEventListener('click', () => respawn('Back at the start'));
+
+    // ---------------------------------------------------------------- Character panel
+    // Laid out after the owner's character-selection mock-up: race list with portraits, gender,
+    // skin, name. Bodies only for now (no armour); the meter shows the 3,300-triangle budget.
+    const wardrobeEl = $('wardrobe');
+    const raceRows = {}, genderButtons = {};
+    function lookOfPlayer() { return playerActor.look; }
+    for (const race of MODEL.races) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'race-row';
+      row.innerHTML = `<img alt=""><span>${MODEL.raceNames[race]}</span>`;
+      row.addEventListener('click', () => {
+        const gender = MODEL.bases[lookOfPlayer().base].gender;
+        const base = baseId(race, gender);
+        applyPlayerLook({ base, skin: MODEL.bases[base].skin || 0 });
+        row.blur();
+      });
+      $('race-list').appendChild(row);
+      raceRows[race] = row;
+    }
+    for (const [gender, label] of [['male', 'Male ♂'], ['female', 'Female ♀']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        const base = baseId(MODEL.bases[lookOfPlayer().base].race, gender);
+        applyPlayerLook({ base, skin: MODEL.bases[base].skin || 0 });
+        b.blur();
+      });
+      $('gender-picks').appendChild(b);
+      genderButtons[gender] = b;
+    }
+    function stepSkin(step) {
+      const look = lookOfPlayer(), n = MODEL.bases[look.base].skins.length;
+      applyPlayerLook({ base: look.base, skin: ((look.skin || 0) + step + n) % n });
+    }
+    $('skin-prev').addEventListener('click', () => stepSkin(-1));
+    $('skin-next').addEventListener('click', () => stepSkin(1));
+    const nameInput = $('name-input');
+    nameInput.addEventListener('input', () => {
+      playerActor.look.name = nameInput.value.trim().slice(0, 18);
+      syncPlayerName();
+    });
+    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); beginGame(); } });
+    function applyPlayerLook(look) {
+      setLook(playerActor, Object.assign({ name: playerActor.look ? playerActor.look.name : '' }, look, { armour: inventory.look() }));
+      syncWardrobe();
+    }
+    function syncPlayerName() {
+      $('me-name').textContent = playerActor.look.name || 'You';
+    }
+    function syncWardrobe() {
+      const look = playerActor.look, b = MODEL.bases[look.base];
+      for (const race of MODEL.races) {
+        const row = raceRows[race];
+        row.setAttribute('aria-pressed', String(race === b.race));
+        row.querySelector('img').src = portraitOf(MODEL.portraitFor[baseId(race, b.gender)]);
+      }
+      for (const g of Object.keys(genderButtons)) genderButtons[g].setAttribute('aria-pressed', String(g === b.gender));
+      $('portrait-img').src = portraitOf(MODEL.portraitFor[look.base]);
+      $('portrait-img').alt = `${MODEL.raceNames[b.race]} portrait`;
+      $('race-name').textContent = MODEL.raceNames[b.race];
+      $('race-tagline').textContent = MODEL.raceTaglines[b.race];
+      $('skin-n').textContent = `${(look.skin || 0) + 1} / ${b.skins.length}`;
+      $('skin-swatch').style.background = `rgb(${b.skins[look.skin || 0].map((c) => Math.round(c * 255)).join(',')})`;
+      if (document.activeElement !== nameInput) nameInput.value = look.name || '';
+      $('me-portrait').src = portraitOf(MODEL.portraitFor[look.base]);
+      syncPlayerName();
+      const vis = playerActor.vis, all = vis.bodyTris + (vis.gearTris || 0);
+      $('meter-body').style.width = Math.min(100, all / MODEL.budget * 100) + '%';
+      $('meter-split').textContent = `body ${vis.bodyTris.toLocaleString('en')} · armour ${(vis.gearTris || 0).toLocaleString('en')}`;
+      $('meter-total').textContent = `${all.toLocaleString('en')} / ${MODEL.budget.toLocaleString('en')}`;
+    }
+    syncWardrobe();
+    // While you play the card is a sheet: who you are, difficulty, slot, time played.
+    function syncSheet() {
+      const b = MODEL.bases[playerActor.look.base];
+      $('sheet-name').textContent = playerActor.look.name || 'Wanderer';
+      $('sheet-line').textContent = `${MODEL.raceNames[b.race]} · ${cw.diff().name}` +
+        (activeSlot ? ` · slot ${ROMAN[activeSlot]} · played ${SV.playedText(played)}` : '');
+      renderStats();
+    }
+
+    // ---------------------------------------------------------------- level, experience, stats
+    // Owner, round 7: Strength, Agility and Intellect start at 5; every level gives a point. The
+    // Character card shows them with a + each while you have points; a gold + on your portrait and
+    // on the Character icon says you have some to spend.
+    const PG = CD.progression;
+    const num = (n) => Math.round(n).toLocaleString('en');
+    const pct = (k) => '+' + Math.round((k - 1) * 100) + '%';
+    const STAT_TEXT = PG.stat_text;
+    function renderStats() {
+      const gear = inventory.gearStats(), e = progress.effects(gear);
+      const path = progress.talents.cls && (CD.talents.classes || {})[progress.talents.cls];
+      $('sheet-level').textContent = `Level ${progress.level}` + (path ? ` ${path.name}` : '') + (progress.atCap() ? ' · the cap for now' : '');
+      $('sheet-xp-fill').style.width = (progress.share() * 100) + '%';
+      $('sheet-xp').textContent = progress.atCap() ? 'As far as it goes for now.' :
+        `${num(progress.xp)} / ${num(progress.toNext())} experience to level ${progress.level + 1}`;
+      const pts = $('stat-points');
+      pts.textContent = progress.points ? `· ${progress.points} point${progress.points > 1 ? 's' : ''} to spend` : '';
+      pts.className = progress.points ? 'has' : '';
+      const list = $('stat-list');
+      list.textContent = '';
+      for (const st of PR.STATS) {
+        const row = document.createElement('div');
+        row.className = 'stat';
+        const bonus = gear[st] ? `<small title="from your gear">+${gear[st]}</small>` : '';
+        row.innerHTML = `<b>${IC.statIcon(st)}${PG.stat_names[st]}</b><span class="v">${e.stats[st] - (gear[st] || 0)}${bonus}</span>` +
+          `<button type="button" aria-label="Put a point into ${PG.stat_names[st]}">+</button><p>${STAT_TEXT[st]}</p>`;
+        const btn = row.querySelector('button');
+        btn.disabled = progress.points <= 0;
+        btn.title = progress.points > 0 ? `Put a point into ${PG.stat_names[st]}` : 'You get a point with every level';
+        btn.addEventListener('click', () => {
+          if (!progress.spend(st)) return;
+          sound.equip('leather');
+          afterProgress();
+          const again = $('stat-list').querySelectorAll('.stat button')[PR.STATS.indexOf(st)];
+          if (again && !again.disabled) again.focus({ preventScroll: true });
+        });
+        list.appendChild(row);
+      }
+      $('derived').innerHTML = `<dt>Health</dt><dd>${e.health}</dd><dt>Melee damage</dt><dd>${pct(e.melee)}</dd>` +
+        `<dt>Attack speed</dt><dd>${pct(e.rate)}</dd><dt>Staff, wand</dt><dd>${pct(e.magic)}</dd>` +
+        `<dt>Move speed</dt><dd>${pct(e.speed)}</dd><dt>Health back</dt><dd>${(Math.round(e.regen * 100) / 100)}/s</dd>`;
+    }
+    let onProgress = null;
+    // Your level on the portrait, experience under your health, the gold + when you have points.
+    function syncProgress() {
+      $('me-level').textContent = progress.level;
+      $('xp-fill').style.width = (progress.share() * 100) + '%';
+      $('xp-bar').title = progress.atCap() ? `Level ${progress.level}: the cap for now` :
+        `Level ${progress.level}: ${num(progress.xp)} / ${num(progress.toNext())} experience`;
+      const n = progress.points, has = n > 0, words = `${n} stat point${n > 1 ? 's' : ''} to spend`;
+      $('me-points').hidden = !has;
+      $('rail-points').hidden = !has;
+      $('me-face').title = has ? `Bag (I). The gold +: ${words} (Character, C)` : 'Bag (I)';
+      $('look-btn').title = has ? `Character and stats (C): ${words}` : 'Character and stats (C)';
+      const tp = progress.talentPoints();
+      $('rail-talents').hidden = tp <= 0;
+      $('talent-btn').title = tp > 0 ? `Talents (K): ${tp} point${tp > 1 ? 's' : ''} to spend` : 'Talents: Melee, Ranged, Magic (K)';
+      if (!wardrobeEl.hidden && mode === 'play') renderStats();
+      if (onProgress) onProgress();          // the talent card and the ability buttons (once they exist)
+    }
+    syncProgress();
+    // After experience or stats change: level-up moments, stats into combat, the HUD, save.
+    const levelupEl = $('levelup');
+    let levelupTimer = 0;
+    function showLevelUp(level, talent) {
+      $('levelup-text').textContent = `Level ${level}`;
+      $('levelup-sub').textContent = progress.atCap() && !talent ? 'The cap for now' :
+        talent ? `+1 stat point · +1 talent point · ${touchMode ? 'Talents (the branching icon)' : 'Talents (K)'}` :
+        `+1 stat point · ${touchMode ? 'tap the gold +' : 'Character (C)'}`;
+      levelupEl.hidden = false;
+      levelupEl.style.animation = 'none';
+      void levelupEl.offsetWidth;
+      levelupEl.style.animation = '';
+      clearTimeout(levelupTimer);
+      levelupTimer = setTimeout(() => { levelupEl.hidden = true; }, 3300);
+    }
+    // Round 14b: your path (the first talent) decides what you may wear and hold: what isn't for it goes
+    // into the bag, and you take up one of its weapons (or its plain starter weapon).
+    function syncClass(announce) {
+      const cls = progress.talents.cls;
+      if (inventory.cls === cls) return;
+      const P = (CD.talents.classes || {})[cls];
+      const r = inventory.takePath(cls, P ? P.starter : null);
+      if (announce && P) toast(`You are a ${P.name} now. ${P.text}${r.removed.length ? ' What you can\'t use went into your bag.' : ''}`);
+      afterInventory();
+    }
+    function afterProgress() {
+      let up = false;
+      for (const ev of progress.events) if (ev.type === 'level') { up = true; showLevelUp(ev.level, ev.talent); }
+      progress.events.length = 0;
+      syncClass(true);
+      applyStats();
+      if (up) {
+        playerCombat.health = playerCombat.maxHealth;          // a new level: back to full health
+        floatText(player.position, 'Level up!', 'crit', 2.6);
+        sound.levelUp();
+      }
+      syncProgress();
+      saveGame();
+    }
+
+    // ---------------------------------------------------------------- the menu rail
+    // Icon buttons on the left: the main menu (☰), Bag (I), Character (C) and Settings (O: sound,
+    // game, controls, and the Lab tools: weapons, travel, tuning). One card at a time; the trader's
+    // card opens on the right, so you can sell from the bag beside it.
+    const narrow = () => app.clientWidth < 560;
+    const freeMouse = () => { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); };
+    const PANELS = {
+      bag: { el: $('bag'), btn: $('me-face') },             // your portrait opens the bag
+      wardrobe: { el: $('wardrobe'), btn: $('look-btn') },
+      settings: { el: $('settings'), btn: $('menu-btn') },     // (round 21: one menu, the button at the top left)
+      talents: { el: $('talents'), btn: $('talent-btn') },
+    };
+    const onPanelOpen = {};               // name -> refresh function (filled in below)
+    let openName = null;
+    function setTab(name, tab) {
+      const el = PANELS[name].el;
+      for (const b of el.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+      for (const pane of el.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== tab;
+      PANELS[name].tab = tab;
+    }
+    function openPanel(name, tab) {
+      for (const [k, p] of Object.entries(PANELS)) {
+        p.el.hidden = k !== name;
+        p.btn.setAttribute('aria-pressed', String(k === name));
+      }
+      openName = name;
+      app.classList.toggle('bag-open', name === 'bag');
+      if (!name) return;
+      if (tab) setTab(name, tab);
+      if (onPanelOpen[name]) onPanelOpen[name]();
+      if (narrow() || name !== 'bag') setShop(false);      // the trader's card shares the left side with these
+      freeMouse();
+    }
+    // The key or button for a card toggles it; asking for another page of an open card switches page.
+    function togglePanel(name, tab) {
+      if (openName === name && (!tab || PANELS[name].tab === tab)) openPanel(null);
+      else openPanel(name, tab);
+    }
+    for (const [name, p] of Object.entries(PANELS)) {
+      // the gold + on your portrait goes to your stats; the rest of the portrait to the bag
+      // (round 21: the menu button has its own: it opens the menu on its Game page, toggleMenu below)
+      if (name !== 'settings') p.btn.addEventListener('click', (e) => { togglePanel(name === 'bag' && e.target.closest('.pip') ? 'wardrobe' : name); p.btn.blur(); });
+      for (const b of p.el.querySelectorAll('[data-tab]')) {
+        b.addEventListener('click', () => { setTab(name, b.dataset.tab); if (onPanelOpen[name]) onPanelOpen[name](); b.blur(); });
+      }
+      const first = p.el.querySelector('[data-tab]');
+      if (first) setTab(name, first.dataset.tab);
+    }
+    onPanelOpen.wardrobe = () => { syncWardrobe(); syncSheet(); };
+
+    // ---------------------------------------------------------------- talents (2026-10-26)
+    // One tree on the card at a time (Melee, Ranged, Magic: tabs, the weapon's tree first). A talent
+    // that can be learned now glows; click it to learn it.
+    // Round 21: your path's two trees, damage and survival, each a column of twelve learned from the top down, most
+    // with ranks; abilities on your four buttons in the order you learn them, the ultimate always the fourth.
+    function renderTalents() {
+      const T = CD.talents.trees, tal = progress.talents, C = CD.talents.classes || {};
+      const trees = tal.cls ? TL.treesOf(tal.cls) : TL.TREE_IDS;
+      if (!PANELS.talents.tab || !trees.includes(PANELS.talents.tab)) PANELS.talents.tab = trees[0];
+      const tree = PANELS.talents.tab;
+      const free = progress.talentPoints(), next = TL.nextPointLevel(progress.level);
+      $('tal-points').innerHTML = free > 0 ? `<b>${free}</b> talent point${free > 1 ? 's' : ''} to spend.` :
+        progress.level < CD.talents.first_at ? `Your first talent point comes at level ${CD.talents.first_at}.` :
+        next <= CD.progression.level_cap ? `No points to spend. The next one comes at level ${next}.` : 'Every point is spent.';
+      const tabs = PANELS.talents.el.querySelector('.tabs');
+      if (tabs.dataset.trees !== trees.join()) {
+        tabs.dataset.trees = trees.join();
+        tabs.innerHTML = trees.map((id) => `<button class="pick" type="button" data-tab="${id}"></button>`).join('');
+        for (const b of tabs.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { setTab('talents', b.dataset.tab); renderTalents(); });
+      }
+      for (const b of tabs.querySelectorAll('[data-tab]')) {
+        const id = b.dataset.tab, n = tal.spentIn(id);
+        b.setAttribute('aria-pressed', String(id === tree));
+        b.innerHTML = `${IC.treeIcon(id)}${T[id].name} <small>${T[id].focus === 'damage' ? 'damage' : 'survival'}</small>${n ? ` <b>${n}</b>` : ''}`;
+      }
+      const w = playerCombat.weaponId, mine = TL.classOfWeapon(w) === T[tree].cls;
+      const mixed = tal.cls && TL.treesOf(tal.cls).every((id) => tal.spentIn(id) > 0);
+      const path = tal.cls ? ` Your path: ${C[tal.cls].name}.` : ' Your first talent picks your path for good.';
+      $('tal-blurb').textContent = T[tree].blurb + path + (mixed ? ' Points in both trees: abilities from both, but no ultimate.' : '');
+      const list = $('tal-list');
+      list.innerHTML = '';
+      const buttons = tal.buttons();
+      tal.list(tree, progress.level).forEach((row, i) => {
+        const t = row.t, li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tal ' + t.kind + (row.full ? ' learned' : row.rank ? ' part' : '') + (row.next ? ' next' : row.locked ? ' locked' : '');
+        let form = '';
+        if (t.kind !== 'passive') {
+          const wid = mine ? w : T[tree].weapons[0];
+          const on = buttons.indexOf(t.id);
+          const where = on >= 0 ? `button ${on + 1}` : t.kind === 'ultimate' ? 'button 4' : 'a free button';
+          form = `<small>${t.kind === 'ultimate' ? 'Ultimate' : 'Ability'} · ${TL.abilityName(t.forms[wid], wid)}${mine ? '' : ' (' + CD.weapons[wid].name.toLowerCase() + ')'} · ${where}</small>`;
+        } else form = `<small>Passive${t.ranks > 1 ? ' · ' + t.ranks + ' ranks' : ''}</small>`;
+        const badge = t.ranks > 1 ? `${row.rank}/${t.ranks}` : t.kind === 'ultimate' ? 'U' : t.kind === 'ability' ? 'A' : (row.rank ? '✓' : '');
+        b.innerHTML = `<span class="tier pic">${IC.talentIcon(t, tree, mine ? w : T[tree].weapons[0])}<i>${badge}</i></span><span><b>${t.name}</b>${form}${t.text}</span>`;
+        b.title = row.full ? 'Learned' : row.next ? 'Click to learn a rank' : row.why ? row.why : row.locked ? 'Fill the talents above it first' : '';
+        b.disabled = !row.next;
+        if (row.next) b.addEventListener('click', () => {
+          const got = progress.learn(tree);
+          if (!got) return;
+          sound.equip('iron');
+          if (got.kind === 'passive') toast(`${got.name}${got.ranks > 1 ? ` (${got.rank}/${got.ranks})` : ''}: ${got.text}`);
+          else {
+            const k = tal.buttons().indexOf(got.id);
+            toast(`Learned ${got.name}: ${TL.abilityName(got.forms[w] || Object.values(got.forms)[0], w)} on button ${k + 1}${touchMode ? '' : ' (key ' + (k + 1) + ')'}.`);
+          }
+          afterProgress();
+          renderTalents();
+        });
+        li.appendChild(b);
+        list.appendChild(li);
+      });
+    }
+    onPanelOpen.talents = () => {
+      const trees = progress.talents.cls ? TL.treesOf(progress.talents.cls) : null;
+      if (trees && !PANELS.talents.seen) { PANELS.talents.tab = trees.reduce((a, b) => (progress.talents.spentIn(b) > progress.talents.spentIn(a) ? b : a)); PANELS.talents.seen = true; }
+      renderTalents();
+    };
+    $('tal-reset').addEventListener('click', () => {
+      if (!progress.talents.spent()) return;
+      progress.talents.reset();
+      playerCombat.abilityLeft = [0, 0, 0, 0];
+      toast('Every talent point is back: spend them again.');
+      afterProgress();
+      renderTalents();
+      $('tal-reset').blur();
+    });
+
+    // The two ability buttons (desktop bar and touch): the abilities of your weapon's tree, or what
+    // will be there once you learn it.
+    // Round 21 (owner: "make 4 total attacks available by the end of it per weapon instead of 2. Make them as a line so its
+    // easy to press them ... make the ui around actions sqare"): four ability buttons in a line, keys 1 to 4, the ultimate
+    // the fourth; on a phone a line of four squares left of Jump.
+    const ABIL_KEYS = ['1', '2', '3', '4'];
+    function abilityLabel(slot) {
+      const a = playerCombat.ability(slot);
+      if (a) return { name: a.name, ready: true, ult: !!a.ultimate, icon: IC.abilityIcon(a.id), title: `${a.name} (${ABIL_KEYS[slot]}): ${a.spec.text}` };
+      if (progress.level < CD.talents.first_at && slot === 0) return { name: `Level ${CD.talents.first_at}`, icon: '', title: `Abilities come from talents: the first point at level ${CD.talents.first_at}.` };
+      const pv = progress.talents.preview(slot, playerCombat.weaponId);
+      if (!pv) return { name: '', icon: '', title: progress.talents.cls ? 'Learn abilities in your talents (K).' : '' };
+      const lvl = pv.level && pv.level > progress.level ? `Lv ${pv.level}` : pv.talent.name;
+      return { name: lvl, ult: pv.talent.kind === 'ultimate', icon: IC.talentIcon(pv.talent, pv.tree, playerCombat.weaponId),
+        title: `${pv.talent.name}: ${pv.level && pv.level > progress.level ? 'at level ' + pv.level + ', ' : ''}learn it in the ${CD.talents.trees[pv.tree].name} talents (K).` };
+    }
+    // the buttons themselves, made once: [{btn, cd, ico, name, tbtn, tcd, tico, tname}]
+    const abilButtons = ABIL_KEYS.map((key, slot) => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'sp-btn';
+      btn.setAttribute('aria-label', `Ability ${slot + 1}${slot === 3 ? ' (the ultimate)' : ''}`);
+      btn.innerHTML = `<span class="cd"></span><span class="sp-ico"></span><span class="sp-name"></span><span class="sp-key key">${key}</span>`;
+      btn.addEventListener('click', () => { useSpecial(slot); btn.blur(); });
+      $('abil-row').appendChild(btn);
+      const tbtn = document.createElement('button');
+      tbtn.type = 'button'; tbtn.className = 'tbtn locked'; tbtn.dataset.action = 'ab' + slot;
+      tbtn.innerHTML = `<span class="cd"></span><span class="t-ico"></span><span></span>`;
+      $('t-abil').appendChild(tbtn);
+      return { btn, cd: btn.children[0], ico: btn.children[1], name: btn.children[2], tbtn, tcd: tbtn.children[0], tico: tbtn.children[1], tname: tbtn.children[2] };
+    });
+    let abilityKey = '';
+    function syncAbilityButtons() {
+      const labels = ABIL_KEYS.map((_, slot) => abilityLabel(slot));
+      const key = JSON.stringify([labels, playerCombat.weaponId]);
+      if (key === abilityKey) return;
+      abilityKey = key;
+      labels.forEach((l, slot) => {
+        const b = abilButtons[slot];
+        b.name.textContent = l.name;
+        b.ico.innerHTML = l.icon || '';
+        b.tico.innerHTML = l.ready ? l.icon : '';
+        b.btn.title = l.title;
+        b.btn.classList.toggle('locked', !l.ready);
+        b.btn.classList.toggle('ult', !!l.ult);
+        b.tbtn.classList.toggle('ult', !!l.ult && !!l.ready);
+        b.tname.textContent = l.ready ? l.name : '';
+        b.tbtn.classList.toggle('locked', !l.ready);
+      });
+    }
+
+    // ---------------------------------------------------------------- bag, trader, pickups
+    const bagEl = PANELS.bag.el, shopEl = $('shop');
+    // An item is an id, or a bag entry / loot item {id, r, s} for a green or blue piece (inventory.js).
+    // (2026-10-26: "Iron Kettle Helm +1", "Cinderwake +2")
+    const itemName = (x) => INV.nameOf(x);
+    const rarityCls = (x) => { const r = INV.rarityOf(x); return r === 'grey' ? '' : 'r-' + r; };
+    const beltSlotOf = (id) => inventory.belt.indexOf(id);
+    // "Uncommon · +2 Strength" for a green or blue piece ('' for grey)
+    function rarityLine(x) {
+      const m = INV.modOf(x);
+      if (!m) return '';
+      const up = m.u ? `Better made: +${m.u}` : '';
+      // (round 14: a +1 / +2 piece's stats are higher: INV.statsOf)
+      if (m.r === 'grey') return `<span class="rar">${up} · ${INV.statText(INV.statsOf(x))}</span><br>`;
+      const named = m.leg && INV.isNamed(m.leg) ? 'Named ' : '';           // (round 18: a named weapon)
+      return `<span class="rar r-${m.r}">${named}${CD.progression.rarities[m.r].name} · ${INV.statText(INV.statsOf(x))}${up ? ' · ' + up : ''}</span><br>`;
+    }
+    // Weapon numbers (round 9: "we need a way to see stats on weapons"): per hit, how often, per
+    // second, reach, the special; compared with the weapon in your hand. Your stats count as they
+    // would be holding it (its green or blue bonus instead of the held one's).
+    const wnum = (v) => (Math.round(v * 10) / 10).toString();
+    function weaponCard(x, held) {
+      const id = INV.idOf(x), m = INV.modOf(x);
+      const gear = inventory.gearStats(), withIt = Object.assign({}, gear);
+      const heldId = inventory.equipped.weapon, heldMod = inventory.mods.weapon;
+      if (!held) {
+        const mine = INV.statsOf(x), theirs = heldId ? INV.upStats(heldMod, heldId) : {};
+        for (const k of Object.keys(withIt)) withIt[k] += (mine[k] || 0) - (theirs[k] || 0);
+      }
+      // (2026-10-26: its own +1 / +2 on top of any Lab test upgrade)
+      const lvlOf = (x2, wid) => Math.min(CD.upgrades.max_level, (playerCombat.levels[wid] || 0) + INV.upOf(x2));
+      const s = INV.weaponStats(id, lvlOf(x, id), progress.effects(withIt));
+      if (!s) return '';
+      const now = heldId ? INV.weaponStats(heldId, lvlOf(inventory.worn('weapon'), heldId), progress.effects(gear)) : null;
+      let compare = '';
+      if (!held && now) {
+        const d = s.dps - now.dps;
+        compare = `<p class="wcmp ${d > 0.05 ? 'up' : d < -0.05 ? 'down' : ''}">${Math.abs(d) < 0.05 ? 'The same damage a second as' : (d > 0 ? '+' : '−') + wnum(Math.abs(d)) + ' damage a second against'} your ${now.name}${now.level ? ' +' + now.level : ''}.</p>`;
+      }
+      const scales = s.scales ? `Grows with ${CD.progression.stat_names[s.scales]}` : 'Grows with Agility (speed only)';
+      return `<dl class="wstats">
+        <dt>Damage</dt><dd>${wnum(s.hit)} a hit</dd>
+        <dt>Speed</dt><dd>every ${s.every.toFixed(2)} s</dd>
+        <dt>Per second</dt><dd><b>${wnum(s.dps)}</b></dd>
+        <dt>Reach</dt><dd>${s.kind === 'melee' ? wnum(s.reach) + ' m (close)' : wnum(s.reach) + ' m (ranged)'}</dd>
+        <dt>Upgrade</dt><dd>${s.level ? '+' + s.level : 'none'} · ${scales}</dd>
+        ${abilitiesLine(id)}
+      </dl>${compare}`;
+    }
+    // The talent abilities a weapon gets (2026-10-26: they replace the weapon's own special; round 21: four buttons).
+    function abilitiesLine(id) {
+      const cls = TL.classOfWeapon(id);
+      if (!cls) return '';
+      const a = [0, 1, 2, 3].map((slot) => progress.talents.preview(slot, id)).filter(Boolean);
+      if (!a.length) return '';
+      const parts = a.map((p) => `${IC.abilityIcon(p.id)}<b>${p.name}</b>${p.learned ? '' : ' <i>(not learned)</i>'}`);
+      return `<dt>Abilities</dt><dd>${CD.talents.classes[cls].name} talents: ${parts.join(' · ')}</dd>`;
+    }
+    // `where`: 'bag' (the default), 'held', 'buy' (at a trader) or 'sell'.
+    function itemText(x, where = 'bag') {
+      const id = INV.idOf(x), it = CD.items[id];
+      const head = `<b class="${rarityCls(x)}">${itemName(x)}</b><br>${rarityLine(x)}`;
+      const m = INV.modOf(x), legend = m && m.leg ? `<p class="legend">${CD.legendary[m.leg].text}</p>` : '';
+      const money = (where === 'buy' ? ` Costs ${INV.priceOf(id)} coins.` : ` The trader pays ${INV.sellPrice(x)} coins.`) +
+        (inventory.allowed(id) ? '' : ` Not for a ${CD.talents.classes[inventory.cls].name}.`);       // (round 14b: paths)
+      if (it.kind === 'armour') return `${head}${CD.slot_names[it.slot]} · armour ${Math.round(it.armour * (1 + INV.UP.armour * INV.upOf(x)))}.${money} ${it.text}`;
+      if (it.kind === 'weapon') {
+        const held = where === 'held';
+        const hint = where === 'held' ? ' In your hand.' : where === 'bag' ? (touchMode ? ' Tap it again to take it up.' : ' Click to take it up.') : '';
+        return `${head}${legend}${weaponCard(x, held)}${CD.weapons[id].description}${money}${hint}`;
+      }
+      if (it.kind === 'consumable') {
+        const slot = beltSlotOf(id);
+        if (where === 'buy' || where === 'sell') return `<b>${it.name}</b><br>${it.text}${money}`;
+        return `<b>${it.name}</b><br>${it.text} ` + (slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 1} to drink.` : 'Click to put it in a potion slot.');
+      }
+      return `<b>${it.name}</b><br>${it.text}${it.kind === 'material' || where === 'buy' ? money : ''}`;
+    }
+    function setBag(open) { if (open) openPanel('bag'); else if (openName === 'bag') openPanel(null); if (!open && dropMode) setDropMode(false); }
+    function setShop(open) {
+      shopEl.hidden = !open;
+      if (open) { renderShop(); if (narrow() || (openName && openName !== 'bag')) openPanel(null); freeMouse(); }
+    }
+    // The picture on a tile: a drawn icon (icons.js): helmet, boots, a sword, a bottle, a horn…
+    const glyphOf = (id) => IC.itemIcon(id);
+    // `ghost`: the faint outline an empty slot shows (helmet … boots, weapon, potion).
+    function tile(x, n, extraClass, label, ghost, where = 'bag') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const id = INV.idOf(x);
+      if (!id) {
+        b.className = 'tile empty' + (extraClass ? ' ' + extraClass : '');
+        b.innerHTML = (ghost ? IC.slotIcon(ghost) : '') + `<span class="lbl">${label || ''}</span>`;
+        return b;
+      }
+      const it = CD.items[id], rc = rarityCls(x);
+      b.className = 'tile' + (it.kind === 'armour' ? ' set-' + it.set : '') + (rc ? ' ' + rc : '') + (extraClass ? ' ' + extraClass : '');
+      b.innerHTML = IC.iconOf(x) + `<span class="lbl">${label || itemName(x)}</span>` + (n > 1 ? `<span class="n">${n}</span>` : '');
+      const m = INV.modOf(x);
+      b.title = itemName(x) + (m && (m.r !== 'grey' || m.u) ? ` (${CD.progression.rarities[m.r].name}: ${INV.statText(INV.statsOf(x))})` : '');
+      const show = () => { $('item-detail').innerHTML = itemText(x, where); };
+      b.addEventListener('mouseenter', show);
+      b.addEventListener('focus', show);
+      return b;
+    }
+    let bagPicked = null;                  // touch: the bag entry tapped once (its details shown)
+    // Round 10: Drop (the toggle by "Carried"): while it is on, a click on a bag item puts it on the
+    // ground at your feet as a loot bag (all of a stack); pick it up again with G or the middle button.
+    let dropMode = false;
+    const DROP_LIFE = 300;                 // seconds a dropped item lies there (not kept in the save)
+    function dropFromBag(i, which = 'bag') {
+      const e = inventory.list(which)[i];
+      if (!e) return;
+      const items = inventory.dropAt(i, which);
+      const f = player.getFacingDirection();
+      const at = { x: player.position.x + f.x * 0.9, y: player.position.y, z: player.position.z + f.z * 0.9 };
+      pickups.drop(at, { coins: 0, items }, cw.time, DROP_LIFE);
+      toast(`Dropped ${e.n > 1 ? e.n + ' × ' : ''}${itemName(e.id)}. It lies at your feet for ${DROP_LIFE / 60} minutes: pick it up with ${touchMode ? 'the middle button' : 'G'}.`);
+      sound.equip('leather');
+      afterInventory();
+      $('item-detail').innerHTML = `Dropped ${itemName(e.id)}. Click another item to drop it too, or Drop to stop.`;
+    }
+    function setDropMode(on) {
+      dropMode = on;
+      $('bag-drop').setAttribute('aria-pressed', String(on));
+      $('mats-drop').setAttribute('aria-pressed', String(on));
+      $('bag-grid').classList.toggle('dropping', on);
+      $('mats-grid').classList.toggle('dropping', on);
+      $('item-detail').innerHTML = on ? 'Click (or tap) an item to drop it at your feet. Click Drop again to stop.' : BAG_HELP();
+    }
+    $('bag-drop').addEventListener('click', () => setDropMode(!dropMode));
+    $('mats-drop').addEventListener('click', () => setDropMode(!dropMode));
+    // Round 21b (owner, 2026-11-07: "all materials includong hammer in another matterial bag. separate from the bag"):
+    // the bag window has two tabs, the bag and the materials bag (wood, stone, ore, pelts, horns, trophies and the tools).
+    let bagTab = 'bag';
+    function setBagTab(t) {
+      bagTab = t; if (dropMode) setDropMode(false); bagPicked = null; renderBag();
+      $('item-detail').innerHTML = BAG_HELP();
+    }
+    const BAG_HELP = () => (bagTab === 'mats'
+      ? 'Wood and stone to build with, ore and beast trophies for the smith, pelts and horns to sell. Your tools have places of their own. Click something to see what it is.'
+      : 'Click armour or a weapon to take it up, a potion to put it in a potion slot. Click what you wear to take it off. Green and blue items add to your stats.');
+    $('bag-tab-main').insertAdjacentHTML('afterbegin', IC.bagIcon('bag'));
+    $('bag-tab-mats').insertAdjacentHTML('afterbegin', IC.bagIcon('mats'));
+    $('bag-tab-main').addEventListener('click', () => setBagTab('bag'));
+    $('bag-tab-mats').addEventListener('click', () => setBagTab('mats'));
+    function renderBag() {
+      $('bag-coins').textContent = inventory.coins;
+      const a = inventory.armour();
+      $('armour-sum').innerHTML = a ? `Armour <b>${a}</b> · you take <b>${Math.round((1 - inventory.damageTaken()) * 100)}%</b> less damage` : 'No armour worn';
+      // what you hold and wear: the weapon first, then the five armour slots
+      const gear = $('gear-slots');
+      gear.textContent = '';
+      const wid = inventory.equipped.weapon, held = inventory.worn('weapon');
+      const wt = tile(held, 1, 'held', wid ? null : 'Weapon', 'weapon', 'held');
+      if (wid) wt.addEventListener('click', () => { $('item-detail').innerHTML = itemText(held, 'held') + ' Take up another weapon from the bag to swap.'; });
+      gear.appendChild(wt);
+      for (const slot of INV.SLOTS) {
+        const id = inventory.equipped[slot];
+        const b = tile(inventory.worn(slot), 1, '', id ? null : CD.slot_names[slot], slot);
+        if (id) b.addEventListener('click', () => { inventory.unequip(slot); afterInventory(); });
+        gear.appendChild(b);
+      }
+      // the two potion slots (click one to empty it)
+      const belt = $('belt-slots');
+      belt.textContent = '';
+      inventory.belt.forEach((id, i) => {
+        const b = tile(id, id ? inventory.count(id) : 0, '', id ? null : `Slot ${i + 1}`, 'potion');
+        b.title = id ? `${itemName(id)}: key ${i + 1}. Click to empty the slot.` : `Potion slot ${i + 1}: click a potion below to put it here`;
+        if (id) b.addEventListener('click', () => { inventory.clearBelt(i); afterInventory(); });
+        belt.appendChild(b);
+      });
+      const grid = $('bag-grid');
+      grid.textContent = '';
+      for (let i = 0; i < inventory.bagSize(); i++) {          // (round 21b: ten more places with the bigger bag)
+        const e = inventory.bag[i];
+        const b = tile(e || null, e ? e.n : 0, i >= CD.bag_size ? 'big-bag' : '');
+        // round 14b: gear your path can't use is dimmed and says so
+        if (e && !inventory.allowed(e.id)) { b.classList.add('barred'); b.title = `${itemName(e)}: not for a ${CD.talents.classes[inventory.cls].name}.`; }
+        if (e) {
+          b.addEventListener('click', () => {
+            const it = CD.items[e.id];
+            if (dropMode) { bagPicked = null; dropFromBag(i); return; }
+            // on a touch screen there is no pointing: the first tap shows what it is, the second takes it up
+            if (touchMode && (it.kind === 'armour' || it.kind === 'weapon') && bagPicked !== e) {
+              bagPicked = e;
+              $('item-detail').innerHTML = itemText(e);
+              for (const t of grid.children) t.classList.toggle('picked', t === b);
+              return;
+            }
+            bagPicked = null;
+            if (it.kind === 'armour' || it.kind === 'weapon') inventory.equipAt(i);
+            else if (it.kind === 'consumable') {
+              const slot = beltSlotOf(e.id);
+              if (slot >= 0) toast(`${it.name} is in potion slot ${slot + 1}: press ${slot + 1} to drink.`);
+              else { const k = inventory.toBelt(e.id); toast(`${it.name} is in potion slot ${k + 1} now (key ${k + 1}).`); }
+            } else $('item-detail').innerHTML = itemText(e);
+            afterInventory();
+          });
+        }
+        grid.appendChild(b);
+      }
+      $('bag-count').textContent = `${inventory.bag.length} / ${inventory.bagSize()}`;
+      renderMats();
+    }
+    // Round 21b: the materials bag: the three tools in places of their own, then the materials.
+    function renderMats() {
+      const tab = bagTab === 'mats';
+      $('bag-main').hidden = tab;
+      $('bag-mats').hidden = !tab;
+      $('bag-tab-main').setAttribute('aria-pressed', String(!tab));
+      $('bag-tab-mats').setAttribute('aria-pressed', String(tab));
+      $('bag-tab-n').textContent = `${inventory.bag.length}/${inventory.bagSize()}`;
+      $('mats-tab-n').textContent = `${inventory.matsUsed()}/${inventory.matSize()}`;
+      const tools = $('tool-slots');
+      tools.textContent = '';
+      for (const t of BU.BD.tools) {
+        const i = inventory.mats.findIndex((e) => e.id === t);
+        if (i < 0) {
+          const b = tile(null, 0, 'no-tool', itemName(t));
+          b.innerHTML = IC.itemIcon(t, 'ghost') + `<span class="lbl">${itemName(t)}</span>`;
+          b.title = `No ${itemName(t)}: the toolseller in every town sells one.`;
+          tools.appendChild(b);
+          continue;
+        }
+        const e = inventory.mats[i], b = tile(e, 1, '', null, null, 'bag');
+        b.addEventListener('click', () => {
+          if (dropMode) { dropFromBag(i, 'mats'); return; }
+          $('item-detail').innerHTML = itemText(e) + (TOOL_HINT[t] ? ' ' + TOOL_HINT[t] : '');
+        });
+        tools.appendChild(b);
+      }
+      const grid = $('mats-grid');
+      grid.textContent = '';
+      const mats = inventory.mats.map((e, i) => [e, i]).filter(([e]) => CD.items[e.id].kind !== 'tool');
+      for (let k = 0; k < inventory.matSize(); k++) {
+        const [e, i] = mats[k] || [null, -1];
+        const b = tile(e, e ? e.n : 0);
+        if (e) b.addEventListener('click', () => {
+          if (dropMode) { dropFromBag(i, 'mats'); return; }
+          $('item-detail').innerHTML = itemText(e);
+        });
+        grid.appendChild(b);
+      }
+      $('mats-count').textContent = `${inventory.matsUsed()} / ${inventory.matSize()}`;
+    }
+    onPanelOpen.bag = () => { if (dropMode) setDropMode(false); renderBag(); };   // the bag always opens without Drop on
+    let shopTab = 'buy';
+    let shopTrader = null;                 // the trader you are talking to (round 8: one in each town)
+    // Round 20 (owner, 2026-11-05: "Each of them from time to time will sell a random blue item which changes from time to
+    // time and it is in the shop 10% of the time. Does not need to keep consistency but needs to stay in the shop while you
+    // are near"): coming within shop_blue.near m of a shopkeeper rolls whether they have a blue piece on offer this time
+    // (inventory.js rollShopBlue); it stays while you are within `away` m, and is rolled again once you have left.
+    const SHOP_BLUE = CD.shop_blue || { near: 30, away: 80 };
+    const shopBlue = new Map();            // trader id -> {x, price, sold} | null (nothing this time)
+    let shopBlueAll = false;               // (Lab tools: a blue piece in every shop)
+    let shopBlueT = 0;
+    function updateShopBlue(dt) {
+      if ((shopBlueT -= dt) > 0) return;
+      shopBlueT = 0.5;
+      const p = player.position;
+      for (const [actor, T] of traderOf) {
+        if (!T.blue_pool) continue;
+        const d = Math.hypot(actor.ch.position.x - p.x, actor.ch.position.z - p.z);
+        if (d > SHOP_BLUE.away) shopBlue.delete(T.id);
+        else if (d <= SHOP_BLUE.near && !shopBlue.has(T.id)) shopBlue.set(T.id, INV.rollShopBlue(T, shopBlueAll ? () => 0 : Math.random));
+      }
+    }
+    function renderShop() {
+      const T = shopTrader || traderOf.get(traderActor) || TRADER;
+      $('trader-name').textContent = T.name;
+      $('trader-greeting').textContent = T.greeting;
+      $('trader-face').src = portraitOf(T.face);
+      $('shop-coins').textContent = inventory.coins;
+      $('shop-note').textContent = shopTab === 'buy' ? 'What you buy goes into your bag: wear or hold it from there.' :
+        shopTab === 'smith' ? `Make a weapon or armour piece one + better (up to +${CD.smith.max}) for coins and materials from the wilds, beasts and bosses.` :
+        `Traders pay ${Math.round(CD.sell_share * 100)}% of an item's worth, more for green and blue ones.`;
+      if (T.smith === false && shopTab === 'smith') shopTab = 'buy';            // (round 20: the toolseller is no smith)
+      $('tab-smith').hidden = T.smith === false;
+      $('tab-buy').setAttribute('aria-pressed', String(shopTab === 'buy'));
+      $('tab-sell').setAttribute('aria-pressed', String(shopTab === 'sell'));
+      $('tab-smith').setAttribute('aria-pressed', String(shopTab === 'smith'));
+      const list = $('wares');
+      list.textContent = '';
+      const row = (x, price, label, action, enabled, extra) => {
+        const id = INV.idOf(x);
+        const r = document.createElement('div');
+        r.className = 'ware';
+        r.innerHTML = `${IC.iconOf(x)}<span class="${rarityCls(x)}">${extra ? extra + ' ' : ''}${itemName(x)}</span><small>${price}</small>`;
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label; b.disabled = !enabled;
+        b.addEventListener('click', action);
+        r.appendChild(b);
+        const m = INV.modOf(x);
+        r.title = (m ? `${CD.progression.rarities[m.r].name}: ${INV.statText(INV.statsOf(x))}. ` : '') + CD.items[id].text;
+        // what it is (a weapon's numbers too): pointing at the row, or tapping its name
+        const show = () => { $('shop-detail').innerHTML = itemText(x, shopTab); for (const o of list.children) o.classList.toggle('picked', o === r); };
+        r.addEventListener('mouseenter', show);
+        r.tabIndex = -1;
+        r.querySelector('span').addEventListener('click', show);
+        list.appendChild(r);
+      };
+      $('shop-detail').innerHTML = shopTab === 'buy' ? 'Point at something (or tap its name) to see what it is and, for a weapon, how hard it hits.' :
+        shopTab === 'smith' ? 'Each step costs more, and the better the piece, the rarer the materials: pelts, plates and horns from the wilds, then beast trophies, world boss trophies and raid trophies.' :
+        'Point at something (or tap its name) to see what it is worth.';
+      if (shopTab === 'smith') {
+        // round 14b: what you wear and hold first, then the gear in your bag
+        const places = ['weapon', ...CD.armour_slots].filter((sl) => inventory.equipped[sl]).concat(inventory.bag.map((e, i) => i).filter((i) => INV.upgradeCost(inventory.bag[i]) || INV.ITEMS[inventory.bag[i].id].kind === 'weapon' || INV.ITEMS[inventory.bag[i].id].kind === 'armour'));
+        if (!places.length) list.innerHTML = '<p>Nothing to work on: wear, hold or carry a weapon or a piece of armour.</p>';
+        for (const where of places) {
+          const x = inventory.gearAt(where);
+          if (!x) continue;
+          const c = INV.upgradeCost(x), why = inventory.upgradeBlock(where);
+          const mats = c ? `${c.count} ${CD.smith.tier_names[c.tier]} (you have ${inventory.materials(c.tier)})` : '';
+          const price = c ? `${c.gold} coins · ${mats}` : `as good as a smith can make it`;
+          row(x, '', c ? `Make +${c.to}` : 'Done', () => {
+            const r = inventory.upgrade(where);
+            if (r === 'coins') toast('Not enough coins.');
+            else if (r === 'materials') toast(`Not enough materials: ${mats}.`);
+            else if (r && r.to) { toast(`${itemName(inventory.gearAt(where))}: the smith's work is done.`); sound.equip(INV.ITEMS[x.id].set || 'steel'); sound.coin(); }
+            afterInventory();
+          }, !why, typeof where === 'number' ? '' : '(worn)');
+          // (the cost under the name: it is long)
+          const cost = document.createElement('small');
+          cost.className = 'cost' + (why ? ' short' : '');
+          cost.textContent = price;
+          list.lastChild.querySelector('span').appendChild(cost);
+        }
+      } else if (shopTab === 'buy') {
+        // round 20: a blue piece on offer while you are near (rolled when you came near: updateShopBlue)
+        const offer = shopBlue.get(T.id);
+        if (offer && !offer.sold && inventory.allowed(INV.idOf(offer.x))) {
+          row(offer.x, offer.price, 'Buy', () => {
+            const r = INV.buyOffer(inventory, offer);
+            if (r === 'coins') toast('Not enough coins.');
+            else if (r === 'full') toast('Your bag is full.');
+            else { toast(`Bought ${itemName(offer.x)} for ${offer.price} coins.`); sound.coin(); }
+            afterInventory();
+          }, inventory.coins >= offer.price, '★');
+          list.lastChild.classList.add('offer');
+        }
+        // round 21b (owner, 2026-11-07: "can buy an upgrade +a number of slots in your bag around 10, for 10000gold. just
+        // once"): the toolseller sells a bigger bag, once
+        const BU_ = CD.bag_upgrade;
+        if (BU_ && T.shop === BU_.shop && !inventory.bigBag) {
+          const r = document.createElement('div');
+          r.className = 'ware bigbag';
+          r.innerHTML = `${IC.bagIcon('big_bag')}<span>${BU_.name} (+${BU_.slots} places)</span><small>${BU_.price.toLocaleString('en')}</small>`;
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = 'Buy'; b.disabled = inventory.coins < BU_.price;
+          b.addEventListener('click', () => {
+            const res = inventory.buyBigBag();
+            if (res === 'coins') toast(`Not enough coins: the bigger bag costs ${BU_.price.toLocaleString('en')}.`);
+            else if (res === 'ok') { toast(`Bought ${BU_.name}: your bag holds ${inventory.bagSize()} now.`); sound.coin(); sound.equip('leather'); }
+            inventory.events.length = 0;
+            afterInventory(); saveGame();
+          });
+          r.appendChild(b);
+          r.title = BU_.text;
+          const show = () => { $('shop-detail').innerHTML = `<b>${BU_.name}</b>: ${BU_.text} Your bag has ${inventory.bagSize()} places now; the materials bag is apart and stays as it is.`; };
+          r.addEventListener('mouseenter', show);
+          r.querySelector('span').addEventListener('click', show);
+          list.appendChild(r);
+        }
+        for (const id of T.stock) {
+          if (!inventory.allowed(id)) continue;             // (round 14b: only what your path can use)
+          const price = INV.priceOf(id);
+          row(id, price, 'Buy', () => {
+            const r = INV.buy(inventory, id, T);
+            if (r === 'coins') toast('Not enough coins.');
+            else if (r === 'full') toast('Your bag is full.');
+            else if (r === 'have') toast(`You already carry a ${itemName(id)}: it never wears out.`);
+            else { toast(`Bought ${itemName(id)} for ${price} coins.${TOOL_HINT[id] ? ' ' + TOOL_HINT[id] : ''}`); sound.coin(); }
+            afterInventory();
+          }, inventory.coins >= price);
+        }
+      } else {
+        if (!inventory.bag.length && !inventory.mats.length) list.innerHTML = '<p>Your bags are empty. Bring pelts, horns and plates from the wilds.</p>';
+        // (round 21b: the bag, then the materials bag)
+        for (const which of ['bag', 'mats']) {
+          const L = inventory.list(which);
+          if (which === 'mats' && L.length) {
+            const h = document.createElement('h4');
+            h.className = 'ware-head';
+            h.innerHTML = `${IC.bagIcon('mats')} From your materials bag`;
+            list.appendChild(h);
+          }
+          L.forEach((e, i) => {
+            row(e, INV.sellPrice(e), e.n > 1 ? 'Sell 1' : 'Sell', () => {
+              const coins = INV.sell(inventory, i, 1, which);
+              toast(`Sold ${itemName(e.id)} for ${coins} coins.`); sound.coin();
+              afterInventory();
+            }, true, e.n > 1 ? e.n + ' ×' : '');
+          });
+        }
+      }
+    }
+    $('tab-buy').addEventListener('click', () => { shopTab = 'buy'; renderShop(); });
+    $('tab-sell').addEventListener('click', () => { shopTab = 'sell'; renderShop(); });
+    $('tab-smith').addEventListener('click', () => { shopTab = 'smith'; renderShop(); });
+    $('shop-close').addEventListener('click', () => setShop(false));
+    // Round 9: the X in a window's corner closes it (the trader's and the map's have their own ids).
+    for (const b of document.querySelectorAll('.x-close[data-close]')) {
+      b.addEventListener('click', () => {
+        const k = b.dataset.close;
+        if (PANELS[k]) { if (openName === k) openPanel(null); } else if (k === 'dialog') closeDialog();
+        b.blur();
+      });
+    }
+    // After anything changes in the bag: wear and hold what's equipped, save, refresh what's open.
+    let wornKey = JSON.stringify(inventory.look());
+    // 2026-10-26: the held weapon's own +1 / +2 and a legendary's extra (combat.js itemLevel, proc)
+    function syncHeldWeapon() {
+      playerCombat.itemLevel = inventory.weaponUp();
+      const leg = inventory.legendary();
+      if (playerCombat.proc !== (leg ? leg.proc : null)) { playerCombat.proc = leg ? leg.proc : null; playerCombat.procHits = 0; }
+      playerCombat.golden = leg && (leg.rarity || 'orange') === 'orange' ? leg.name : null;    // round 14: bandits may give up before it (combat.js canYield; not a named one)
+    }
+    function afterInventory() {
+      syncHeldWeapon();
+      questLog.onBag(inventory);                                      // (round 18: quests that want things from your bag)
+      if (questLog.events.length) afterQuest();
+      $('build-btn').hidden = !inventory.count('builders_hammer');      // (round 16: the hammer button once you own one)
+      if (building) renderBuildBar();
+      if (crateOf) renderCrate();
+      for (const ev of inventory.events) {
+        if (ev.type === 'full') toast(ev.bag === 'mats' ? 'Your materials bag is full: sell some at a shop, or keep it in a crate you build.' : 'Your bag is full: sell something at a shop.');
+        if (ev.type === 'equip' || ev.type === 'unequip') sound.equip(CD.items[ev.id].set);
+        if (ev.type === 'refused') {                // round 14b: not for your path
+          const P = (CD.talents.classes || {})[ev.cls];
+          toast(P ? `A ${P.name} can't use ${itemName(ev.id)}. ${P.text}` : `You can't use ${itemName(ev.id)}.`);
+        }
+        if (ev.type === 'weapon') {
+          playerCombat.setWeapon(CD.items[ev.id].weapon);
+          syncHeldWeapon();
+          saveCombatSettings();
+          syncArsenal();
+          sound.equip('iron');
+          toast(`${itemName(inventory.worn('weapon'))} in hand` + (ev.old ? `; your ${itemName(ev.old)} is in the bag.` : '.'));
+        }
+        if (ev.type === 'use') sound.drink();
+        if (ev.type === 'full_health') toast('You are already at full health.');
+      }
+      inventory.events.length = 0;
+      const key = JSON.stringify(inventory.look());
+      if (key !== wornKey) {
+        wornKey = key;
+        setLook(playerActor, Object.assign({}, playerActor.look, { armour: inventory.look() }));
+        if (!wardrobeEl.hidden) syncWardrobe();
+      }
+      applyStats();                        // worn gear may add to your stats
+      saveGame();
+      if (!bagEl.hidden) renderBag();
+      if (!shopEl.hidden) renderShop();
+      if (!wardrobeEl.hidden && mode === 'play') renderStats();
+      syncBelt();
+    }
+    // The two potion slots under your life bar (keys 1 and 2), and the potions at work.
+    const pslots = [0, 1].map((i) => $('pslot-' + i));
+    function syncBelt() {
+      $('me-coins').textContent = inventory.coins;
+      pslots.forEach((el, i) => {
+        const id = inventory.belt[i], n = id ? inventory.count(id) : 0;
+        el.className = 'pslot' + (!id ? ' empty' : !n ? ' out' : '');
+        const pico = el.querySelector('.pico');
+        if (pico.dataset.id !== (id || '')) { pico.dataset.id = id || ''; pico.innerHTML = id ? IC.itemIcon(id) : ''; }
+        el.querySelector('.n').textContent = id ? n : '';
+        const label = id ? `${itemName(id)}: ${n} left (key ${i + 1})` : `Potion slot ${i + 1} is empty: put a potion here from the bag`;
+        el.title = label;
+        el.setAttribute('aria-label', label);
+      });
+    }
+    function drinkSlot(i) {
+      const id = inventory.belt[i];
+      if (!id) { toast(`Potion slot ${i + 1} is empty: open the bag (I) and click a potion.`); return; }
+      if (!inventory.count(id)) { toast(`No ${itemName(id)} left. The trader sells them.`); return; }
+      inventory.useBelt(i, playerCombat);
+      afterInventory();
+    }
+    pslots.forEach((el, i) => el.addEventListener('click', (e) => { drinkSlot(i); e.currentTarget.blur(); }));
+    syncBelt();
+    // Potions at work: a small flask and the seconds left, beside the slots.
+    const buffsEl = $('buffs');
+    const BUFF_POTION = { ironskin: 'ironskin_tonic', swift: 'swiftwind_brew' };
+    let buffKey = '';
+    function updateBuffs() {
+      const parts = [];
+      for (const [kind, id] of Object.entries(BUFF_POTION)) {
+        const left = inventory.buffLeft(kind, cw.time);
+        if (left > 0) parts.push([kind, id, Math.ceil(left)]);
+      }
+      const key = parts.map((p) => p.join(':')).join(',');
+      if (key === buffKey) return;
+      buffKey = key;
+      buffsEl.innerHTML = parts.map(([kind, id, s]) => `<span class="buff" title="${itemName(id)}: ${CD.items[id].text}">${IC.itemIcon(id)}${s}s</span>`).join('');
+    }
+
+    // What's in reach: a loot bag, a weapon on the ground, a chest or the trader. G (or the button in
+    // the middle of the screen) acts on it.
+    const interactEl = $('interact'), interactText = $('interact-text');
+    let inReach = null, reachTimer = 0;
+    function updateReach(dt) {
+      reachTimer -= dt;
+      if (reachTimer > 0) return;
+      reachTimer = 0.1;
+      let best = null, bestD = INV.PICK_RANGE;
+      const p = pickups.nearest(player.position);
+      if (p) { best = p; bestD = Math.hypot(p.pos.x - player.position.x, p.pos.z - player.position.z); }
+      for (const [a, T] of traderOf) {
+        const d = Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z);
+        if (d < 2.8 && d < bestD + 0.6) { best = { kind: 'trader', trader: T }; bestD = d; }
+        if (!shopEl.hidden && shopTrader === T && d > 4.5) setShop(false);
+      }
+      for (const [gid, a] of Object.entries(questActors)) {
+        if (!a) continue;
+        const d = Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z);
+        if (dialogGiver === gid && d > 4.5) closeDialog();
+        // round 14d: someone who trades too (the raid's keeper): the quest when there is one to give or
+        // hand in (the conversation has a Trade button), else straight to the trade
+        if (traderOf.has(a) && !'!?'.includes(questLog.marker(gid) || '-')) continue;
+        if (d < 2.8 && d < bestD + 0.6) { best = { kind: 'quest', giver: gid }; bestD = d; }
+      }
+      // round 18: a quest's thing lying out in the land; someone waiting to be brought home
+      if (!den.active && !gathering) {
+        for (const [qid, v] of questThings) {
+          const d = Math.hypot(v.x - player.position.x, v.z - player.position.z);
+          if (d < 2.2 && (!best || d - 1.5 < bestD)) { best = { kind: 'qfind', qid }; bestD = d - 1.5; }      // (before a barrel beside it)
+        }
+        for (const [qid, e] of escorts) {
+          if (questLog.following(qid)) continue;
+          const d = Math.hypot(e.actor.ch.position.x - player.position.x, e.actor.ch.position.z - player.position.z);
+          if (d < 2.6 && (!best || d - 1.5 < bestD)) { best = { kind: 'qperson', qid }; bestD = d - 1.5; }
+        }
+      }
+      // round 16: a tree, rock or vein to gather (while you gather: how far along); a door or a crate you built
+      if (!den.active && gathering) { best = { kind: 'gathering' }; bestD = 0; }
+      else if (!den.active) {
+        const n = gather.near(player.position);
+        const dn = n ? Math.hypot(n.pos[0] - player.position.x, n.pos[1] - player.position.z) - BU.radiusOf(n) : Infinity;
+        if (n && (!best || dn < bestD + 0.3)) { best = { kind: 'node', node: n }; bestD = dn; }
+        const fy = player.facingYaw, bp = builds.usable(player.position, 1.9, { x: Math.sin(fy), z: Math.cos(fy) });
+        const db = bp ? Math.hypot(bp.x - player.position.x, bp.z - player.position.z) : Infinity;
+        if (bp && (!best || db < bestD + 0.3)) { best = { kind: 'piece', piece: bp }; bestD = db; }
+      }
+      // round 15c: a waystone
+      if (!den.active && !gathering) {
+        const ws = WD.stoneNear(player.position);
+        const d = ws ? Math.hypot(ws.pos[0] - player.position.x, ws.pos[1] - player.position.z) : Infinity;
+        if (ws && (!best || d < bestD + 0.6)) { best = { kind: 'stone', stone: ws }; bestD = d; }
+      }
+      // a dungeon's way in out in the land; inside, its two ways out
+      if (den.active) {
+        const ex = den.exitNear(player.position);
+        if (ex) best = { kind: 'exit', exit: ex };
+      } else {
+        for (const [id, D] of Object.entries(DUNGEONS)) {
+          if (!D.mouth) continue;
+          const ce = D.mouth.enter, d = Math.hypot(ce[0] - player.position.x, ce[2] - player.position.z);
+          if (d < 4 && (!best || d < bestD + 0.6)) { best = { kind: 'cave', dungeon: id }; bestD = d; }    // (a wide opening)
+        }
+      }
+      inReach = playerCombat.dead || travelling ? null : best;
+      interactEl.hidden = !inReach;
+      if (inReach) {
+        const html = inReach.kind === 'trader' ? `Talk to ${inReach.trader.name.split(' ')[0]}` :
+          inReach.kind === 'quest' ? `Talk to ${QUEST_GIVERS[inReach.giver].name.split(' ')[0]}` :
+          inReach.kind === 'cave' ? `Enter ${DUNGEONS[inReach.dungeon].name}<small>levels ${DUNGEONS[inReach.dungeon].levels.join('-')}</small>` :
+          inReach.kind === 'exit' ? inReach.exit.text :
+          inReach.kind === 'stone' ? (atlas.knowsStone(inReach.stone.id) ? `Travel<small>${inReach.stone.name}</small>` : `Touch the waystone<small>${inReach.stone.name}</small>`) :
+          inReach.kind === 'gathering' ? `Stop<small>${nodeVerb(gathering.n)}: ${gathering.hits} / ${BU.NODES[gathering.n.type].hits}</small>` :
+          inReach.kind === 'qfind' ? `Pick up<small>${CD.quests[inReach.qid].goal.item}</small>` :
+          inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
+          inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
+          inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : 'Open the crate') :
+          inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : 'Open the chest') : pickupLabel(inReach);
+        if (html !== interactHtml) { interactHtml = html; interactText.innerHTML = html; }
+      }
+    }
+    // The pick-up button says what is there: "Pick up [icon] Thorn Pelt ×2 [icon] Iron Cap · 8 coins".
+    let interactHtml = '';
+    // The same item with the same rarity and bonus counts as one line ("×2").
+    function groupItems(list) {
+      const groups = new Map();
+      for (const x of list) {
+        const k = typeof x === 'string' ? x : x.id + '|' + x.r + '|' + JSON.stringify(x.s);
+        const g = groups.get(k);
+        if (g) g.n++; else groups.set(k, { x, n: 1 });
+      }
+      return [...groups.values()];
+    }
+    function pickupLabel(p) {
+      const list = groupItems(p.items);
+      const parts = list.slice(0, 2).map(({ x, n }) => `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}${n > 1 ? ' ×' + n : ''}</span>`);
+      if (list.length > 2) parts.push(`<span>+${list.length - 2} more</span>`);
+      if (p.coins) parts.push(`<span class="coin">${p.coins}</span>`);
+      return '<span>Pick up</span>' + parts.join('');
+    }
+    // What you took shows where the button was, then rises and fades.
+    const lootPopEl = $('loot-pop');
+    let lootPopTimer = 0;
+    function lootPop(got, head) {
+      const lines = head ? [`<div class="loot-line head">${head}</div>`] : [];
+      for (const { x, n } of groupItems(got.items)) {
+        const m = INV.modOf(x);
+        lines.push(`<div class="loot-line ${rarityCls(x)}">${IC.iconOf(x)}<span>${itemName(x)}${n > 1 ? ' ×' + n : ''}${m && (m.r !== 'grey' || m.u) ? ' · ' + INV.statText(INV.statsOf(x)) : ''}</span></div>`);
+      }
+      if (got.coins) lines.push(`<div class="loot-line coins"><span class="coin">${got.coins}</span><span>coins</span></div>`);
+      if (lines.length <= (head ? 1 : 0)) return;
+      lootPopEl.innerHTML = lines.join('');
+      clearTimeout(lootPopTimer);
+      lootPopTimer = setTimeout(() => { lootPopEl.textContent = ''; }, 3000);
+    }
+    function lootLine(got) {
+      const parts = groupItems(got.items).map(({ x, n }) => itemName(x) + (n > 1 ? ' ×' + n : ''));
+      if (got.coins) parts.push(got.coins + ' coins');
+      return parts.join(', ');
+    }
+    function interact() {
+      if (!inReach) { gatherHint(); return; }
+      if (inReach.kind === 'trader') { shopTab = 'buy'; shopTrader = inReach.trader; setShop(true); return; }
+      if (inReach.kind === 'quest') { openDialog(inReach.giver); return; }
+      if (inReach.kind === 'cave') { enterDen(inReach.dungeon); return; }
+      if (inReach.kind === 'exit') { leaveDen(); return; }
+      if (inReach.kind === 'stone') { useStone(inReach.stone); return; }
+      if (inReach.kind === 'gathering') { stopGather(); return; }
+      if (inReach.kind === 'node') { startGather(inReach.node); return; }
+      if (inReach.kind === 'qfind') { findIt(inReach.qid); return; }
+      if (inReach.kind === 'qperson') { meetEscort(inReach.qid); return; }
+      if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else openCrate(inReach.piece); return; }
+      const got = pickups.take(inReach, inventory);
+      lootPop(got, inReach.kind === 'chest' ? 'The chest held' : '');
+      if (got.left) toast(lootLine(got) ? 'No room in your bags: some things were left behind.' : 'No room in your bags.');
+      if (got.coins) sound.coin();
+      const kinds = new Set(got.items.map((x) => CD.items[INV.idOf(x)].kind));
+      if (kinds.has('armour') || kinds.has('weapon')) {
+        setTimeout(() => toast(`New ${kinds.has('armour') ? 'armour' : 'weapon'} in your bag: press I (or click your portrait) to ${kinds.has('armour') ? 'wear' : 'hold'} it.`), 2700);
+      }
+      afterInventory();
+      reachTimer = 0;
+    }
+    interactEl.addEventListener('click', (e) => { interact(); e.currentTarget.blur(); });
+
+    // ---------------------------------------------------------------- quests (quests.js)
+    // Talk to a quest giver (G, or the button in the middle): what they say depends on the quest's
+    // stage. The tracker under your frame shows the quests you are on.
+    const dialogEl = $('dialog'), dialogQuest = $('dialog-quest'), dialogActions = $('dialog-actions');
+    let dialogGiver = null;
+    const speciesName = (id) => (CD.wildlife[id] || CD.enemies[id] || { name: id }).name;
+    // What a quest asks, in a line: "Defeat 3 Thornhounds.", "Go to the Drowned Shrine.", "Defeat Corran Mirewater in Mirewater Grotto."
+    function goalText(q) {
+      const g = q.goal;
+      if (g.kind === 'reach') return `Go to ${WD.place(g.place) ? WD.place(g.place).name : g.place}.`;
+      // (2026-10-26: a dungeon is cleared when the beast in its lair falls, past the chief's hall)
+      if (g.kind === 'clear') {
+        const D = DUNGEONS[g.dungeon];
+        if (D && D.raid) return `Clear ${D.name}: past its six guardians, down to the bottom.`;
+        return D ? `Clear ${D.name}: get past ${CD.enemies[D.chief].name} and down to the bottom.` : g.label;
+      }
+      if (g.kind === 'talk') return `Talk to ${QUEST_GIVERS[g.giver] ? QUEST_GIVERS[g.giver].name : g.giver}.`;
+      // (round 18) find something, bring someone home, bring things
+      if (g.kind === 'find') return `Find ${g.item} and bring it back.`;
+      if (g.kind === 'escort') return `Find ${g.person.name} and bring them to ${WD.place(g.to) ? WD.place(g.to).name : 'safety'}.`;
+      if (g.kind === 'bring') return `Bring ${g.count} ${itemName(g.item).toLowerCase()} (you have ${Math.min(inventory.count(g.item), 999)}).`;
+      if (g.faction) return `Defeat ${g.count} ${g.label.replace(/ defeated$/, '')}.`;
+      return `Defeat ${g.count} ${speciesName(g.species)}${g.count > 1 ? 's' : ''}.`;
+    }
+    // `say`: which line ('accepted', 'done' ...; else the quest's stage); `only`: talk about this quest.
+    function openDialog(giver, say, only) {
+      const g = QUEST_GIVERS[giver], id = only || questLog.questOf(giver);
+      if (!g) return;
+      dialogGiver = giver;
+      $('dialog-face').src = portraitOf(MODEL.portraitForNpc[giver] || MODEL.portraitFor[g.look.base]);
+      $('dialog-name').textContent = g.name;
+      $('dialog-title').textContent = g.title;
+      // (round 19: a bounty just handed in waits a while before it is on offer again)
+      const waiting = !!id && questLog.stage(id) === 'offered' && !questLog.open(id) && !!CD.quests[id].repeat;
+      const stage = !id || waiting ? 'done' : questLog.stage(id), q = id && CD.quests[id];
+      const key = say || { offered: 'offer', active: 'active', ready: 'ready', done: 'done' }[stage];
+      $('dialog-text').textContent = id ? questLog.say(id, key) : '';
+      // round 14: the main story's offers and hand-ins are read aloud
+      if (id && q && q.main && (CD.story.voiced_keys || []).includes(key)) voice.speak(giver, questLog.say(id, key), g.look.base); else voice.stop();
+      dialogQuest.innerHTML = '';
+      const handsIn = id && QL.QuestLog.handInTo(id) === giver;          // a "talk" step is handed in to someone else
+      if (q && waiting) dialogQuest.innerHTML = `<b>${q.name}</b><small>Bounty · done ${questLog.times(id)} time${questLog.times(id) === 1 ? '' : 's'}</small><span>On offer again in about ${Math.max(1, Math.ceil(questLog.state[id].wait / 60))} minutes.</span>`;
+      if (q && stage !== 'done') {
+        const where = q.where ? ' ' + q.where + '.' : WD.questSpot(id) ? ' ' + WD.questSpot(id).near : '';      // (round 18: its spot)
+        const goal = stage === 'offered' ? `${goalText(q)}${where}` :
+          stage === 'ready' && !handsIn ? `${goalText(q)}${where} The marker shows the way.` :
+          stage === 'ready' ? 'Done: collect your reward.' : q.goal.count > 1 ? `${q.goal.label}: ${questLog.count(id)} / ${q.goal.count}` : q.goal.label;
+        const reward = questLog.rewardItems(id, inventory).map((x) => `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}${INV.modOf(x) && (INV.modOf(x).r !== 'grey' || INV.modOf(x).u) ? ' (' + INV.statText(INV.statsOf(x)) + ')' : ''}</span>`).join('') +
+          (q.reward.coins ? `<span class="coin">${q.reward.coins}</span>` : '') + (q.reward.xp ? `<span>${q.reward.xp} experience</span>` : '');
+        const chain = q.repeat ? `<small>Bounty · on offer again a while after you hand it in${questLog.times(id) ? ` · done ${questLog.times(id)}×` : ''}</small>` :
+          q.line_name ? `<small>${q.main ? 'Main story · ' : ''}${q.line_name} · ${q.step} of ${q.of}</small>` : '';
+        dialogQuest.innerHTML = `<b>${q.name}</b>${chain}<span>${goal}</span><span class="reward">Reward: ${reward}</span>`;
+      }
+      dialogActions.textContent = '';
+      const button = (label, primary, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label;
+        b.addEventListener('click', fn);
+        dialogActions.appendChild(b);
+        return b;
+      };
+      const B = q ? q.buttons : { bye: 'Goodbye' };
+      let first = null;
+      if (stage === 'offered') {
+        first = button(B.accept, true, () => { questLog.accept(id, inventory); atlas.track('quest:' + id); afterQuest(); openDialog(giver, 'accepted', id); });
+        if (key === 'offer') button(B.decline, false, () => { questLog.decline(id); afterQuest(); openDialog(giver, 'declined'); });
+        else button(B.bye, false, closeDialog);
+      } else if (stage === 'ready' && key === 'ready' && handsIn) {
+        first = button(B.hand_in, true, () => {
+          const r = questLog.handIn(id, inventory, progress);
+          if (r === 'full') { openDialog(giver, 'full'); return; }
+          if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }        // (round 18: you sold what you were to bring)
+          if (q.goal.kind === 'escort') escortHome(id);
+          lootPop({ items: questLog.rewardItems(id, inventory), coins: q.reward.coins || 0 }, q.name);
+          if (q.reward.coins) sound.coin();
+          if (q.reward.xp) floatText(player.position, `+${q.reward.xp} XP`, 'xp', 2.5);
+          afterInventory();
+          afterQuest();
+          afterProgress();
+          // the story goes straight on: the next step, if this person gives it (else their goodbye)
+          const next = questLog.nextMain(id);
+          if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered') openDialog(giver, null, next);
+          else openDialog(giver, 'done', id);
+        });
+      } else {
+        first = button(B.bye, true, closeDialog);
+      }
+      // (round 19: whatever else they have on offer, a button each)
+      if (id) for (const other of questLog.alsoOffered(giver, id).slice(0, 3)) button(CD.quests[other].name, false, () => openDialog(giver, null, other));
+      const ta = questActors[giver], T = ta && traderOf.get(ta);       // (round 14d: the raid's keeper trades too)
+      if (T) button('Trade', false, () => { closeDialog(); shopTab = 'buy'; shopTrader = T; setShop(true); });
+      dialogEl.hidden = false;
+      freeMouse();
+      if (first && !touchMode) first.focus({ preventScroll: true });
+    }
+    function closeDialog() { dialogEl.hidden = true; dialogGiver = null; if (typeof voice !== 'undefined') voice.stop(); }
+    // After the quest log changes: say so, update the tracker, save.
+    function afterQuest() {
+      for (const ev of questLog.events) {
+        const q = CD.quests[ev.id];
+        const giver = QUEST_GIVERS[q.giver] ? QUEST_GIVERS[q.giver].name : '';
+        if (ev.what === 'accepted') { toast(`New quest: ${q.name}`); sound.quest(false); }
+        if (ev.what === 'progress') note(`${q.goal.label} ${ev.count} / ${q.goal.count}`);
+        if (ev.what === 'ready') {
+          const to = QL.QuestLog.handInTo(ev.id), name = QUEST_GIVERS[to] ? QUEST_GIVERS[to].name : giver;
+          if (q.goal.kind === 'talk') toast(`${q.name}: go to ${name}. The gold marker shows the way.`);
+          else { toast(`${q.name}: done. Go back to ${name}.`); sound.quest(false); }
+        }
+        if (ev.what === 'done') { toast(`Quest complete: ${q.name}`); sound.quest(true); }
+        if (ev.what === 'follow') toast(`${q.goal.person.name.split(' ')[0]} follows you: lead the way to ${WD.place(q.goal.to).name}.`);
+      }
+      questLog.events.length = 0;
+      renderTracker();
+      saveGame();
+    }
+    const trackerEl = $('quest-tracker');
+    // Click a quest to follow it with the gold marker (the one you just took is followed already).
+    // Round 20 (owner, 2026-11-05: "colapsable quest tracker"): its heading folds it away to one line and back (kept for
+    // this browser: a convenience only).
+    let trackerFolded = false;
+    try { trackerFolded = localStorage.getItem('rpgx.trackerFolded') === '1'; } catch (e) { /* (no storage here: open) */ }
+    function renderTracker() {
+      const list = questLog.tracked();
+      trackerEl.hidden = !list.length;
+      trackerEl.classList.toggle('folded', trackerFolded);
+      const head = `<button type="button" class="qhead" data-fold aria-expanded="${!trackerFolded}" title="${trackerFolded ? 'Show' : 'Hide'} your quests">` +
+        `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
+      // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
+      trackerEl.innerHTML = head + (trackerFolded ? '' : list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
+        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span></button>`).join(''));
+    }
+    trackerEl.addEventListener('click', (e) => {
+      const f = e.target.closest('[data-fold]');
+      if (f) {
+        trackerFolded = !trackerFolded;
+        try { localStorage.setItem('rpgx.trackerFolded', trackerFolded ? '1' : '0'); } catch (err) { /* (no storage here) */ }
+        renderTracker();
+        f.blur();
+        return;
+      }
+      const b = e.target.closest('[data-q]');
+      if (!b) return;
+      const id = 'quest:' + b.dataset.q;
+      track(atlas.isTracked(id) ? null : id);
+      renderTracker();
+      b.blur();
+    });
+
+    let toastTimer = 0;
+    // A longer message stays up longer (round 14b: the dungeon and story toasts went before you read them).
+    function toast(message) {
+      const el = $('toast');
+      el.textContent = message;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), Math.min(9000, Math.max(2600, 900 + String(message).length * 45)));
+    }
+    // Round 14b (owner: "i am getting errors on mobile"): every problem the page meets is listed in
+    // Settings → Game → Problems (where, what, the time and a line of the code's trail), to copy and send.
+    const problems = [];
+    function noteProblem(part, msg, stack) {
+      if (problems.some((p) => p.part === part && p.msg === msg)) return;
+      const line = String(stack || '').split('\n').find((l) => /at /.test(l)) || '';
+      problems.push({ part, msg, at: new Date().toTimeString().slice(0, 8), line: line.trim().replace(/\(?file:[^)]*\/(\w+\.html)/, '($1') });
+      if (problems.length > 30) problems.shift();
+      const list = $('problems-list');
+      if (!list) return;
+      list.innerHTML = '';
+      for (const p of problems) { const li = document.createElement('li'); li.textContent = `${p.at} ${p.part}: ${p.msg}${p.line ? ' (' + p.line + ')' : ''}`; list.appendChild(li); }
+      $('problems-note').textContent = `${problems.length} problem${problems.length > 1 ? 's' : ''} this session. Copy the list and send it along with what you were doing.`;
+      $('problems-copy').hidden = false;
+    }
+    $('problems-copy').addEventListener('click', () => {
+      const text = problems.map((p) => `${p.at} ${p.part}: ${p.msg} ${p.line}`).join('\n');
+      try { navigator.clipboard.writeText(text).then(() => toast('Copied.'), () => toast('Select the list and copy it by hand.')); } catch (e) { toast('Select the list and copy it by hand.'); }
+    });
+    // anything outside the game's frame: a button, a timer, a loading step
+    window.addEventListener('error', (e) => noteProblem('page', (e.error && e.error.message) || e.message || 'error', e.error && e.error.stack));
+    window.addEventListener('unhandledrejection', (e) => noteProblem('page', (e.reason && e.reason.message) || String(e.reason), e.reason && e.reason.stack));
+
+    function teleport(pos, yaw, message) {
+      player.position = V.make(pos[0], pos[1], pos[2]);
+      player.velocity = V.make();
+      playerActor.prev = V.copy(player.position);
+      if (typeof yaw === 'number') { player.facingYaw = yaw; rig.yaw = yaw + Math.PI; }
+      if (playerCombat.target) playerCombat.disengage();
+      if (message) toast(message);
+    }
+    // (round 17b) a spot `d` m from a place, on the side toward the dig camp, facing it
+    function nearPlace(id, d, label) {
+      const pl = WD.place(id);
+      if (!pl) return { pos: S.PLAYER_START.slice(), yaw: 0, label };
+      const a = Math.atan2(-pl.pos[0], -pl.pos[1]);
+      return { pos: [pl.pos[0] + Math.sin(a) * d, 0, pl.pos[1] + Math.cos(a) * d], yaw: a + Math.PI, label };
+    }
+    // Owner, 2026-11-02: "if i travel to the shattered reach and try to walk to the end raid I get teleported back to
+    // the beginning village". A bug since round 17b: the Frontier's ground goes well below sea level round the dig
+    // camp (a quarter of its dry land is lower than 15 m down), and anything under -15 m counted as falling off the
+    // world. Now you have fallen only when you are well under the ground where you stand (then you are put back on
+    // it, where you are), or off the land altogether (then back to the start). In a dungeon: as before.
+    const groundUnder = () => world.groundY(player.position.x, player.position.z);
+    function fellThrough() {
+      const p = player.position;
+      if (den.active) return p.y < S.FALL_RESET_Y ? 'off' : null;
+      if (frontier && frontier.inside(p.x, p.z)) return p.y < groundUnder() - 6 ? 'ground' : null;
+      const nearLand = frontier && p.x > frontier.x0 - 300 && p.x < frontier.x1 + 300 && p.z > frontier.z0 - 300 && p.z < frontier.z1 + 300;
+      return p.y < (nearLand ? frontier.sea - 120 : S.FALL_RESET_Y) ? 'off' : null;
+    }
+    function respawn(message) {
+      if (den.active) leaveDen(true);
+      teleport(S.PLAYER_START, null, message);
+      cw.respawnPoint = V.make(...S.PLAYER_START);
+    }
+    const PLACES = {
+      start: { pos: S.PLAYER_START, yaw: Math.PI, label: 'Back at the start' },
+      yard: { pos: [20, 0.2, 17.5], yaw: 0, label: 'Training yard: attack a dummy and watch the numbers' },
+      camp: { pos: [-12.5, 0.2, 10.5], yaw: Math.atan2(-10.5, 9), label: 'The watchtower: walk up the ramp round it and look out over the land' },
+      arena: { pos: [27, 0.2, 0], yaw: Math.PI / 2, label: 'Arena gate: walk through to start the fight' },
+      ruins: { pos: [8.5, 0.2, -15], yaw: -2.49, label: 'Ruins of the Ancients, half dug out' },
+      trader: { pos: [-6.5, 0.2, 4.6], yaw: -Math.PI / 2, label: `${TRADER.name}, ${TRADER.title}: walk up and press G` },
+      quest: { pos: [-3, 0.2, -1.8], yaw: Math.PI, label: 'Teren Vosk, the camp scout, has work for you: press G' },
+      hill: nearPlace('ruin_hill', 22, 'The foot of the ruin hill. Something up there does not move. Yet.'),
+      hollow: nearPlace('greyhorn_hollow', 34, 'Greyhorn\'s Hollow is just ahead. A line on the ground means a charge, a ring a stomp.'),
+      cave: { pos: DUNGEONS.sandscar_den.mouth.out.slice(), yaw: Math.PI, label: `The way into the ${DUNGEONS.sandscar_den.name}: walk up to the dark and press G.` },
+    };
+    // Round 8: each area's way in (just past its pass) and each dungeon's mouth
+    for (const a of WD.AREAS) {
+      PLACES['area:' + a.id] = { pos: [a.entry[0], 0, a.entry[1]], yaw: Math.atan2(a.centre[0] - a.entry[0], a.centre[1] - a.entry[1]),
+        label: `${a.name} (levels ${a.levels.join('-')}): ${a.blurb}` };
+    }
+    for (const D of Object.values(DUNGEONS)) {
+      if (D.area) PLACES['mouth:' + D.id] = { pos: D.mouth.out.slice(), yaw: D.mouth.out_yaw + Math.PI, label: `${D.name}, levels ${D.levels.join('-')}: walk up to it and press G.` };
+    }
+    // and each town or camp with someone to talk to: just in front of them
+    const TOWNS = WD.W.places.filter((pl) => (WD.W.npcs || []).some((n) => n.place === pl.id && n.role !== 'folk'));
+    for (const pl of TOWNS) {
+      const n = WD.W.npcs.find((x) => x.place === pl.id && x.role === 'giver') || WD.W.npcs.find((x) => x.place === pl.id && x.role === 'trader');
+      PLACES['town:' + pl.id] = { pos: [n.pos[0] + Math.sin(n.yaw) * 2.1, 0, n.pos[2] + Math.cos(n.yaw) * 2.1], yaw: n.yaw + Math.PI,
+        label: `${pl.name}: ${n.role === 'giver' ? (QUEST_GIVERS[n.id] || {}).name + ' has work' : 'a trader'}. Press G to talk.` };
+    }
+    const travelPicks = $('travel-picks-world');
+    if (travelPicks) {
+      for (const a of WD.AREAS) {
+        const b = document.createElement('button');
+        b.className = 'pick'; b.type = 'button'; b.dataset.go = 'area:' + a.id;
+        b.innerHTML = `${a.name}<small>levels ${a.levels.join('-')}</small>`;
+        travelPicks.appendChild(b);
+      }
+      for (const pl of TOWNS) {
+        const b = document.createElement('button');
+        b.className = 'pick'; b.type = 'button'; b.dataset.go = 'town:' + pl.id;
+        b.innerHTML = `${pl.name}<small>${WD.AREAS.find((a) => a.id === pl.area).name}</small>`;
+        travelPicks.appendChild(b);
+      }
+      for (const D of Object.values(DUNGEONS)) {
+        if (!D.area) continue;
+        const b = document.createElement('button');
+        b.className = 'pick'; b.type = 'button'; b.dataset.go = 'mouth:' + D.id;
+        b.innerHTML = `${D.name}<small>levels ${D.levels.join('-')}</small>`;
+        travelPicks.appendChild(b);
+      }
+    }
+    // round 16: by the starter land's nearest oaks, and its nearest copper (Lab: travel), and the gathering tools
+    // (round 17c: the Frontier's, nearest the dig camp; a barrel or a crate to smash; a caravan, a raided one)
+    for (const [key, type, label] of [['grove', 'oak', 'Oaks you can fell: an axe and G'], ['rocks', 'copper', 'Copper in the rock (and stone near it): a pickaxe and G'],
+      ['barrels', 'barrel', 'A barrel to smash: G (crates too), no tool needed']]) {
+      const n = BU.SPOTS.filter((x) => x.type === type).sort((u, v) => Math.hypot(...u.pos) - Math.hypot(...v.pos))[0];
+      if (!n) continue;
+      const a2 = Math.atan2(-n.pos[0], -n.pos[1]);                 // (on the side toward the camp, facing it)
+      PLACES[key] = { pos: [n.pos[0] + Math.sin(a2) * (type === 'barrel' ? 1.6 : 3), 0, n.pos[1] + Math.cos(a2) * (type === 'barrel' ? 1.6 : 3)], yaw: a2 + Math.PI, label };
+    }
+    for (const [key, kind, label] of [['caravan', 'caravan', 'A caravan stopped by the road'], ['raided', 'raided_caravan', 'A raided caravan (sometimes a chest the bandits missed)'],
+      ['woodcutter', 'woodcutter', "A woodcutter's spot: trees to fell round it"], ['quarry', 'quarry', 'A quarry: rocks to break round it']]) {
+      const v = ((WD.W.frontier || {}).vignettes || []).filter((x) => x.kind === kind).sort((u, w) => Math.hypot(...u.pos) - Math.hypot(...w.pos))[0];
+      if (!v) continue;
+      const a2 = v.yaw || 0;                                        // (in front of it: caravans face their road)
+      PLACES[key] = { pos: [v.pos[0] + Math.sin(a2) * 9, 0, v.pos[1] + Math.cos(a2) * 9], yaw: a2 + Math.PI, label };
+    }
+    $('lab-sky').addEventListener('click', (e) => {          // round 17c: the painted sky, or the plain one it replaced
+      skyPainted(!skyIsPainted());
+      toast(skyIsPainted() ? 'The painted sky.' : 'The plain sky (as before round 17c).');
+      e.currentTarget.blur();
+    });
+    $('lab-tools').addEventListener('click', (e) => {
+      for (const t of BU.BD.tools) if (!inventory.count(t)) inventory.add(t, 1);
+      inventory.events.length = 0; afterInventory(); saveGame();
+      toast('A hammer, an axe and a pickaxe in your materials bag. B builds; G at a tree or a rock gathers.');
+      e.currentTarget.blur();
+    });
+    $('lab-materials').addEventListener('click', (e) => {
+      const w = inventory.add('wood', 100), st = inventory.add('stone', 100);
+      inventory.events.length = 0; afterInventory(); saveGame();
+      toast(`${w} wood and ${st} stone in your materials bag.`);
+      e.currentTarget.blur();
+    });
+    // round 21b: fill the materials bag (some of every material); coins for the bigger bag; back to the small bag
+    $('lab-mats-fill').addEventListener('click', (e) => {
+      let n = 0;
+      for (const [id, it] of Object.entries(CD.items)) if (it.kind === 'material') n += inventory.add(id, (it.stack || CD.stack));
+      inventory.events.length = 0; afterInventory(); saveGame();
+      toast(`Lab: ${n} things in your materials bag (${inventory.matsUsed()} / ${inventory.matSize()} places). I opens the bag: the Materials tab.`);
+      e.currentTarget.blur();
+    });
+    $('lab-bigbag-coins').addEventListener('click', (e) => {
+      inventory.coins += CD.bag_upgrade.price;
+      afterInventory(); saveGame();
+      toast(`Lab: ${CD.bag_upgrade.price.toLocaleString('en')} coins. The toolseller (Travel → Shops) sells the bigger bag.`);
+      e.currentTarget.blur();
+    });
+    $('lab-bigbag-undo').addEventListener('click', (e) => {
+      if (!inventory.bigBag) toast('You have the small bag.');
+      else if (inventory.bag.length > CD.bag_size) toast(`Your bag holds ${inventory.bag.length} things: make room down to ${CD.bag_size} first.`);
+      else { inventory.bigBag = false; afterInventory(); saveGame(); toast('Lab: back to the small bag; the toolseller sells the bigger one again.'); }
+      e.currentTarget.blur();
+    });
+    $('lab-regrow').addEventListener('click', (e) => {
+      gather = BU.Nodes.load(null); refreshNodes(); saveGame();
+      toast('Every tree, rock and vein stands again.');
+      e.currentTarget.blur();
+    });
+    $('lab-unbuild').addEventListener('click', (e) => {
+      let n = 0;
+      for (const p of builds.pieces.slice().sort((u, v) => v.y - u.y)) {
+        for (const x of (p.items || []).slice()) inventory.add(x.r ? { id: x.id, r: x.r, s: x.s, u: x.u || 0, leg: x.leg || null } : x.id, x.n);
+        for (const [id, k] of Object.entries(BU.PIECES[p.type].cost)) inventory.add(id, k);
+        n++;
+      }
+      builds = BU.Builds.load(null); rebuildPieces(); inventory.events.length = 0; afterInventory(); saveGame();
+      toast(n ? `${n} piece${n > 1 ? 's' : ''} taken down; what they cost is back in your bag (as far as there was room).` : 'You have not built anything yet.');
+      e.currentTarget.blur();
+    });
+    // round 15c: in front of each waystone (Lab: travel)
+    const stonePicks = $('travel-picks-stones');
+    for (const st of WD.STONES) {
+      const a = WD.arrival(st);
+      PLACES['ws:' + st.id] = { pos: [a.x, 0, a.z], yaw: a.yaw, label: `${st.name}: press G to touch it, then pick where to travel.` };
+      if (!stonePicks) continue;
+      const b = document.createElement('button');
+      b.className = 'pick'; b.type = 'button'; b.dataset.go = 'ws:' + st.id;
+      b.innerHTML = `${st.name.replace(/ (waystone|stone)$/, '')}<small>${st.kind === 'pass' ? 'at the pass' : 'waystone'}</small>`;
+      stonePicks.appendChild(b);
+    }
+    $('lab-stones-all').addEventListener('click', (e) => {
+      for (const st of WD.STONES) atlas.touchStone(st.id);
+      atlas.events.length = 0;
+      refreshStones(); saveGame();
+      toast(`Every waystone remembered (${WD.STONES.length}). Walk up to one and press G to travel.`);
+      e.currentTarget.blur();
+    });
+    $('lab-stones-forget').addEventListener('click', (e) => {
+      atlas.stones = new Set(WD.STONES.filter((st) => st.known).map((st) => st.id));
+      refreshStones(); saveGame();
+      toast('Waystones forgotten, all but the dig camp\'s.');
+      e.currentTarget.blur();
+    });
+    // round 13: the world bosses, at the edge of each one's clearing (Lab: travel)
+    const bossPicks = $('travel-picks-bosses');
+    for (const wb of WD.W.world_bosses || []) {
+      // (round 17: a Frontier boss is one of today's, `base`, at its region's level)
+      const f = CD.bosses[wb.base || wb.id], lair = WD.place(wb.lair), yaw = wb.yaw || 0, lv = wb.level || f.level;
+      PLACES['wboss:' + wb.id] = { pos: [wb.pos[0] + Math.sin(yaw) * (wb.r - 3), 0, wb.pos[2] + Math.cos(yaw) * (wb.r - 3)], yaw: yaw + Math.PI,
+        label: `${lair ? lair.name : f.name}: ${f.name}, level ${lv}. Walk into the clearing to wake it.` };
+      if (!bossPicks) continue;
+      const b = document.createElement('button');
+      b.className = 'pick'; b.type = 'button'; b.dataset.go = 'wboss:' + wb.id;
+      b.innerHTML = `${f.name}<small>${wb.area === 'frontier' ? 'the Frontier, ' : ''}world boss, level ${lv}</small>`;
+      bossPicks.appendChild(b);
+    }
+    for (const k of Object.keys(PLACES)) if (!['start', 'yard', 'camp', 'arena', 'ruins', 'trader', 'quest'].includes(k)) PLACES[k].pos[1] = world.groundY(PLACES[k].pos[0], PLACES[k].pos[2]) + 0.2;
+    for (const btn of PANELS.settings.el.querySelectorAll('[data-go]')) {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.go === 'den') { enterDen('sandscar_den'); btn.blur(); return; }
+        const place = PLACES[btn.dataset.go];
+        if (den.active) leaveDen(true);
+        teleport(place.pos, place.yaw, place.label);
+        cw.respawnPoint = landRespawn(player.position);
+        if (narrow()) openPanel(null);
+        btn.blur();
+      });
+    }
+
+    // ---------------------------------------------------------------- Lab tools → Weapons (for testing)
+    const weaponButtons = {};
+    const WEAPON_IDS = Object.keys(CD.weapons);
+    for (const id of WEAPON_IDS) {
+      const w = CD.weapons[id];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick';
+      b.innerHTML = `${w.name}<small>${CD.talents.classes[TL.classOfWeapon(id)].name}</small>`;
+      b.addEventListener('click', () => { if (inventory.holdWeapon(id, true)) afterInventory(); b.blur(); });     // (Lab: any path)
+      $('weapon-picks').appendChild(b);
+      weaponButtons[id] = b;
+    }
+    function changeLevel(step) {
+      playerCombat.setLevel(playerCombat.level() + step);
+      saveCombatSettings();
+      syncArsenal();
+    }
+    $('up-minus').addEventListener('click', () => changeLevel(-1));
+    $('up-plus').addEventListener('click', () => changeLevel(1));
+    // your level, for testing (Settings → Weapons): the points still have to be spent
+    $('lv-up').addEventListener('click', () => { progress.gain(Math.max(1, progress.toNext() - progress.xp)); afterProgress(); });
+    $('lv-ten').addEventListener('click', () => {
+      if (progress.level < 10) progress.gain(PR.Progress.xpToReach(10) - PR.Progress.xpToReach(progress.level) - progress.xp);
+      afterProgress();
+    });
+    // (round 17b: the cap is 60)
+    for (const [id, lv] of [['lv-twenty', 20], ['lv-thirty', 30], ['lv-sixty', 60]]) {
+      $(id).addEventListener('click', () => {
+        if (progress.level < lv) progress.gain(PR.Progress.xpToReach(lv) - PR.Progress.xpToReach(progress.level) - progress.xp);
+        afterProgress();
+      });
+    }
+    // 2026-10-26: gear to try the new rarities with (free while testing)
+    const giveGear = (items, what) => {
+      const got = items.filter((x) => inventory.add(x, 1)).length;
+      afterInventory();
+      toast(got ? `Lab: ${what} in your bag (I).` : 'Your bag is full.');
+    };
+    // (round 14: a legendary goes straight into your hand, to test bandits giving up before it)
+    const giveLegend = (key, what) => {
+      if (!inventory.add(INV.legendaryItem(key), 1)) { toast('Your bag is full.'); return; }
+      const i = inventory.bag.findIndex((e) => e.leg === key);
+      if (i >= 0) inventory.equipAt(i, true);                 // (Lab: any path)
+      afterInventory();
+      toast(`Lab: ${what} in your hand (the one you held is in your bag).`);
+    };
+    $('gear-cinderwake').addEventListener('click', () => giveLegend('cinderwake', 'Cinderwake'));
+    // (round 19: the territories: go to one; show them all on the map)
+    {
+      const sel = $('terr-pick'), T = WD.W.territories || [];
+      const regionName = (id) => (WD.AREAS.find((a) => a.id === id) || { name: id }).name;
+      for (const t of T) {
+        const o = document.createElement('option');
+        o.value = t.id; o.textContent = `${t.name}: ${t.what} (${regionName(t.area)}, ${t.levels.join('-')})`;
+        sel.appendChild(o);
+      }
+      $('terr-go').addEventListener('click', (e) => {
+        const t = T.find((x) => x.id === sel.value);
+        if (t) {
+          const a = Math.atan2(-t.pos[0], -t.pos[1]), x = t.pos[0] + Math.sin(a) * (t.r + 25), z = t.pos[1] + Math.cos(a) * (t.r + 25);
+          teleport([x, world.groundY(x, z) + 0.1, z], a + Math.PI, `${t.name}: ${t.what}. Walk in when you are ready.`);
+        }
+        e.currentTarget.blur();
+      });
+      $('terr-map').addEventListener('click', (e) => {
+        for (const a of WD.AREAS) atlas.areas.add(a.id);
+        toast('Every region counts as visited: the world map (M) shows every territory.');
+        saveGame();
+        e.currentTarget.blur();
+      });
+    }
+    // (round 21: talents at level 60: a whole tree, or half and half; a headquarters of a kind; Mossbacks; the ranged beasts)
+    function labTalents(split) {
+      if (!progress.talents.cls) { toast('Choose your path first (a new game).'); return; }
+      const [dmg, surv] = TL.treesOf(progress.talents.cls);
+      progress.gain(PR.Progress.xpToReach(60));
+      progress.talents.reset();
+      for (let k = 0; k < 30; k++) progress.learn(k < split ? dmg : surv);
+      playerCombat.abilityLeft = [0, 0, 0, 0];
+      afterProgress();
+      if (!PANELS.talents.el.hidden) renderTalents();
+      toast(split === 30 ? `Level 60, everything in ${CD.talents.trees[dmg].name}.` : split === 0 ? `Level 60, everything in ${CD.talents.trees[surv].name}.` :
+        `Level 60, half in each: two abilities from each tree, no ultimate.`);
+    }
+    $('tal-lab-damage').addEventListener('click', (e) => { labTalents(30); e.currentTarget.blur(); });
+    $('tal-lab-survival').addEventListener('click', (e) => { labTalents(0); e.currentTarget.blur(); });
+    $('tal-lab-mixed').addEventListener('click', (e) => { labTalents(15); e.currentTarget.blur(); });
+    $('tal-lab-cd').addEventListener('click', (e) => { playerCombat.abilityLeft = [0, 0, 0, 0]; toast('Every button is ready.'); e.currentTarget.blur(); });
+    $('hq-go').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const kind = $('hq-pick').value, p = player.position;
+      const list = (WD.W.territories || []).filter((t) => t.kind === kind && t.hq);
+      if (!list.length) { toast('No headquarters of that kind.'); return; }
+      const t = list.reduce((a, b) => (Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) < Math.hypot(b.pos[0] - p.x, b.pos[1] - p.z) ? a : b));
+      // a spot 40 m out, on the way in through a gap in its cover (where no barrier is between it and the middle)
+      let best = null;
+      for (let k = 0; k < 24 && frontier; k++) {
+        const a = k / 24 * Math.PI * 2, x = t.pos[0] + Math.sin(a) * 40, z = t.pos[1] + Math.cos(a) * 40;
+        let clear = frontier.inside(x, z) && frontier.waterAt(x, z) === null;
+        for (let d = 14; d < 40 && clear; d += 2) { const at = frontier.barrierAt(t.pos[0] + Math.sin(a) * d, t.pos[1] + Math.cos(a) * d); if (at && at.depth > -2) clear = false; }
+        if (clear) { best = [x, z, a]; break; }
+      }
+      const [x, z, a] = best || [t.pos[0] + 40, t.pos[1], Math.PI / 2];
+      teleport([x, world.groundY(x, z) + 0.1, z], a + Math.PI, `${t.name}: ${t.chief ? t.chief.name + ', ' : ''}its ${t.what}. The middle is ahead, past its rings.`);
+    });
+    function goToPack(species, what) {
+      const p = player.position;
+      const list = wilds.pockets.filter((pk) => species.includes(pk.species) && !pk.spots);
+      if (!list.length) { toast('None about.'); return; }
+      const pk = list.reduce((a, b) => (Math.hypot(a.pos[0] - p.x, a.pos[2] - p.z) < Math.hypot(b.pos[0] - p.x, b.pos[2] - p.z) ? a : b));
+      const x = pk.pos[0] + 16, z = pk.pos[2];
+      teleport([x, world.groundY(x, z) + 0.1, z], -Math.PI / 2, what);
+    }
+    $('foe-moss').addEventListener('click', (e) => { e.currentTarget.blur(); goToPack(['mossback'], 'Mossbacks ahead: hit one and it butts back (now and then it stuns you).'); });
+    $('foe-ranged').addEventListener('click', (e) => { e.currentTarget.blur(); goToPack(['thornspitter', 'sporeback', 'stonetosser', 'shardling'], 'Ranged beasts ahead: they keep their distance and throw. Step aside from what they throw.'); });
+    // (round 20: the natural barriers: go to the nearest of a kind; the shops: a blue piece in each, the dig camp's toolseller)
+    $('bar-go').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const kind = $('bar-pick').value, p = player.position;
+      const list = frontier ? frontier.barriers.filter((b) => b.kind === kind) : [];
+      if (!list.length) { toast('No barrier of that kind here.'); return; }
+      const mid = (b) => b.discs[Math.floor(b.discs.length / 2)];
+      // the nearest few of the kind; for each, a spot out to the side of its spine on gentle ground level with its edge
+      const near = list.map((x) => [Math.hypot(mid(x)[0] - p.x, mid(x)[1] - p.z), x]).sort((u, v) => u[0] - v[0]).slice(0, 6);
+      let best = null;
+      for (const [, b] of near) {
+        for (let k = 1; k < b.discs.length - 1; k += 2) {
+          const [x, z, r] = b.discs[k], nb = b.discs[k + 1];
+          const al = Math.hypot(nb[0] - x, nb[1] - z) || 1;
+          for (const side of [1, -1]) {
+            const dx = side * (nb[1] - z) / al, dz = -side * (nb[0] - x) / al;
+            const ex = x - dx * r, ez = z - dz * r, back = r + 22, tx = x - dx * back, tz = z - dz * back;
+            const at = frontier.barrierAt(tx, tz);
+            if (!frontier.inside(tx, tz) || (at && at.depth > -8) || frontier.waterAt(tx, tz) !== null) continue;
+            const h = frontier.groundY(tx, tz), slope = Math.abs(frontier.groundY(tx + 3, tz) - frontier.groundY(tx - 3, tz)) + Math.abs(frontier.groundY(tx, tz + 3) - frontier.groundY(tx, tz - 3));
+            const score = Math.abs(h - frontier.rawHeight(ex, ez)) + slope * 2;
+            if (!best || score < best.score) best = { score, tx, tz, yaw: Math.atan2(dx, dz) };
+          }
+        }
+      }
+      if (!best) { toast('No good spot by one near here.'); return; }
+      teleport([best.tx, world.groundY(best.tx, best.tz) + 0.1, best.tz], best.yaw, `${frontier.barKinds[kind] ? frontier.barKinds[kind].hint : ''} (Lab: the nearest ${kind} in front of you.)`);
+    });
+    $('shop-blue').addEventListener('click', (e) => {
+      shopBlueAll = !shopBlueAll;
+      shopBlue.clear();
+      e.currentTarget.setAttribute('aria-pressed', String(shopBlueAll));
+      toast(shopBlueAll ? 'Lab: every shop you come near has a blue piece on offer.' : 'Lab: shops have a blue piece a tenth of the time again.');
+      e.currentTarget.blur();
+    });
+    $('shop-go').addEventListener('click', (e) => {
+      const n = (WD.W.npcs || []).find((x) => x.id === 'dig_tools');
+      if (n) teleport([n.pos[0] + Math.sin(n.yaw) * 3, 0.1, n.pos[2] + Math.cos(n.yaw) * 3], n.yaw + Math.PI, `${n.name}, the toolseller: an axe, a hammer, a pickaxe and the bigger bag.`);
+      e.currentTarget.blur();
+    });
+    // (round 18: the named weapons, by level; and the hit effects switch)
+    {
+      const sel = $('gear-named');
+      for (const [k, l] of Object.entries(CD.legendary).filter(([k]) => INV.isNamed(k)).sort((a, b) => a[1].level - b[1].level)) {
+        const o = document.createElement('option');
+        o.value = k; o.textContent = `${l.name} +${l.u} (level ${l.level}, ${CD.weapons[l.base].name})`;
+        sel.appendChild(o);
+      }
+      $('gear-named-go').addEventListener('click', (e) => { giveLegend(sel.value, CD.legendary[sel.value].name); e.currentTarget.blur(); });
+      $('fx-toggle').addEventListener('click', (e) => { flip.on = !flip.on; toast(flip.on ? 'Hit effects on.' : 'Hit effects off.'); e.currentTarget.blur(); });
+    }
+    $('gear-thunderhead').addEventListener('click', () => giveLegend('thunderhead', 'Thunderhead'));
+    $('gear-epic').addEventListener('click', () => giveGear([INV.rollMod(playerCombat.weaponId, 'purple', cw.random)], `an Epic ${CD.weapons[playerCombat.weaponId].name}`));
+    $('gear-steel2').addEventListener('click', () => giveGear(CD.armour_slots.map((sl) => Object.assign(INV.rollMod('steel_' + sl, 'blue', cw.random), { u: 2 })), 'a blue steel set +2'));
+    $('lv-reset').addEventListener('click', () => { progress = new PR.Progress(); afterProgress(); toast('Back to level 1, with 5 in every stat.'); });
+    $('opt-approach').addEventListener('change', (e) => { playerCombat.autoApproach = e.target.checked; saveCombatSettings(); });
+    $('opt-retarget').addEventListener('change', (e) => { playerCombat.autoTarget = e.target.checked; saveCombatSettings(); });
+    const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
+    // Difficulty buttons (combat_data.json "difficulties")
+    const difficultyButtons = {};
+    for (const [id, d] of Object.entries(CD.difficulties)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick';
+      b.textContent = d.name;
+      b.addEventListener('click', () => {
+        cw.setDifficulty(id);
+        saveCombatSettings();
+        syncArsenal();
+        toast(`Difficulty: ${d.name}`);
+        b.blur();
+      });
+      $('difficulty-picks').appendChild(b);
+      difficultyButtons[id] = b;
+    }
+    for (const el of document.querySelectorAll('.diff-choice')) el.hidden = CD.difficulty_choice === false;     // (round 21: Normal only)
+    function syncArsenal() {
+      for (const [id, b] of Object.entries(difficultyButtons)) b.setAttribute('aria-pressed', String(id === cw.difficulty));
+      $('difficulty-note').textContent = cw.diff().text;
+      const id = playerCombat.weaponId, w = CD.weapons[id], lvl = playerCombat.level(), held = inventory.worn('weapon');
+      const atk = playerCombat.attack();
+      for (const k of WEAPON_IDS) weaponButtons[k].setAttribute('aria-pressed', String(k === id));
+      // its talent abilities (2026-10-26: they replace the weapon's own special; round 21: four buttons)
+      const cls = TL.classOfWeapon(id), tree = cls && progress.talents.cls === cls;
+      const abil = [0, 1, 2, 3].map((slot) => progress.talents.preview(slot, id)).filter(Boolean)
+        .map((p) => `<b>${p.name}</b> (${p.talent.name}${p.learned ? '' : ', not learned'}): ${CD.specials[p.id].text}`).join('<br>');
+      $('weapon-detail').innerHTML =
+        `<dl class="stats"><dt>Hit</dt><dd>${Math.round(atk.damage)}</dd><dt>Every</dt><dd>${w.interval.toFixed(2)} s</dd>` +
+        `<dt>Per second</dt><dd>${fmt1(atk.damage / w.interval)}</dd><dt>Reach</dt><dd>${w.reach} m</dd></dl>` +
+        `<p>${w.description}</p>` +
+        `<p class="sp">${tree ? CD.talents.classes[cls].name + ' talents:<br>' : ''}${abil}</p>`;
+      $('up-level').textContent = '+' + lvl;
+      const u = CD.upgrades;
+      $('up-note').textContent = `+${Math.round(u.damage_per_level * 100)}% damage per level (the abilities hit harder too). Free while testing.`;
+      $('up-minus').disabled = lvl <= 0;
+      $('up-plus').disabled = lvl >= u.max_level;
+      $('opt-approach').checked = playerCombat.autoApproach;
+      $('opt-retarget').checked = playerCombat.autoTarget;
+      $('weapon-name').textContent = held && held.leg ? CD.legendary[held.leg].name : w.name;
+      const heldKey = id + (held && held.leg ? ':' + held.leg : '') + (held && held.u ? '+' + held.u : '');
+      if ($('weapon-icon').dataset.id !== heldKey) { $('weapon-icon').dataset.id = heldKey; $('weapon-icon').innerHTML = held ? IC.iconOf(held) : IC.itemIcon(id); }
+      $('weapon-level').textContent = '+' + lvl;
+    }
+    syncArsenal();
+    // Settings → Game → Camera: field of view and the follow camera (both kept for every slot).
+    const fovInput = $('opt-fov'), fovOut = $('opt-fov-o'), followInput = $('opt-follow');
+    function syncCameraSettings() {
+      fovInput.value = settings.fov;
+      fovOut.textContent = settings.fov + '°';
+      followInput.checked = settings.follow;
+    }
+    fovInput.addEventListener('input', () => {
+      settings.fov = Number(fovInput.value);
+      fovOut.textContent = settings.fov + '°';
+      saves.storeSettings(settings);
+      resize();
+    });
+    followInput.addEventListener('change', () => {
+      settings.follow = followInput.checked;
+      saves.storeSettings(settings);
+      toast(settings.follow ? 'The camera now swings round behind you as you turn.' : 'The camera stays where you point it.');
+    });
+    syncCameraSettings();
+    // Settings holds the Lab tools too for now (owner, round 6): Weapons, Travel, Tune.
+    onPanelOpen.settings = () => { syncArsenal(); syncCameraSettings(); syncSliders(); };
+    $('weapon-chip').addEventListener('click', () => { togglePanel('bag'); $('weapon-chip').blur(); });
+
+    // ---------------------------------------------------------------- targeting & special
+    const SPECIAL_MESSAGES = { cooldown: 'Not ready yet', no_target: 'No enemy in front of you', queued: 'Moving in…', blocked: 'Can’t right now' };
+    function useSpecial(slot = 0) {
+      const result = playerCombat.useAbility(slot);
+      if (SPECIAL_MESSAGES[result]) note(SPECIAL_MESSAGES[result]);
+      if (result === 'none') note(abilityLabel(slot).title || 'No ability on that button yet');
+    }
+    function nextTarget() {
+      const t = cw.cycleTarget(playerCombat);
+      if (t) playerCombat.engage(t);
+      else note('No enemies nearby');
+    }
+    function clearTarget() { if (playerCombat.target) playerCombat.disengage(); }
+    // A ray from the camera through screen point (px, py) picks the enemy under it.
+    const raycaster = new THREE.Raycaster();
+    function pickAt(px, py) {
+      const ndc = new THREE.Vector2(px / app.clientWidth * 2 - 1, -(py / app.clientHeight) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const o = raycaster.ray.origin, d = raycaster.ray.direction;
+      const hit = cw.pick(V.make(o.x, o.y, o.z), V.make(d.x, d.y, d.z), (c) => cw.hostile(playerCombat, c), 80, 0.25);
+      if (hit) { playerCombat.engage(hit); return true; }
+      return false;
+    }
+    $('target-clear').addEventListener('click', () => { clearTarget(); $('target-clear').blur(); });
+
+
+    // ---------------------------------------------------------------- floating text, health plates, effects
+    const floaters = $('floaters');
+    const floats = [];
+    const projected = new THREE.Vector3();
+    function screenOf(pos, lift) {
+      projected.set(pos.x, pos.y + lift, pos.z).project(camera);
+      if (projected.z > 1) return null;
+      return { x: (projected.x + 1) / 2 * app.clientWidth, y: (1 - projected.y) / 2 * app.clientHeight };
+    }
+    function floatText(pos, text, cls, lift = 2.0) {
+      const el = document.createElement('div');
+      el.className = 'floater ' + (cls || '');
+      el.textContent = text;
+      floaters.appendChild(el);
+      floats.push({ el, pos: V.copy(pos), age: 0, life: 1.0, lift, dx: (Math.random() - 0.5) * 40 });
+      if (floats.length > 60) { const old = floats.shift(); old.el.remove(); }
+    }
+    function note(text) { floatText(player.position, text, 'note', 2.25); }
+    function updateFloats(dt) {
+      for (const f of floats.slice()) {
+        f.age += dt;
+        if (f.age >= f.life) { f.el.remove(); floats.splice(floats.indexOf(f), 1); continue; }
+        const s = screenOf(f.pos, f.lift + f.age * 0.9);
+        if (!s) { f.el.style.opacity = 0; continue; }
+        f.el.style.opacity = String(Math.min(1, (f.life - f.age) * 3));
+        f.el.style.transform = `translate(${s.x + f.dx * f.age - f.el.offsetWidth / 2}px, ${s.y}px)`;
+      }
+    }
+    // Round 14: speech bubbles over people's heads (story.js picks the words): townsfolk, traders,
+    // bandits, the people in the small story scenes. One at a time per person; it follows them and
+    // fades after its time (a longer line stays up longer). `who`: an actor, or a combatant.
+    const bubbles = [];
+    function headOf(who) {
+      const a = who && who.vis ? who : who && who.ch ? actorByCh.get(who.ch) : null;
+      if (!a || !a.vis) return null;
+      // (round 14d: above the name tag of a trader or quest giver, not over it)
+      const tagged = traderOf.has(a) || Object.values(questActors).includes(a);
+      return { pos: a.vis.root.position, h: a.ch.def.capsule_height + (tagged ? 1.25 : 0.62) };
+    }
+    function bubble(who, text, name = '', time = STY.lineTime(text), cls = '') {
+      for (const b of bubbles.slice()) if (b.who === who) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
+      const el = document.createElement('div');
+      el.className = 'bubble' + (cls ? ' ' + cls : '');
+      if (name) { const b = document.createElement('b'); b.textContent = name; el.appendChild(b); }
+      el.appendChild(document.createTextNode(text));
+      floaters.appendChild(el);
+      bubbles.push({ el, who, age: 0, life: time });
+      while (bubbles.length > 5) bubbles.shift().el.remove();
+    }
+    function updateBubbles(dt) {
+      for (const b of bubbles.slice()) {
+        b.age += dt;
+        const head = headOf(b.who);
+        if (b.age >= b.life || !head) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
+        const far = Math.hypot(head.pos.x - camera.position.x, head.pos.z - camera.position.z) > 40;
+        const s = far ? null : screenOf(head.pos, head.h);
+        if (!s) { b.el.style.opacity = '0'; continue; }
+        b.el.style.opacity = String(Math.min(1, (b.life - b.age) * 2.5, b.age * 6));
+        b.el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`;
+      }
+    }
+    // Name and health above every enemy and dummy that is near, hurt, fighting or targeted.
+    const plates = new Map();
+    function plateFor(actor) {
+      if (!plates.has(actor)) {
+        const el = document.createElement('div');
+        el.className = 'nameplate';
+        el.innerHTML = '<i></i><div class="bar"><span></span></div><small></small>';
+        floaters.appendChild(el);
+        plates.set(actor, { el, name: el.querySelector('i'), fill: el.querySelector('.bar span'), extra: el.querySelector('small') });
+      }
+      return plates.get(actor);
+    }
+    // The nearest trader's name over their head (round 8: one in each town).
+    const traderTag = $('trader-tag'), traderTagName = $('trader-tag-name');
+    function updateTraderTag() {
+      let best = null, bestD = 14;
+      for (const [a, T] of traderOf) {
+        if (!a.vis) continue;
+        const r = a.vis.root.position, d = Math.hypot(r.x - player.position.x, r.z - player.position.z);
+        if (d < bestD) { best = [a, T]; bestD = d; }
+      }
+      const s2 = best ? screenOf(best[0].vis.root.position, best[0].ch.def.capsule_height + 0.45) : null;
+      traderTag.hidden = !s2;
+      if (!s2) return;
+      if (traderTagName.textContent !== best[1].name) traderTagName.textContent = best[1].name;
+      traderTag.style.transform = `translate(${s2.x}px, ${s2.y}px) translate(-50%, -100%)`;
+    }
+    // The nearest quest giver's name, with ! / ? / … over their head (seen from further away than names).
+    const questTag = $('quest-tag'), questMark = $('quest-mark'), questTagName = $('quest-tag-name'), questTagTitle = $('quest-tag-title');
+    function updateQuestTag() {
+      let best = null, bestD = Infinity;
+      for (const [gid, a] of Object.entries(questActors)) {
+        if (!a || !a.vis) continue;
+        const r = a.vis.root.position, mark = questLog.marker(gid);
+        const d = Math.hypot(r.x - player.position.x, r.z - player.position.z);
+        if (d < (mark && mark !== '…' ? 45 : 14) && d < bestD) { best = { gid, a, mark }; bestD = d; }
+      }
+      const s2 = best ? screenOf(best.a.vis.root.position, best.a.ch.def.capsule_height + 0.45) : null;
+      questTag.hidden = !s2;
+      if (!s2) return;
+      const g = QUEST_GIVERS[best.gid];
+      if (questTagName.textContent !== g.name) { questTagName.textContent = g.name; questTagTitle.textContent = g.title || ''; }
+      questTag.style.transform = `translate(${s2.x}px, ${s2.y}px) translate(-50%, -100%)`;
+      const cls = 'qmark' + (best.mark === '…' ? ' wait' : '') + (questLog.markerKind(best.gid) === 'bounty' ? ' bounty' : '');     // (round 19: bounties blue)
+      if (questMark.textContent !== best.mark || questMark.className !== cls) { questMark.textContent = best.mark; questMark.className = cls; }
+    }
+    function dropPlate(actor) {
+      const p = plates.get(actor);
+      if (p) { p.el.remove(); plates.delete(actor); }
+    }
+    function dpsText(c) {
+      const d = c.dps;
+      if (cw.time - d.last > CD.rules.dummy_reset || d.total <= 0) return '';
+      const span = Math.max(1, d.last - d.start + 0.5);
+      return `${fmt1(d.total / span)} per second · ${Math.round(d.total).toLocaleString('en')} total`;
+    }
+    function updatePlates() {
+      updateTraderTag();
+      updateQuestTag();
+      for (const actor of actors.concat(creatureActors)) {
+        const c = actor.combatant;
+        if (!c) continue;
+        // A creature too far to draw keeps its model where it last stood (the middle of the map if it
+        // was never drawn): its tag hung there, over the start (round 8 bug, seen in the real 3D view).
+        if (!actor.vis.root.visible) { if (plates.has(actor)) plates.get(actor).el.style.display = 'none'; continue; }
+        const r = actor.vis.root.position;
+        const dist = Math.hypot(r.x - player.position.x, r.z - player.position.z);
+        // (2026-10-26: not the boss you are fighting, whose bar is at the top, nor a beast under the ground)
+        const show = !c.dead && c !== bossActive && !c.hidden && (c === playerCombat.target || c.state === 'hostile' || c.health < c.maxHealth || (c.isDummy && dist < 16) || dist < 9);
+        if (!show) { if (plates.has(actor)) plates.get(actor).el.style.display = 'none'; continue; }
+        const p = plateFor(actor);
+        const s = screenOf(r, actor.ch.def.capsule_height + 0.35);
+        if (!s || dist > 45) { p.el.style.display = 'none'; continue; }
+        p.el.style.display = '';
+        p.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
+        p.el.className = 'nameplate' + (c.state === 'neutral' ? ' neutral' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
+        p.name.textContent = c.name;
+        p.fill.style.width = Math.max(0, c.health / c.maxHealth * 100) + '%';
+        p.extra.textContent = c.isDummy ? dpsText(c) : '';
+      }
+    }
+
+    // Projectiles and effects, rebuilt from the simulation every frame.
+    const PROJECTILE_LOOK = {
+      arrow: { len: 0.7, r: 0.02, color: [0.55, 0.38, 0.22] }, bolt: { len: 0.5, r: 0.025, color: [0.35, 0.25, 0.18] },
+      pbolt: { len: 0.7, r: 0.04, color: [1.0, 0.85, 0.5], glow: true }, bullet: { len: 0.12, r: 0.04, color: [0.25, 0.25, 0.28] },
+      spark: { len: 0.18, r: 0.07, color: [0.55, 0.85, 1.0], glow: true }, orb: { len: 0.2, r: 0.1, color: [0.78, 0.55, 1.0], glow: true },
+      fireball: { len: 0.4, r: 0.22, color: [1.0, 0.5, 0.15], glow: true },
+      // round 13: the bosses' volleys (bossfight.js)
+      shard: { len: 0.55, r: 0.08, color: [0.62, 0.86, 1.0], glow: true }, shade: { len: 0.24, r: 0.13, color: [0.55, 0.3, 0.85], glow: true },
+      // round 21: the ranged beasts' thorns, spore clods and stones
+      thorn: { len: 0.45, r: 0.05, color: [0.55, 0.4, 0.2] }, spore: { len: 0.2, r: 0.16, color: [0.78, 0.86, 0.45], glow: true },
+      stone: { len: 0.24, r: 0.17, color: [0.52, 0.49, 0.45] },
+    };
+    const projectileMeshes = new Map();
+    const projectileGeo = {};
+    function projectileMesh(kind) {
+      const look = PROJECTILE_LOOK[kind] || PROJECTILE_LOOK.arrow;
+      if (!projectileGeo[kind]) {
+        const geo = look.len > look.r * 4 ? new THREE.CylinderGeometry(look.r, look.r, look.len, 5) : new THREE.IcosahedronGeometry(look.r, 0);
+        if (look.len > look.r * 4) geo.rotateX(Math.PI / 2);
+        projectileGeo[kind] = geo;
+      }
+      const color = srgb(look.color);
+      const mat = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.6,
+        emissive: look.glow ? color : new THREE.Color(0, 0, 0), emissiveIntensity: look.glow ? 1.2 : 0 });
+      return new THREE.Mesh(projectileGeo[kind], mat);
+    }
+    function updateProjectiles() {
+      const live = new Set();
+      for (const p of cw.projectiles) {
+        live.add(p.id);
+        let m = projectileMeshes.get(p.id);
+        if (!m) { m = projectileMesh(p.kind); scene.add(m); projectileMeshes.set(p.id, m); }
+        m.position.set(p.pos.x, p.pos.y, p.pos.z);
+        m.lookAt(p.pos.x + p.dir.x, p.pos.y + p.dir.y, p.pos.z + p.dir.z);
+      }
+      for (const [id, m] of projectileMeshes) {
+        if (!live.has(id)) { scene.remove(m); m.material.dispose(); projectileMeshes.delete(id); }
+      }
+    }
+    const effects = [];
+    const FX_COLORS = { steel: [0.85, 0.9, 1.0], earth: [0.75, 0.55, 0.3], fire: [1.0, 0.55, 0.2], chain: [0.6, 0.85, 1.0], blast: [1.0, 0.85, 0.5],
+      stone: [0.7, 0.66, 0.6], sand: [0.95, 0.78, 0.5],
+      // 2026-10-26: the beasts' falling shards and rocks, sand spouts and silt
+      shards: [0.62, 0.86, 1.0], rocks: [0.55, 0.5, 0.46], silt: [0.42, 0.5, 0.34],
+      // round 13: thorns, spores, the dark of the raid
+      thorn: [0.6, 0.42, 0.2], spores: [0.78, 0.86, 0.45], shadow: [0.45, 0.25, 0.7] };
+    const fallGeo = { shards: new THREE.OctahedronGeometry(0.42, 0), rocks: new THREE.DodecahedronGeometry(0.5, 0) };
+    fallGeo.shards.scale(0.55, 1.6, 0.55);
+    function addEffect(obj, life, grow, pulse = false) {
+      scene.add(obj);
+      effects.push({ obj, age: 0, life, grow, pulse });
+    }
+
+    // Round 18 (owner, 2026-11-01: "some subtle animations on attack, png sequence on a sheet, short impactful"):
+    // little painted flipbooks (tools/asset_gen/fxsheet.py: WORLD.fx, a row of frames each), a quarter of a second
+    // or so on a quad facing the camera (the whirlwind lies flat round you): a sweep, a thrust, a smash or a burst of
+    // magic where your hit lands (by your weapon's style), a starburst on a critical hit, and the tricks of the named
+    // weapons and legendaries. Lab tools → Weapons: hit effects on / off.
+    const FXM = (typeof WORLD !== 'undefined' && WORLD.fx) || null;
+    const flip = { on: true, pool: [], live: [], mats: null, made: 0 };
+    const FLIP_MAX = 28, FLIP_FAR = 45;
+    if (FXM && THREE.TextureLoader) {
+      const tex = new THREE.TextureLoader().load(FXM.img);
+      tex.encoding = THREE.sRGBEncoding;
+      const mk = (add) => new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+        side: THREE.DoubleSide, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, premultipliedAlpha: add });
+      flip.mats = { add: mk(true), plain: mk(false) };
+    }
+    const flipQ = new THREE.Quaternion(), flipZ = new THREE.Vector3(0, 0, 1), flipV = new THREE.Vector3(), flipW = new THREE.Vector3();
+    // play the `name` row at `at` ({x, y, z}), `size` m across; opts: roll (radians on screen), mirror, flat (lying
+    // flat, spinning), life (s, else the row's own)
+    function flipbook(name, at, size, opts = {}) {
+      if (!flip.on || !flip.mats || !FXM || !at) return null;
+      const row = FXM.rows.indexOf(name);
+      if (row < 0 || Math.hypot(at.x - camera.position.x, at.z - camera.position.z) > FLIP_FAR) return null;
+      let m = flip.pool.pop();
+      if (!m && flip.live.length >= FLIP_MAX) { const old = flip.live.shift(); scene.remove(old.mesh); m = old.mesh; }
+      if (!m) { m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flip.mats.add); m.renderOrder = 7; m.frustumCulled = false; flip.made++; }
+      m.material = FXM.additive.includes(name) ? flip.mats.add : flip.mats.plain;
+      m.position.set(at.x, at.y, at.z);
+      m.scale.set(size * (opts.mirror ? -1 : 1), size, 1);
+      const f = { mesh: m, row, age: 0, life: opts.life || FXM.life[name] || 0.25, roll: opts.roll || 0, flat: !!opts.flat, frame: -1, spin: opts.spin || 0 };
+      setFlipFrame(f, 0);
+      placeFlip(f);
+      scene.add(m);
+      flip.live.push(f);
+      return f;
+    }
+    function setFlipFrame(f, k) {
+      if (f.frame === k) return;
+      f.frame = k;
+      const u0 = k / FXM.frames, u1 = (k + 1) / FXM.frames, v1 = 1 - f.row / FXM.rows.length, v0 = 1 - (f.row + 1) / FXM.rows.length;
+      const uv = f.mesh.geometry.attributes.uv;
+      uv.array.set([u0, v1, u1, v1, u0, v0, u1, v0]);
+      uv.needsUpdate = true;
+    }
+    function placeFlip(f) {
+      if (f.flat) { f.mesh.rotation.set(-Math.PI / 2, 0, f.spin * f.age); return; }
+      f.mesh.quaternion.copy(camera.quaternion).multiply(flipQ.setFromAxisAngle(flipZ, f.roll));
+    }
+    function updateFlipbooks(dt) {
+      for (let i = flip.live.length - 1; i >= 0; i--) {
+        const f = flip.live[i];
+        f.age += dt;
+        if (f.age >= f.life) { scene.remove(f.mesh); flip.pool.push(f.mesh); flip.live.splice(i, 1); continue; }
+        setFlipFrame(f, Math.min(FXM.frames - 1, Math.floor(f.age / f.life * FXM.frames)));
+        placeFlip(f);
+      }
+    }
+    // the angle on screen from a to b (for a thrust's streak, a sweep's lean)
+    function screenAngle(a, b) {
+      flipV.set(a.x, a.y, a.z).project(camera); flipW.set(b.x, b.y, b.z).project(camera);
+      return Math.atan2(flipW.y - flipV.y, (flipW.x - flipV.x) * camera.aspect);
+    }
+    const chestOf = (c, k = 0.6) => ({ x: c.ch.position.x, y: c.ch.position.y + c.ch.def.capsule_height * k, z: c.ch.position.z });
+    // a hit landed: the effect of the attacker's weapon (by its style), a starburst on a critical hit
+    function hitFx(e) {
+      const t = e.target, s = e.source;
+      if (!t || !t.ch || e.kind === 'bleed' || e.kind === 'burn' || e.kind === 'proc' || !flip.on) return;
+      const at = chestOf(t), from = s && s.ch ? chestOf(s) : at;
+      const onYou = t === playerCombat, big = (e.kind === 'special' ? 1.3 : 1) * (onYou ? 0.65 : 1);
+      const w = s && s.weaponId ? CD.weapons[s.weaponId] : null, style = w ? w.style : 'claw';
+      const ang = screenAngle(from, at), toward = Math.hypot(from.x - at.x, from.z - at.z) || 1;
+      const near = { x: at.x + (from.x - at.x) / toward * 0.3, y: at.y, z: at.z + (from.z - at.z) / toward * 0.3 };
+      const mirror = Math.random() < 0.5;
+      if (style === 'slash' || style === 'claw') flipbook('slash', near, (style === 'claw' ? 1.3 : 2.0) * big, { roll: ang * 0.3 + (Math.random() - 0.5) * 0.8, mirror });
+      else if (style === 'stab' || style === 'thrust') flipbook('thrust', near, 1.5 * big, { roll: ang });
+      else if (style === 'overhead') flipbook('smash', { x: at.x, y: t.ch.position.y + 0.25, z: at.z }, 2.0 * big);
+      else if (style === 'cast' || style === 'staff') flipbook('magic', at, 1.3 * big, { roll: Math.random() * 6.28 });
+      if (style !== 'cast' && style !== 'staff') flipbook('impact', at, (w && w.kind !== 'melee' ? 1.0 : 0.9) * big, { roll: Math.random() * 6.28 });
+      if (e.crit) flipbook('crit', at, 1.7 * big, { roll: Math.random() * 6.28 });
+    }
+    // a named weapon's trick or a legendary's (combat.js procHit 'proc' events)
+    function procFx(e) {
+      const at = e.at, who = e.who && e.who.ch ? e.who : null, tgt = e.target && e.target.ch ? e.target : null;
+      const chest = tgt ? chestOf(tgt) : { x: at.x, y: at.y + 1, z: at.z };
+      if (e.kind === 'whirlwind') flipbook('whirl', { x: at.x, y: at.y + 0.9, z: at.z }, (e.radius || 2.8) * 2.2, { flat: true, spin: -9 });
+      else if (e.kind === 'bleed') flipbook('bleed', chest, 1.3);
+      else if (e.kind === 'shockwave') flipbook('smash', { x: at.x, y: at.y + 0.3, z: at.z }, (e.radius || 2.5) * 1.5, { life: 0.5 });
+      else if (e.kind === 'cleave' && who) {
+        const d = e.dir || { x: 0, z: 1 };
+        flipbook('slash', { x: at.x + d.x * 1.3, y: at.y + 1.0, z: at.z + d.z * 1.3 }, 3.0, { roll: (Math.random() - 0.5) * 0.4, mirror: Math.random() < 0.5 });
+      } else if (e.kind === 'split') for (const pt of e.points || []) flipbook('impact', pt, 1.0, { roll: Math.random() * 6.28 });
+      else if (e.kind === 'leech' && who) { flipbook('magic', chestOf(who), 1.1); flipbook('magic', chest, 0.9); }
+      else if (e.kind === 'crush') flipbook('crit', chest, 1.9, { roll: Math.random() * 6.28 });
+      else if (e.kind === 'nova') flipbook('fire', { x: at.x, y: at.y + 0.8, z: at.z }, 3.2);
+      else if (e.kind === 'chain') flipbook('shock', chest, 1.7);
+    }
+    function spawnFx(e) {
+      if (e.fx === 'ring') {
+        const geo = new THREE.RingGeometry(0.85, 1, 32);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({ color: srgb(FX_COLORS[e.color] || FX_COLORS.steel), transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+        const ring = new THREE.Mesh(geo, mat);
+        ring.position.set(e.at.x, e.at.y + 0.08, e.at.z);
+        // a warning (a meteor about to fall): stays full size until it lands, pulsing
+        if (e.warn) { ring.scale.set(e.radius, 1, e.radius); addEffect(ring, e.warn, 0, true); } else addEffect(ring, 0.45, e.radius);
+      } else if (e.fx === 'chain') {
+        const pts = e.points.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: srgb(FX_COLORS[e.color] || FX_COLORS.chain), transparent: true, opacity: 1 }));
+        addEffect(line, 0.35, 0);
+      } else if (e.fx === 'fall' && fallGeo[e.color]) {
+        // a shard or a rock coming down from the roof onto its ring (it lands when the ring is full)
+        const mat = new THREE.MeshStandardMaterial({ color: srgb(FX_COLORS[e.color]), roughness: 0.5, flatShading: true, transparent: true, opacity: 1,
+          emissive: e.color === 'shards' ? srgb([0.2, 0.4, 0.6]) : new THREE.Color(0, 0, 0) });
+        const m = new THREE.Mesh(fallGeo[e.color], mat);
+        const y1 = world.groundY(e.at.x, e.at.z) + 0.3;
+        m.position.set(e.at.x, y1 + 9, e.at.z);
+        m.rotation.set(Math.random() * 0.6, Math.random() * 6.3, Math.random() * 0.6);
+        scene.add(m);
+        effects.push({ obj: m, age: 0, life: e.time + 0.25, grow: 0, fall: { y0: y1 + 9, y1, time: e.time }, shared: true });
+      } else if (e.fx === 'rumble') {
+        // the ground stirs under you: something is coming up
+        const geo = new THREE.RingGeometry(0.5, 1, 20);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({ color: srgb(FX_COLORS[e.color] || FX_COLORS.sand), transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
+        const ring = new THREE.Mesh(geo, mat);
+        ring.position.set(e.at.x, world.groundY(e.at.x, e.at.z) + 0.06, e.at.z);
+        addEffect(ring, 0.5, 1.6);
+      } else if (e.fx === 'pool') {
+        // round 13: burning slag, rotten silt, spores: it stays where it landed and hurts while you stand in it
+        const geo = new THREE.CircleGeometry(1, 20);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({ color: srgb(FX_COLORS[e.color] || FX_COLORS.fire), transparent: true, opacity: 0.5, side: THREE.DoubleSide,
+          depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+        const disc = new THREE.Mesh(geo, mat);
+        disc.scale.set(e.radius, 1, e.radius);
+        disc.position.set(e.at.x, world.groundY(e.at.x, e.at.z) + 0.05, e.at.z);
+        effects.push({ obj: disc, age: 0, life: e.life, grow: 0, pool: true });
+        scene.add(disc);
+      } else if (e.fx === 'cone') {
+        const half = e.angle / 2 * Math.PI / 180;
+        const geo = new THREE.CircleGeometry(e.range, 12, -half, half * 2);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({ color: srgb(FX_COLORS[e.color] || FX_COLORS.blast), transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+        const cone = new THREE.Mesh(geo, mat);
+        cone.position.set(e.at.x, e.at.y + 0.1, e.at.z);
+        cone.rotation.y = Math.atan2(e.dir.x, e.dir.z) - Math.PI / 2;
+        addEffect(cone, 0.3, 0);
+      }
+    }
+    function updateEffects(dt) {
+      for (const f of effects.slice()) {
+        f.age += dt;
+        const k = f.age / f.life;
+        if (k >= 1) { scene.remove(f.obj); if (!f.shared) f.obj.geometry.dispose(); f.obj.material.dispose(); effects.splice(effects.indexOf(f), 1); continue; }
+        if (f.pool) {          // a pool simmers, then fades in its last second
+          f.obj.material.opacity = (0.42 + 0.1 * Math.sin(f.age * 4)) * Math.min(1, (f.life - f.age) / 1.0, f.age / 0.3);
+          continue;
+        }
+        if (f.fall) {          // falls faster and faster, then lies a moment where it struck
+          const q = Math.min(1, f.age / Math.max(0.05, f.fall.time));
+          f.obj.position.y = f.fall.y0 + (f.fall.y1 - f.fall.y0) * q * q;
+          f.obj.material.opacity = f.age > f.fall.time ? Math.max(0, 1 - (f.age - f.fall.time) / 0.25) : 1;
+          continue;
+        }
+        f.obj.material.opacity = f.pulse ? 0.35 + 0.35 * Math.abs(Math.sin(f.age * 9)) : (1 - k) * 0.85;
+        if (f.grow) { const s = f.grow * (0.35 + 0.65 * Math.sqrt(k)); f.obj.scale.set(s, 1, s); }
+      }
+    }
+
+    // Danger on the ground: Old Greyhorn's charge shows as a line, his stomp as a ring. A paler
+    // shape marks the whole area at once; a brighter one fills it up during the windup, and when it
+    // is full the hit lands. Both follow the shape of the ground.
+    const warnAreaMat = new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.45, 0.25]), transparent: true, opacity: 0.22,
+      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const warnFillMat = new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.22, 0.1]), transparent: true, opacity: 0.42,
+      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    const telegraphs = [];
+    const LINE_STEPS = 18, RING_SIDES = 36, RING_BANDS = 4;
+    function warnMesh(nVerts, index, mat) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nVerts * 3), 3));
+      geo.setIndex(index);
+      const m = new THREE.Mesh(geo, mat);
+      m.frustumCulled = false;
+      m.renderOrder = 2;
+      scene.add(m);
+      return m;
+    }
+    // Lay a line (from `at` along `dir`, `len` long) or a ring (`r` wide) on the ground.
+    function shapeLine(m, at, dir, len, width) {
+      const pos = m.geometry.attributes.position.array, sx = -dir.z * width / 2, sz = dir.x * width / 2;
+      for (let i = 0; i <= LINE_STEPS; i++) {
+        const k = len * i / LINE_STEPS, cx = at.x + dir.x * k, cz = at.z + dir.z * k;
+        for (let side = 0; side < 2; side++) {
+          const x = cx + (side ? sx : -sx), z = cz + (side ? sz : -sz), o = (i * 2 + side) * 3;
+          pos[o] = x; pos[o + 1] = world.groundY(x, z) + 0.07; pos[o + 2] = z;
+        }
+      }
+      m.geometry.attributes.position.needsUpdate = true;
+    }
+    function shapeRing(m, at, r) {
+      const pos = m.geometry.attributes.position.array;
+      pos[0] = at.x; pos[1] = world.groundY(at.x, at.z) + 0.07; pos[2] = at.z;
+      for (let b = 1; b <= RING_BANDS; b++) {
+        for (let i = 0; i < RING_SIDES; i++) {
+          const a = i / RING_SIDES * Math.PI * 2, rr = r * b / RING_BANDS;
+          const x = at.x + Math.cos(a) * rr, z = at.z + Math.sin(a) * rr, o = (1 + (b - 1) * RING_SIDES + i) * 3;
+          pos[o] = x; pos[o + 1] = world.groundY(x, z) + 0.07; pos[o + 2] = z;
+        }
+      }
+      m.geometry.attributes.position.needsUpdate = true;
+    }
+    const LINE_INDEX = [], RING_INDEX = [];
+    for (let i = 0; i < LINE_STEPS; i++) { const a = i * 2; LINE_INDEX.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (let i = 0; i < RING_SIDES; i++) RING_INDEX.push(0, 1 + i, 1 + (i + 1) % RING_SIDES);
+    for (let b = 1; b < RING_BANDS; b++) {
+      for (let i = 0; i < RING_SIDES; i++) {
+        const a = 1 + (b - 1) * RING_SIDES, n = a + RING_SIDES, j = (i + 1) % RING_SIDES;
+        RING_INDEX.push(a + i, n + i, a + j, a + j, n + i, n + j);
+      }
+    }
+    // round 13: a wedge in front of a boss (a cleave, a breath, a spray): a fan of `angle` degrees, `r` long
+    const CONE_STEPS = 16;
+    function shapeCone(m, at, dir, r, angle) {
+      const pos = m.geometry.attributes.position.array, base = Math.atan2(dir.z, dir.x), half = angle / 2 * Math.PI / 180;
+      pos[0] = at.x; pos[1] = world.groundY(at.x, at.z) + 0.07; pos[2] = at.z;
+      for (let b = 1; b <= RING_BANDS; b++) {
+        for (let i = 0; i <= CONE_STEPS; i++) {
+          const a = base - half + 2 * half * i / CONE_STEPS, rr = r * b / RING_BANDS;
+          const x = at.x + Math.cos(a) * rr, z = at.z + Math.sin(a) * rr, o = (1 + (b - 1) * (CONE_STEPS + 1) + i) * 3;
+          pos[o] = x; pos[o + 1] = world.groundY(x, z) + 0.07; pos[o + 2] = z;
+        }
+      }
+      m.geometry.attributes.position.needsUpdate = true;
+    }
+    const CONE_INDEX = [];
+    for (let i = 0; i < CONE_STEPS; i++) CONE_INDEX.push(0, 1 + i, 2 + i);
+    for (let b = 1; b < RING_BANDS; b++) {
+      for (let i = 0; i < CONE_STEPS; i++) {
+        const a = 1 + (b - 1) * (CONE_STEPS + 1), n = a + CONE_STEPS + 1;
+        CONE_INDEX.push(a + i, n + i, a + i + 1, a + i + 1, n + i, n + i + 1);
+      }
+    }
+    // (a volley's fan is only a faint warning: the shots themselves are what to dodge)
+    const warnFaintMat = warnAreaMat.clone();
+    warnFaintMat.opacity = 0.12;
+    function addTelegraph(e) {
+      const line = e.shape === 'line', cone = e.shape === 'cone';
+      const verts = line ? (LINE_STEPS + 1) * 2 : cone ? 1 + (CONE_STEPS + 1) * RING_BANDS : 1 + RING_SIDES * RING_BANDS;
+      const index = line ? LINE_INDEX : cone ? CONE_INDEX : RING_INDEX;
+      const area = warnMesh(verts, index, e.faint ? warnFaintMat : warnAreaMat), fill = warnMesh(verts, index, e.faint ? warnFaintMat : warnFillMat);
+      const g = { e, area, fill, age: 0, at: V.copy(e.at), dir: e.dir ? V.copy(e.dir) : null };
+      if (line) shapeLine(area, g.at, g.dir, e.length, e.width);
+      else if (cone) shapeCone(area, g.at, g.dir, e.range, e.angle);
+      else shapeRing(area, g.at, e.radius);
+      telegraphs.push(g);
+      sound.warn();
+    }
+    function updateTelegraphs(dt) {
+      for (const g of telegraphs.slice()) {
+        g.age += dt;
+        const e = g.e, k = Math.min(1, g.age / Math.max(0.05, e.time));
+        if (e.shape === 'line') shapeLine(g.fill, g.at, g.dir, e.length * k, e.width);
+        else if (e.shape === 'cone') shapeCone(g.fill, g.at, g.dir, e.range * k, e.angle);
+        else shapeRing(g.fill, g.at, e.radius * k);
+        if (g.age > e.time + 0.12 || (e.who && e.who.dead)) {
+          for (const m of [g.area, g.fill]) { scene.remove(m); m.geometry.dispose(); }
+          telegraphs.splice(telegraphs.indexOf(g), 1);
+        }
+      }
+    }
+
+    // A boss's bar at the top of the screen while you fight it (Old Greyhorn, Vesh Sandscar).
+    // Events may carry their own line to show (dungeon.js).
+    let bossActive = null;
+    let shake = 0;
+    let immuneShown = 0;             // when "No effect" last floated over an untouchable boss
+    function handleBossEvent(e) {
+      const c = e.who, at = c.ch.position, beast = !!c.wild;
+      if (e.what === 'start') {
+        bossActive = c;
+        if (beast) sound.bellow(at); else sound.shout(at);
+        toast(e.line || `${c.name} charges out of his hollow! Watch the ground: a line means a charge, a ring a stomp.`);
+      } else if (e.what === 'call') {
+        if (beast) sound.bellow(at); else sound.shout(at);
+        floatText(at, beast ? 'Howls' : 'Whistles', 'note', c.ch.def.capsule_height + 0.6);
+        toast(e.line);
+      } else if (e.what === 'herd') {
+        sound.bellow(at);
+        floatText(at, 'Bellows', 'note', c.ch.def.capsule_height + 0.6);
+        toast(`${c.name} bellows: Crag Horns answer the call!`);
+      } else if (e.what === 'enrage') {
+        if (beast) sound.bellow(at); else sound.shout(at);
+        floatText(at, 'Enraged!', 'crit', c.ch.def.capsule_height + 0.6);
+        toast(e.line || `${c.name} is enraged: he charges and stomps more often.`);
+      } else if (e.what === 'reset') {
+        if (bossActive === c) bossActive = null;
+        toast(e.line || `${c.name} goes back to his hollow and gets his strength back.`);
+      } else if (e.what === 'stomp' || e.what === 'whirl') {
+        sound.thump(at);
+        shake = Math.max(shake, Math.max(0, 1 - Math.hypot(at.x - player.position.x, at.z - player.position.z) / 18) * 0.35);
+      // 2026-10-26: the bosses' phases (round 13: bossfight.js runs them all)
+      } else if (e.what === 'phase2') {
+        sound.bellow(at);
+        shake = Math.max(shake, 0.3);
+        floatText(at, 'Phase 2', 'crit', c.ch.def.capsule_height + 0.8);
+        if (e.line) toast(e.line);
+        // what to do now (the boss bar keeps showing it)
+        if (e.hint) setTimeout(() => { if (bossActive === c) toast(e.hint); }, e.line ? 3200 : 1600);
+      } else if (e.what === 'cast') {
+        sound.bellow(at);
+        floatText(at, e.name || 'Screech', 'note', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'hazard') {
+        const h = e.at || at;
+        sound.thump(h);
+        shake = Math.max(shake, Math.max(0, 1 - Math.hypot(h.x - player.position.x, h.z - player.position.z) / 10) * 0.18);
+      } else if (e.what === 'burrow') {
+        sound.thump(at);
+        floatText(at, 'Burrows', 'note', 1.2);
+        toast(e.line);
+      } else if (e.what === 'surface') {
+        sound.thump(at);
+        sound.bellow(at);
+        shake = Math.max(shake, Math.max(0, 1 - Math.hypot(at.x - player.position.x, at.z - player.position.z) / 14) * 0.45);
+      } else if (e.what === 'crack') {
+        sound.thump(at);
+        floatText(at, 'Shell cracked!', 'crit', c.ch.def.capsule_height + 0.7);
+        toast(e.line);
+      // round 13: the shared boss engine's newer moves (bossfight.js)
+      } else if (e.what === 'leap') {
+        if (beast) sound.bellow(at); else sound.shout(at);
+        floatText(at, e.name || 'Leaps', 'note', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'cone') {
+        sound.thump(at);
+        shake = Math.max(shake, Math.max(0, 1 - Math.hypot(at.x - player.position.x, at.z - player.position.z) / 12) * 0.2);
+      } else if (e.what === 'pull') {
+        if (beast) sound.bellow(at); else sound.shout(at);
+        floatText(at, e.name || 'Pulls', 'crit', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'aloft') {
+        sound.bellow(at);
+        floatText(at, 'Takes wing', 'note', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'land') {
+        sound.thump(at);
+        shake = Math.max(shake, Math.max(0, 1 - Math.hypot(at.x - player.position.x, at.z - player.position.z) / 16) * 0.45);
+        floatText(at, 'Dazed!', 'crit', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'ward') {
+        sound.bell(at);                // (round 14 fix: without `at` this threw once sound was on, every frame: the Shardmother "crash")
+        floatText(at, 'Warded', 'note', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'ward_down') {
+        sound.thump(at);
+        floatText(at, 'Ward broken!', 'crit', c.ch.def.capsule_height + 0.7);
+        if (e.line) toast(e.line);
+      }
+    }
+
+    function handleCombatEvents() {
+      for (const e of cw.events) {
+        try { handleCombatEvent(e); } catch (err) { console.error('combat event', e.type, err); }    // one bad event never stops the game
+      }
+      cw.events.length = 0;
+    }
+    const PROC_WORD = { nova: 'Burst', chain: 'Thunder', whirlwind: 'Whirlwind', bleed: 'Bleeding', shockwave: 'Shockwave', cleave: 'Sweep',
+      split: 'Split shot', leech: 'Drink', crush: 'Crush' };
+    function handleCombatEvent(e) {
+      {
+        switch (e.type) {
+          case 'spawn': if (e.who.wild) addCreature(e.who); else addCombatActor(e.who); break;
+          case 'wild_walker': addWalker(e.walker); break;
+          case 'despawn': if (!removeCreature(e.ch)) removeActor(e.ch); break;
+          case 'telegraph': addTelegraph(e); break;
+          case 'boss': handleBossEvent(e); break;
+          case 'wild':
+            if (e.what === 'charge') floatText(e.who.ch.position, 'Charge!', 'note', e.who.ch.def.capsule_height + 0.5);
+            else if (e.what === 'howl') { floatText(e.who.ch.position, 'Growl', 'note', e.who.ch.def.capsule_height + 0.4); sound.growl(e.who.ch.position); }
+            else if (e.what === 'wake') floatText(e.who.ch.position, '!', 'crit', e.who.ch.def.capsule_height + 0.4);
+            else if (e.what === 'flee') floatText(e.who.ch.position, 'Flees', 'note', e.who.ch.def.capsule_height + 0.4);
+            break;
+          case 'damage': {
+            const t = e.target;
+            hitFx(e);
+            const cls = e.target === playerCombat ? 'hurt' : (e.kind === 'bleed' || e.kind === 'burn') ? 'dot' : e.crit ? 'crit' : e.kind === 'special' ? 'special' : '';
+            floatText(t.ch.position, (e.target === playerCombat ? '−' : '') + e.amount + (e.crit ? '!' : ''), cls, t.ch.def.capsule_height + 0.1);
+            if (e.target === playerCombat) sound.hit(false);
+            else if (e.source === playerCombat) sound.hit(true, e.crit);
+            if (t !== playerCombat && !t.dead && !t.hurtSaid && t.health < t.maxHealth * 0.35) { t.hurtSaid = true; banditBark(t, 'hurt'); }
+            break;
+          }
+          case 'heal': floatText(e.who.ch.position, '+' + e.amount, 'heal', 2.1); break;
+          case 'aggro': if (e.target === playerCombat) banditBark(e.who, 'aggro'); break;     // (round 14)
+          case 'yield': onYield(e); floatText(e.who.ch.position, 'Gives up', 'note', e.who.ch.def.capsule_height + 0.5); break;
+          case 'proc':        // a legendary's extra (2026-10-26); a named weapon's trick (round 18)
+            if (e.kind !== 'leech' || e.amount) floatText(e.at, PROC_WORD[e.kind] || 'Burst', 'special', 2.2);
+            if (e.kind !== 'bleed' && e.kind !== 'leech') sound.thump(e.at);
+            if (e.kind === 'whirlwind') e.who.spin = cw.time;           // you spin round with it (as Vesh's Sand Whirl)
+            procFx(e);
+            break;
+          case 'stun': floatText(e.who.ch.position, 'Stunned', 'note', e.who.ch.def.capsule_height + 0.55); break;
+          case 'immune':      // a beast roaring between its phases, or under the ground
+            if (cw.time - immuneShown > 0.8) { immuneShown = cw.time; floatText(e.target.ch.position, 'No effect', 'note', e.target.ch.def.capsule_height + 0.3); }
+            break;
+          case 'miss': if (e.target === playerCombat) floatText(player.position, 'Dodged', 'note', 2.2); break;
+          case 'fx': spawnFx(e); break;
+          case 'death':
+            if (e.who === playerCombat) toast('You were defeated. Back on your feet in a moment.');
+            else {
+              // (round 13: a boss fight tells its own end: the dungeon, the raid, the world bosses)
+              if (e.who === bossActive) { bossActive = null; if (!e.who.bossFight) toast(`${e.who.name} falls! His loot lies where he fell.`); }
+              const xp = PR.Progress.xpFor(e.who);
+              if (xp && !progress.atCap()) {
+                progress.gain(xp);
+                floatText(e.who.ch.position, `+${xp} XP`, 'xp', e.who.ch.def.capsule_height + 0.75);
+                afterProgress();
+              }
+              questLog.onDefeat(e.who);
+              if (questLog.events.length) afterQuest();
+              const loot = INV.lootFor(e.who, cw.random, { cls: inventory.cls });   // (round 13: an elite's drop is better; 14d: for your path)
+              if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
+            }
+            break;
+          case 'revive': playerActor.prev = V.copy(player.position); break;
+          case 'weapon': if (e.who === playerCombat) setWeaponVisual(playerActor.vis, playerCombat.weaponId); break;
+          case 'arena':
+            if (e.state === 'countdown') toast('Arena: get ready!');
+            else if (e.state === 'cleared') toast('Arena cleared! Walk out through the gate to reset it.');
+            else if (e.state === 'failed') toast('Defeated in the arena. Walk out through the gate to reset it.');
+            break;
+          default: break;
+        }
+      }
+    }
+
+    // ---------------------------------------------------------------- dungeons: going in and out
+    // Each dungeon lies far beyond the edge of the land (make_world.py: WORLD.dungeons holds its rock,
+    // floor and walls, CD.dungeons its rooms and bandits). Going in shows a loading screen while its
+    // rock, floor and lights are put in (kept for the next visit), the sky and the distant hills go,
+    // and a fog in the dungeon's own colour closes in; you carry a torch and the bandits' fires light
+    // their chambers (two lights in all, added only inside, so the open land pays nothing for them).
+    const builtDungeons = {};
+    const torch = new THREE.PointLight(srgb([1.0, 0.74, 0.46]), 0, 17, 1.5);
+    const fireLight = new THREE.PointLight(srgb([1.0, 0.55, 0.25]), 0, 15, 1.5);
+    const HEMI_LAND = { sky: hemi.color.clone(), ground: hemi.groundColor.clone(), intensity: hemi.intensity };
+    const FOG_LAND = { color: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
+    const cellNoise = (i, j) => { const v = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return v - Math.floor(v); };
+    function glowSprite(color, scale) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,255,255,0.45)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: srgb(color), transparent: true,
+        depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      sp.scale.set(scale, scale, 1);
+      return sp;
+    }
+
+    // Round 14 (owner, 2026-10-27: "Add portal animation for dungeon entrances and exits"): a swirl of
+    // light fills every dungeon's way in out in the land (violet at the Sealed Rift, cold blue at the
+    // others) and each way out inside a dungeon (warm daylight). Two discs turn against each other inside
+    // a bright rim, and motes spiral into the middle; it turns faster and glows brighter as you come
+    // close. The Sealed Rift's keep also sends a violet beam into the sky, seen from all over the land.
+    const PORTAL_COLORS = { land: [0.45, 0.78, 1.0], raid: [0.72, 0.42, 1.0], out: [1.0, 0.66, 0.3] };
+    const portals = [], landPortals = new THREE.Group();
+    scene.add(landPortals);
+    let swirlTex = null, dotTex = null, beacon = null;
+    function swirlTexture() {
+      if (swirlTex) return swirlTex;
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(255,255,255,0.9)'); grad.addColorStop(0.22, 'rgba(255,255,255,0.32)');
+      grad.addColorStop(0.8, 'rgba(255,255,255,0.14)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      for (let arm = 0; arm < 3; arm++) {            // three arms curling into the middle, thicker outside
+        let px = 64, py = 64;
+        for (let k = 1; k <= 64; k++) {
+          const t = k / 64, a = arm * Math.PI * 2 / 3 + Math.sqrt(t) * 5.6, x = 64 + Math.cos(a) * 60 * t, y = 64 + Math.sin(a) * 60 * t;
+          g.beginPath(); g.moveTo(px, py); g.lineTo(x, y);
+          g.lineWidth = 1.5 + 11 * t;
+          g.strokeStyle = `rgba(255,255,255,${(0.25 + 0.5 * t) * Math.min(1, (1 - t) / 0.25)})`;
+          g.stroke();
+          px = x; py = y;
+        }
+      }
+      swirlTex = new THREE.CanvasTexture(c);
+      return swirlTex;
+    }
+    function dotTexture() {
+      if (dotTex) return dotTex;
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const g = c.getContext('2d'), grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.4, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+      dotTex = new THREE.CanvasTexture(c);
+      return dotTex;
+    }
+    const glowMat = (color, opacity, map = null) => new THREE.MeshBasicMaterial({ map, color: srgb(color), transparent: true, opacity,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    // A portal `r` m wide (an upright oval) facing `yaw`, its middle at `at` (world or the parent's frame).
+    function makePortal(color, r, at, yaw, parent, worldAt, k = 1) {
+      const group = new THREE.Group(), inner = new THREE.Group();
+      group.position.set(at[0], at[1], at[2]);
+      group.rotation.y = yaw;
+      inner.scale.set(r * 0.82, r * 1.12, 1);
+      const disc = new THREE.CircleGeometry(1, 40);
+      const a = new THREE.Mesh(disc, glowMat(color, 0.7, swirlTexture()));
+      const b = new THREE.Mesh(disc, glowMat(color, 0.45, swirlTexture()));
+      b.scale.set(0.7, 0.7, 1); b.position.z = 0.03; b.rotation.y = Math.PI;    // the inner disc mirrored: it turns the other way
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.04, 48), glowMat(color, 0.85));
+      const n = 24, seeds = [];
+      for (let i = 0; i < n; i++) seeds.push({ a: Math.random() * 6.283, r: 0.15 + Math.random() * 0.9, sp: 0.3 + Math.random() * 0.4 });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const motes = new THREE.Points(pg, new THREE.PointsMaterial({ map: dotTexture(), color: srgb(color), size: 0.2, transparent: true,
+        opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }));
+      motes.frustumCulled = false;
+      inner.add(a, b, rim, motes);
+      const halo = glowSprite(color, r * 3.4);
+      halo.material.opacity = 0.32; halo.material.fog = true;
+      group.add(inner, halo);
+      parent.add(group);
+      const p = { group, inner, a, b, rim, motes, seeds, halo, at: worldAt || at, phase: Math.random() * 6.283, near: 0, k };
+      portals.push(p);
+      return p;
+    }
+    // Round 14d: the seal on the raid's north stair: a curtain of violet light across the doorway, runes
+    // drifting up through it. It fades when the seal opens (dungeon.js: 'seal_open').
+    let sealLook = null;
+    function sealTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 128;
+      const g = c.getContext('2d'), grad = g.createLinearGradient(0, 128, 0, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.42)'); grad.addColorStop(1, 'rgba(255,255,255,0.04)');
+      g.fillStyle = grad; g.fillRect(0, 0, 64, 128);
+      g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 2; g.lineCap = 'round';
+      for (let k = 0; k < 12; k++) {                  // little rune strokes (the texture scrolls up)
+        const x = 6 + (k * 37) % 52, y = (k * 53) % 120;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 9); g.moveTo(x - 3, y + 3); g.lineTo(x + 3, y + 6); g.stroke();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    }
+    function makeSealLook(D) {
+      removeSealLook();
+      const s = D && D.seal;
+      if (!s) return;
+      const group = new THREE.Group();
+      group.position.set(D.origin[0] + s.x, D.origin[1], D.origin[2] + s.z);
+      group.rotation.y = Math.atan2(-s.dir[0], -s.dir[1]);
+      const tex = sealTexture(), mat = glowMat(PORTAL_COLORS.raid, 0.6, tex);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(s.half * 2 + 0.3, 5.6), mat);
+      plane.position.y = 2.8;
+      const glow = glowSprite(PORTAL_COLORS.raid, 8);
+      glow.position.y = 1.6; glow.material.opacity = 0.35; glow.material.fog = true;
+      group.add(plane, glow);
+      scene.add(group);
+      const open = den.sealOpen();
+      sealLook = { group, plane, mat, tex, glow, fade: open ? 0 : 1, opening: open };
+      group.visible = !open;
+    }
+    function removeSealLook() {
+      if (!sealLook) return;
+      scene.remove(sealLook.group);
+      sealLook.tex.dispose(); sealLook.mat.dispose(); sealLook.plane.geometry.dispose();
+      sealLook = null;
+    }
+    function openSealLook() { if (sealLook) sealLook.opening = true; }
+    function updateSealLook(dt, t) {
+      if (!sealLook || !sealLook.group.visible) return;
+      sealLook.tex.offset.y -= dt * 0.18;
+      if (sealLook.opening) sealLook.fade = Math.max(0, sealLook.fade - dt * 0.6);
+      const pulse = 0.85 + 0.15 * Math.sin(t * 2.6);
+      sealLook.mat.opacity = 0.62 * pulse * sealLook.fade;
+      sealLook.glow.material.opacity = 0.35 * pulse * sealLook.fade;
+      if (sealLook.fade <= 0) sealLook.group.visible = false;
+    }
+    function updatePortals(dt, t) {
+      const px = player.position.x, pz = player.position.z;
+      for (const p of portals) {
+        if (!p.group.parent || !p.group.parent.visible || (p.group.parent !== landPortals && !p.group.parent.parent)) continue;
+        const d = Math.hypot(p.at[0] - px, p.at[2] - pz);
+        p.group.visible = d < 110;                // (far away: not drawn at all; the mouth's own dark shows)
+        if (d > 110) continue;
+        p.near += (Math.max(0, Math.min(1, 1 - (d - 2) / 9)) - p.near) * Math.min(1, dt * 3);
+        const spin = 0.8 + 2.4 * p.near, pulse = 0.86 + 0.14 * Math.sin(t * 2.2 + p.phase);
+        p.a.rotation.z -= dt * spin;
+        p.b.rotation.z -= dt * spin * 1.5;
+        p.a.material.opacity = (0.55 + 0.35 * p.near) * pulse * p.k;
+        p.b.material.opacity = (0.35 + 0.3 * p.near) * pulse * p.k;
+        p.rim.material.opacity = (0.65 + 0.3 * Math.sin(t * 3.1 + p.phase)) * p.k;
+        p.halo.material.opacity = (0.24 + 0.22 * p.near) * pulse * p.k * p.k;
+        const s = 1 + 0.035 * Math.sin(t * 1.6 + p.phase) + 0.06 * p.near;
+        p.inner.children[0].scale.set(s, s, 1);
+        const arr = p.motes.geometry.attributes.position.array;
+        p.seeds.forEach((m, i) => {
+          m.r -= dt * m.sp * (1 + 1.5 * p.near);
+          if (m.r < 0.04) { m.r = 0.95 + Math.random() * 0.15; m.a = Math.random() * 6.283; }
+          m.a += dt * (1.2 + 1.1 / (m.r + 0.25));
+          arr[i * 3] = Math.cos(m.a) * m.r; arr[i * 3 + 1] = Math.sin(m.a) * m.r; arr[i * 3 + 2] = 0.06 + (1 - m.r) * 0.2;
+        });
+        p.motes.geometry.attributes.position.needsUpdate = true;
+      }
+      if (beacon && beacon.visible) {       // the beam keeps a few pixels wide however far away you are
+        const d = Math.hypot(beacon.position.x - camera.position.x, beacon.position.z - camera.position.z);
+        const w = Math.max(1, d / 260), k = 0.8 + 0.2 * Math.sin(t * 1.3);
+        beacon.children[0].scale.set(w, 1, w);
+        beacon.children[1].scale.set(w * 0.45, 1, w * 0.45);
+        beacon.children[0].material.opacity = 0.42 * k;
+        beacon.children[1].material.opacity = 0.42 * k;
+        beacon.children[2].material.opacity = 0.5 + 0.2 * k;
+        beacon.children[0].rotation.y += dt * 0.4;
+      }
+    }
+    // the ways in, out in the land: the opening's front is 0.6 m behind where you stand to go in
+    const PORTAL_SIZE = { cave: [1.35, 1.45], grotto: [1.35, 1.45], mine: [1.25, 1.4], vault: [1.25, 1.55], rift: [1.6, 2.05] };
+    for (const D of Object.values(DUNGEONS)) {
+      if (!D.mouth) continue;
+      const m = D.mouth, y = m.out_yaw, fx = Math.sin(y), fz = Math.cos(y), [r, h] = PORTAL_SIZE[D.style] || PORTAL_SIZE.cave;
+      const back = D.style === 'vault' || D.style === 'rift' ? 0.85 : 0.45;
+      makePortal(D.raid ? PORTAL_COLORS.raid : PORTAL_COLORS.land, r, [m.enter[0] - fx * back, m.enter[1] + h, m.enter[2] - fz * back], y, landPortals);
+    }
+    // the Sealed Rift's beam: a slow violet column out of its keep, never fogged out
+    for (const pl of WD.W.places || []) {
+      if (!pl.beacon || beacon) continue;
+      beacon = new THREE.Group();
+      beacon.position.set(pl.beacon[0], pl.beacon[1], pl.beacon[2]);
+      const c = document.createElement('canvas');
+      c.width = 4; c.height = 128;
+      const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.55, 'rgba(255,255,255,0.55)'); grad.addColorStop(1, 'rgba(255,255,255,1)');
+      g.fillStyle = grad; g.fillRect(0, 0, 4, 128);
+      const tex = new THREE.CanvasTexture(c);
+      // (the outer beam is drawn over the sky, not added to it, so it stays violet against a bright sky)
+      const beam = (rad, op, color, add) => {
+        const geo = new THREE.CylinderGeometry(rad, rad * 1.4, 160, 12, 1, true);
+        geo.translate(0, 80, 0);
+        const mt = glowMat(color, op, tex);
+        mt.fog = false;
+        if (!add) mt.blending = THREE.NormalBlending;
+        return new THREE.Mesh(geo, mt);
+      };
+      const foot = glowSprite(PORTAL_COLORS.raid, 14);
+      foot.material.opacity = 0.6;
+      beacon.add(beam(2.2, 0.3, [0.46, 0.2, 0.78], false), beam(2.2, 0.75, PORTAL_COLORS.raid, true), foot);
+      for (const ch of beacon.children) ch.frustumCulled = false;
+      landPortals.add(beacon);
+    }
+    function buildDungeon(id) {
+      if (builtDungeons[id]) return builtDungeons[id];
+      const G = WORLD.dungeons[id], D = DUNGEONS[id];
+      const group = new THREE.Group();
+      group.position.set(G.origin[0], G.origin[1], G.origin[2]);
+      for (const [tid, set] of Object.entries(G.instances)) {
+        const { tpl, geo, reach } = shapeOf(tid);
+        const material = tpl.glow === 'fire' ? fireMaterial : tpl.glow === 'glyph' ? glyphMaterial : envMaterial;
+        placeInstances(geo, reach, set, material, false, false, null, group);
+      }
+      // the floor: the dungeon's 1 m plan in its floor colour, darker along the walls
+      const g = G.grid, cells = bytesOf(g.d), pos = [], cols = [];
+      for (let j = 0; j < g.nz; j++) {
+        for (let i = 0; i < g.nx; i++) {
+          const v = cells[j * g.nx + i];
+          if (!v) continue;
+          const x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, c = g.cell;
+          pos.push(x, 0, z, x, 0, z + c, x + c, 0, z + c, x, 0, z, x + c, 0, z + c, x + c, 0, z);
+          const k = (0.86 + 0.26 * cellNoise(i, j)) * (v === 2 ? 0.72 : 1);
+          for (let t = 0; t < 2; t++) for (const f of g.floor) cols.push(Math.round(Math.min(1, f * k) * 255));
+        }
+      }
+      const floor = new THREE.Mesh(facetGeometry(new Float32Array(pos), Uint8Array.from(cols), new Uint8Array(pos.length / 9).fill(g.layer || 0)), envMaterial);
+      floor.receiveShadow = false;
+      group.add(floor);
+      // daylight at the two ways out (at the far end of their short passages)
+      for (const e of D.exits) {
+        const glow = glowSprite([1.0, 0.93, 0.78], 4.5);
+        glow.position.set(e.end[0], 2.0, e.end[2]);
+        group.add(glow);
+        // round 14: a warm portal across the passage, a little before the daylight, facing back in
+        const nx = e.pos[0] - e.end[0], nz = e.pos[2] - e.end[2], nl = Math.hypot(nx, nz) || 1;
+        const at = [e.end[0] + nx / nl * 1.2, 1.45, e.end[2] + nz / nl * 1.2];
+        makePortal(PORTAL_COLORS.out, 1.15, at, Math.atan2(nx, nz), group, [G.origin[0] + at[0], G.origin[1] + at[1], G.origin[2] + at[2]], 0.6);
+      }
+      builtDungeons[id] = { group };
+      return builtDungeons[id];
+    }
+    let inDenLook = false, lookId = null, fireAt = 0;
+    function setDenLook(on, id = null) {
+      if (on === inDenLook && id === lookId) return;
+      if (lookId && builtDungeons[lookId]) scene.remove(builtDungeons[lookId].group);
+      inDenLook = on;
+      lookId = on ? id : null;
+      sky.visible = !on;
+      if (backdropMesh) backdropMesh.visible = !on;
+      for (const w of waterMeshes) w.visible = !on;
+      flies.visible = !on;
+      landPortals.visible = !on;
+      if (on) {
+        const L = DUNGEONS[id].look;
+        scene.fog.color.setRGB(L.fog[0], L.fog[1], L.fog[2]);
+        scene.fog.near = L.near; scene.fog.far = L.far;
+        scene.background = new THREE.Color(L.fog[0], L.fog[1], L.fog[2]);
+        hemi.color.copy(srgb(L.sky)); hemi.groundColor.copy(srgb(L.ground)); hemi.intensity = L.hemi;
+        scene.add(buildDungeon(id).group, torch, fireLight);
+        torch.intensity = 1.6; fireLight.intensity = 2.6;
+        motes.material.color.copy(srgb(L.motes)); motes.material.opacity = 0.35;
+        // The fog is solid from L.far on and the background is the fog's colour: draw nothing beyond it
+        // (the next chambers' bandits, walls and fires were drawn into the fog; round 8 optimisation).
+        camera.far = L.far + 12;
+      } else {
+        scene.fog.color.copy(FOG_LAND.color); scene.fog.near = FOG_LAND.near; scene.fog.far = FOG_LAND.far;
+        scene.background = null;
+        hemi.color.copy(HEMI_LAND.sky); hemi.groundColor.copy(HEMI_LAND.ground); hemi.intensity = HEMI_LAND.intensity;
+        scene.remove(torch, fireLight);
+        motes.material.color.copy(srgb([1.0, 0.93, 0.72])); motes.material.opacity = 0.6;
+        camera.far = 1600;
+      }
+      camera.updateProjectionMatrix();
+    }
+    // Your torch follows you; the second light sits in the nearest fire (checked four times a second).
+    function updateDenLights(t, rp) {
+      if (!inDenLook) return;
+      torch.position.set(rp.x, rp.y + 2.7, rp.z);
+      torch.intensity = 1.5 + 0.12 * Math.sin(t * 9.1) * Math.sin(t * 5.3 + 0.7);
+      if (t > fireAt) {
+        fireAt = t + 0.25;
+        const G = WORLD.dungeons[lookId], o = G.origin;
+        let best = null, bestD = Infinity;
+        for (const f of G.fires) {
+          const d = Math.hypot(o[0] + f[0] - rp.x, o[2] + f[2] - rp.z);
+          if (d < bestD) { best = f; bestD = d; }
+        }
+        if (best) fireLight.position.set(o[0] + best[0], o[1] + best[1] + 0.6, o[2] + best[2]);
+        fireLight.userData.base = best ? 2.6 * (best[3] || 1) : 0;
+      }
+      fireLight.intensity = (fireLight.userData.base || 0) * (0.88 + 0.12 * Math.sin(t * 11.3) * Math.sin(t * 7.1 + 1.3));
+    }
+
+    // The loading screen: the world stops, the swap happens behind it, then it lifts.
+    const travelEl = $('travel');
+    let travelling = false;
+    let denLine = 0;
+    // `portal`: the colour of the portal you step through (round 14): the screen swirls in it
+    function travel(title, text, swap, portal = null) {
+      if (travelling) return false;
+      travelling = true;
+      $('travel-title').textContent = title;
+      $('travel-text').textContent = text;
+      travelEl.hidden = false;
+      travelEl.classList.remove('done', 'go', 'portal');
+      if (portal) {
+        travelEl.style.setProperty('--pc', portal.map((v) => Math.round(v * 255)).join(','));
+        travelEl.classList.add('portal');
+        sound.portal(portal === PORTAL_COLORS.raid);
+      }
+      void travelEl.offsetWidth;
+      travelEl.classList.add('go');
+      openPanel(null); setShop(false); closeDialog(); setWorldMap(false); freeMouse();
+      input.keys.clear();
+      const t0 = performance.now();
+      setTimeout(() => {
+        // (round 14b: a mistake in the swap must never leave the loading screen up and the game stopped)
+        try { swap(); } catch (err) { console.error('travel', err); }
+        setTimeout(() => {                 // a few frames render behind the screen first (that builds the cave's shaders)
+          travelEl.classList.add('done');
+          travelling = false;
+          setTimeout(() => { travelEl.hidden = true; }, 380);
+        }, Math.max(250, 1200 - (performance.now() - t0)));
+      }, 90);
+      return true;
+    }
+    function denArrival() { const a = den.arrival; return V.make(a.x, a.y + 0.05, a.z); }
+    // Where you get up again after a fall out in the land: the start in the home land, an area's
+    // way in (the pass) out in the areas.
+    function landRespawn(pos) {
+      const a = pos && WD.areaAt(pos.x, pos.z);
+      if (a) {                                                     // round 17b: the nearest waystone you touched
+        const st = WD.STONES.filter((x) => x.area === a.id && atlas.knowsStone(x.id))
+          .sort((u, v) => Math.hypot(u.pos[0] - pos.x, u.pos[1] - pos.z) - Math.hypot(v.pos[0] - pos.x, v.pos[1] - pos.z))[0];
+        if (st) { const w = WD.arrival(st); return V.make(w.x, world.groundY(w.x, w.z) + 0.2, w.z); }
+      }
+      return a ? V.make(a.entry[0], world.groundY(a.entry[0], a.entry[1]) + 0.2, a.entry[1]) : V.make(...S.PLAYER_START);
+    }
+    function enterDen(id = 'sandscar_den') {
+      const D = DUNGEONS[id];
+      if (!D) return;
+      if (den.active) leaveDen(true);
+      travel(D.name, D.lines[denLine++ % D.lines.length], () => {
+        den.enter(id);
+        handleCombatEvents();                // their bodies, before the screen lifts
+        setDenLook(true, id);
+        cw.respawnPoint = denArrival();
+        const a = cw.respawnPoint;
+        teleport([a.x, a.y, a.z], D.arrive.yaw);
+        bossActive = null;
+        atlas.found.add(id);
+        saveGame();
+        const n = D.rooms.filter((r) => r.kind === 'pack').length;
+        // round 14d: the castle's side rooms each have a chest (filled afresh every visit, for your path);
+        // the seal on the north stair; the keeper in the Great Hall
+        for (const c of D.side_chests || []) {
+          const chest = pickups.addChest(V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]), c.yaw,
+            INV.rollLoot(c.table, cw.random, { cls: inventory.cls }), false);
+          chest.den = den.id;
+        }
+        makeSealLook(D);
+        greeted.clear();
+        peopleTimer = 0;
+        // round 13: the raid
+        if (D.raid) {
+          setTimeout(() => toast(`The end of the land's levels (${D.levels[1]}). Six guardians stand between you and the bottom of the rift, the ${D.faction_name} between them. The light behind you is the way out.`), 1300);
+          if (D.npcs && D.npcs.length) setTimeout(() => toast(`Past the Gatewarden is the Great Hall, where ${D.npcs[0].name} keeps the warden-fires: the ${D.faction_name} won't cross them. She trades. The wings west and east hold four guardians; the stair north is sealed until they fall.`), 8200);
+        }
+        else setTimeout(() => toast(`${n} chambers of ${D.faction_name}, levels ${D.levels.join(' to ')}. ${CD.enemies[D.chief].name} keeps the last hall, and something bigger lies past it. The light behind you is the way out.`), 1300);
+      }, D.raid ? PORTAL_COLORS.raid : PORTAL_COLORS.land);
+    }
+    function leaveDen(instant) {
+      const D = DUNGEONS[den.id];
+      const swap = () => {
+        den.leave();
+        pickups.removeWhere((p) => p.gold || p.den);  // its golden chest (round 14d: and the castle's chests) stay behind
+        removeSealLook();
+        handleCombatEvents();
+        setDenLook(false);
+        const o = D.mouth ? D.mouth.out : S.PLAYER_START;
+        teleport([o[0], world.groundY(o[0], o[2]) + 0.1, o[2]], D.mouth ? D.mouth.out_yaw : Math.PI);
+        cw.respawnPoint = landRespawn(player.position);
+        bossActive = null;
+        saveGame();
+      };
+      if (instant) swap();
+      else travel(D.out_title || 'Daylight', D.out_text || '', swap, PORTAL_COLORS.out);
+    }
+    function handleDenEvents() {
+      for (const ev of den.events) {
+        const D = DUNGEONS[ev.id || den.id];
+        if (ev.what === 'wake') { note(`${D.faction_name}!`); sound.shout(player.position); }
+        else if (ev.what === 'cleared') {
+          if (D.raid) toast('Chamber cleared. The way down goes on.');
+          else toast(ev.left ? `Chamber cleared. ${ev.left} more, then ${CD.enemies[D.chief].name}.` : `Every chamber cleared. ${CD.enemies[D.chief].name} waits in the last hall.`);
+        } else if (ev.what === 'boss_down') {
+          // round 13: one of the raid's guardians (its loot lies where it fell)
+          toast(ev.line || `${ev.name} falls.`); sound.quest(true);
+          setTimeout(() => note(`Guardian ${ev.n} of ${ev.total} down. Its loot lies where it fell.`), 2600);
+          // round 14d: how many the seal on the north stair still waits for
+          const wait = den.sealStanding().length;
+          if (ev.seal && wait) setTimeout(() => toast(`The seal on the north stair waits for ${wait} more: ${den.sealStanding().map((f) => f.name).join(', ')}.`), 5200);
+          if (ev.left === 1) setTimeout(() => toast('One left. The way on goes down into the cold, to the bottom of the rift.'), 5200);
+        } else if (ev.what === 'sealed') {
+          // round 14d: you walked into the seal on the north stair
+          toast(`The seal holds: Cindermaw runes, cold to the touch. It opens when ${ev.standing.length > 1 ? 'these fall' : 'this one falls'}: ${ev.standing.join(', ')}.`);
+          sound.bell(player.position);
+        } else if (ev.what === 'seal_open') {
+          openSealLook();
+          sound.portal(true);
+          setTimeout(() => toast('Behind you, stone grinds on stone: the seal on the north stair is open. The way down goes on past the Great Hall.'), 1800);
+        } else if (ev.what === 'raid_cleared') {
+          toast(ev.line || `${ev.name} falls.`); sound.quest(true);
+          story.flags.add('raid_done');                          // (round 14: the warden at the gate knows)
+          if (D.raid_chest) {
+            const c = D.raid_chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            setTimeout(() => note('A golden chest stands where the shadow was.'), 3200);
+          }
+          setTimeout(() => toast(`${D.name} is cleared. Whatever was at the bottom is gone, for now.`), 6200);
+          questLog.onClear(ev.id);
+          if (questLog.events.length) afterQuest();
+        } else if (ev.what === 'chief_down') {
+          toast(ev.line || `${CD.enemies[D.chief].name} falls.`); sound.quest(true);
+          // round 9: the chief's treasure stands in the hall now, in a golden chest
+          if (D.chest) {
+            const c = D.chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);    // (the floor is flat)
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            setTimeout(() => note('A golden chest stands at the back of the hall.'), 2600);
+          }
+          // 2026-10-26: and the way on, to the beast's lair (the dungeon is cleared when it falls)
+          if (D.beast) setTimeout(() => toast('Past the hall the tunnel goes down. Something big breathes in the dark at the bottom.'), 5200);
+        } else if (ev.what === 'beast_down') {
+          const B = CD.beasts[D.beast];
+          toast(ev.line || `${B ? B.name : 'The beast'} falls.`); sound.quest(true);
+          if (D.beast_chest) {
+            const c = D.beast_chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            setTimeout(() => note('A golden chest stands behind its bed.'), 2600);
+          }
+          setTimeout(() => toast(`${D.name} is cleared.`), 4400);
+          questLog.onClear(ev.id);
+          if (questLog.events.length) afterQuest();
+        }
+      }
+      den.events.length = 0;
+      for (const ev of camps.events) {
+        if (ev.what === 'wake') { if (!ev.camp.spec.lone) note(`${ev.camp.spec.name}!`); sound.shout(player.position); }
+      }
+      camps.events.length = 0;
+      // round 13: a world boss falls (its drop lies where it fell; it comes back in a while)
+      for (const ev of worldBosses.events) {
+        if (ev.what === 'down') {
+          story.flags.add('wboss:' + ev.id);                     // (round 14: the fisher by Mirefang's reeds knows)
+          toast(ev.line || 'The world boss falls.');
+          sound.quest(true);
+          const mins = Math.round(worldBosses.respawn / 60);
+          setTimeout(() => note(`Its loot lies where it fell. It will be back in about ${mins} minutes.`), 2600);
+        }
+      }
+      worldBosses.events.length = 0;
+    }
+
+    // ---------------------------------------------------------------- the land from above: minimap and world map
+    // One picture of the whole land (1.5 px a metre: the home land, the four areas, the far hills,
+    // water, walls and buildings) feeds both the minimap and the world map. Dungeons have their own.
+    const mmCanvas = $('minimap'), mmCtx = mmCanvas.getContext('2d'), mmPlace = $('mm-place');
+    function mapLayer(x0, z0, x1, z1, px) {
+      const c = document.createElement('canvas');
+      c.width = Math.round((x1 - x0) * px); c.height = Math.round((z1 - z0) * px);
+      return { canvas: c, g: c.getContext('2d'), x0, z0, x1, z1, px };
+    }
+    const MAP_RECT = [-380, -370, 370, 370];
+    const landMap = (function () {
+      const m = mapLayer(MAP_RECT[0], MAP_RECT[1], MAP_RECT[2], MAP_RECT[3], 1.5), g = m.g;
+      g.fillStyle = '#5b6a40'; g.fillRect(0, 0, m.canvas.width, m.canvas.height);
+      const grids = ENV.terrain.slice().sort((a, b) => b.cell - a.cell).concat(Object.values(WORLD.areas).map((A) => A.terrain));
+      for (const t of grids) {
+        const col = bytesOf(t.c);
+        for (let j = 0; j < t.nz; j++) {
+          for (let i = 0; i < t.nx; i++) {
+            const x = t.x0 + i * t.cell, z = t.z0 + j * t.cell;
+            if (x + t.cell < m.x0 || z + t.cell < m.z0 || x > m.x1 || z > m.z1) continue;
+            const k = (j * t.nx + i) * 2 * 3;
+            const r = col[k], gg = col[k + 1], b = col[k + 2];
+            if (!r && !gg && !b) continue;                       // a hole: another grid draws it
+            g.fillStyle = `rgb(${Math.min(255, r * 1.18) | 0},${Math.min(255, gg * 1.18) | 0},${Math.min(255, b * 1.18) | 0})`;
+            g.fillRect((x - m.x0) * m.px, (z - m.z0) * m.px, t.cell * m.px + 0.6, t.cell * m.px + 0.6);
+          }
+        }
+      }
+      g.fillStyle = '#4f7f88';
+      const waters = (ENV.water || []).concat(...Object.values(WORLD.areas).map((A) => A.water));
+      for (const w of waters) { g.beginPath(); g.arc((w.x - m.x0) * m.px, (w.z - m.z0) * m.px, w.r * m.px * 0.92, 0, Math.PI * 2); g.fill(); }
+      // walls, ruins, rocks and tents (not trunks, posts or barrels: those let the camera through)
+      g.fillStyle = 'rgba(44, 34, 24, 0.78)';
+      for (const b of S.BLOCKS.concat(ENV.colliders, areaBlocks)) {
+        if (b.cam === false || b.size[1] < 0.9 || b.color === 'floor' || b.color === 'sand' || b.size[0] > 60) continue;
+        g.save();
+        g.translate((b.pos[0] - m.x0) * m.px, (b.pos[2] - m.z0) * m.px);
+        if (b.rot) g.rotate(-b.rot[1] * Math.PI / 180);
+        g.fillRect(-b.size[0] / 2 * m.px, -b.size[2] / 2 * m.px, b.size[0] * m.px, b.size[2] * m.px);
+        g.restore();
+      }
+      return m;
+    })();
+    // round 17: the Frontier's own map (the continent plan's picture, make_continent.py)
+    const frontierMap = frontier && WORLD.frontier.map ? (() => {
+      const img = new Image();
+      img.onload = () => { if (!wmEl.hidden) drawWorldMap(); };
+      img.src = WORLD.frontier.map;
+      return { canvas: img, x0: frontier.x0, z0: frontier.z0, x1: frontier.x1, z1: frontier.z1 };
+    })() : null;
+    let wmView = null;            // 'land' | 'frontier' (the switch on the map), else where you are
+    const wmFrontier = () => !!frontierMap && (!WD.AREAS.some((a) => a.kind === 'continent') || (wmView ? wmView === 'frontier' : wmFrom ? wmFrom.area === 'frontier' : inFrontier(player.position)));
+    const onlyFrontier = () => !!frontierMap && !WD.AREAS.some((a) => a.kind === 'continent');    // (round 17b: the Lab's only land)
+    const denMaps = {};
+    function denMap(id) {
+      if (denMaps[id]) return denMaps[id];
+      const G = WORLD.dungeons[id], gr = G.grid, cells = bytesOf(gr.d);
+      const m = mapLayer(gr.x0, gr.z0, gr.x0 + gr.nx * gr.cell, gr.z0 + gr.nz * gr.cell, 3), g = m.g;
+      const floor = gr.floor.map((v) => Math.round(Math.min(1, v * 1.9) * 255)), wall = gr.floor.map((v) => Math.round(v * 0.9 * 255));
+      for (let j = 0; j < gr.nz; j++) {
+        for (let i = 0; i < gr.nx; i++) {
+          const v = cells[j * gr.nx + i];
+          if (!v) continue;
+          g.fillStyle = v === 1 ? `rgb(${floor.join(',')})` : `rgb(${wall.join(',')})`;
+          g.fillRect(i * gr.cell * m.px, j * gr.cell * m.px, gr.cell * m.px + 0.5, gr.cell * m.px + 0.5);
+        }
+      }
+      g.fillStyle = '#b4532a';                                   // fires: small and dull (gold dots are bandits)
+      for (const f of G.fires) { g.beginPath(); g.arc((f[0] - m.x0) * m.px, (f[2] - m.z0) * m.px, 2, 0, Math.PI * 2); g.fill(); }
+      m.x0 += G.origin[0]; m.z0 += G.origin[2];                 // world positions from here on
+      denMaps[id] = m;
+      return m;
+    }
+    let mmTimer = 0, placeHtml = '';
+    const POCKET_AT = (sp) => { const p = (ENV.wildlife || []).find((w) => w.species === sp); return p ? { x: p.pos[0], z: p.pos[2] } : null; };
+    const HOLLOW_AT = POCKET_AT('greyhorn'), HILL_AT = POCKET_AT('shardmantis'), POND_AT = (ENV.water && ENV.water[0]) || null;
+    function placeName(p) {
+      if (den.active) {
+        const pr = den.progress(), D = DUNGEONS[den.id];
+        const beastName = D.beast && CD.beasts[D.beast] ? CD.beasts[D.beast].name : 'the beast';
+        if (pr.raid) return `${D.name}<small>${pr.raid.down >= pr.raid.total ? 'Cleared' : `Guardians down ${pr.raid.down} / ${pr.raid.total}`}</small>`;
+        return `${D.name}<small>${pr.beast ? 'Cleared' : pr.chief ? `${beastName} waits below` : `Chambers cleared ${pr.cleared} / ${pr.total}`}</small>`;
+      }
+      const x = p.x, z = p.z, near = (a, r) => a && Math.hypot(x - a.x, z - a.z) < r;
+      const area = WD.areaAt(x, z), here = WD.placeAt(x, z, 6);
+      // (round 17b: the world is the Frontier; the dig camp's yard and arena keep their names)
+      if (x > -30 && x < 30 && z > -30 && z < 30) return `The dig camp<small>${area ? area.name : 'The Dig Country'}</small>`;
+      if (x >= 30 && x < 70 && z > -17 && z < 17) return `Arena<small>${area ? area.name : 'The Dig Country'}</small>`;
+      if (here && here.mouth && Math.hypot(x - here.mouth.enter[0], z - here.mouth.enter[2]) < 14) return `${here.name}<small>the way in · levels ${here.levels.join('-')}</small>`;
+      if (area) return here ? `${here.name}<small>${area.name}</small>` : `${area.name}<small>levels ${area.levels.join('-')}${area.perilous ? ' · perilous' : ''}</small>`;
+      if (!WD.AREAS.length && x > -30 && x < 30 && z > -30 && z < 30) return 'Dig camp';
+      if (WD.AREAS.length) return 'Out on the water';
+      if (x >= 30 && x < 70 && z > -17 && z < 17) return 'Arena';
+      if (near(HOLLOW_AT, 30)) return 'Greyhorn\'s Hollow';
+      if (near(HILL_AT, 28)) return 'Ruin hill';
+      if (near(POND_AT, 22)) return 'The pond';
+      if (x < -40) return 'Western forest';
+      if (z > 32) return 'South meadows';
+      if (x > 28 && z < -30) return 'Rocky heath';
+      return 'Open land';
+    }
+    // Where the thing you track is: a place (a dungeon: its way in), or a quest's goal. {x, z, label} or null.
+    function trackTarget() {
+      const id = atlas.tracked;
+      if (!id) return null;
+      if (id.startsWith('quest:')) {
+        const qid = id.slice(6);
+        return WD.targetOf(CD.quests[qid], questLog.stage(qid), player.position, giverAt, questLog.following(qid));
+      }
+      if (id.startsWith('ws:')) {                               // round 15c: a waystone
+        const st = WD.stone(id.slice(3));
+        return st ? { x: st.pos[0], z: st.pos[1], label: st.name } : null;
+      }
+      const p = WD.place(id);
+      if (!p) return null;
+      const m = p.mouth ? p.mouth.enter : null;
+      return { x: m ? m[0] : p.pos[0], z: m ? m[2] : p.pos[1], label: p.name };
+    }
+    function drawMouth(ctx, u, v, s = 1) {           // a dungeon's way in: a dark arch
+      ctx.beginPath(); ctx.arc(u, v + 3 * s, 8 * s, Math.PI, 0); ctx.lineTo(u + 8 * s, v + 6 * s); ctx.lineTo(u - 8 * s, v + 6 * s); ctx.closePath();
+      ctx.fillStyle = '#1b130d'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#e3a46a'; ctx.stroke();
+    }
+    function drawDiamond(ctx, u, v, r) {             // what you track: a gold diamond
+      ctx.beginPath(); ctx.moveTo(u, v - r); ctx.lineTo(u + r * 0.75, v); ctx.lineTo(u, v + r); ctx.lineTo(u - r * 0.75, v); ctx.closePath();
+      ctx.fillStyle = '#ffd36b'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+    }
+    function updateMinimap(dt) {
+      mmTimer -= dt;
+      if (mmTimer > 0) return;
+      mmTimer = 1 / 15;
+      const ctx = mmCtx, W = mmCanvas.width, R = W / 2, inside = den.active;
+      const span = inside ? 34 : 60, k = R / span, p = player.position, map = inside ? denMap(den.id) : landMap;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = inside ? '#0b0806' : '#3a4a2c';
+      ctx.fillRect(0, 0, W, W);
+      ctx.save();
+      ctx.translate(R, R);
+      if (!inside && fr && fr.look) {
+        // round 17: the Frontier: the pieces of ground built round you, their roads and rivers, walls and buildings
+        ctx.scale(k, k);
+        ctx.translate(-p.x, -p.z);
+        const C2 = FR.CHUNK, reach = span * 1.5 + C2;
+        for (const ch of fr.chunks.values()) if (Math.abs(ch.x0 + C2 / 2 - p.x) < reach && Math.abs(ch.z0 + C2 / 2 - p.z) < reach) ctx.drawImage(ch.mini, ch.x0, ch.z0, C2, C2);
+        ctx.lineCap = 'round';
+        for (const ch of fr.chunks.values()) {
+          if (Math.abs(ch.x0 + C2 / 2 - p.x) > reach || Math.abs(ch.z0 + C2 / 2 - p.z) > reach) continue;
+          for (const pc of frontier.pieces.get(ch.i + ',' + ch.j) || []) {
+            ctx.strokeStyle = pc[5] === 'river' ? '#4f7f88' : '#a08664';
+            ctx.lineWidth = pc[4];
+            ctx.beginPath(); ctx.moveTo(pc[0], pc[1]); ctx.lineTo(pc[2], pc[3]); ctx.stroke();
+          }
+        }
+        ctx.fillStyle = 'rgba(44, 34, 24, 0.78)';
+        for (const b of frontierBlocks.concat(ENV.colliders)) {
+          if (b.cam === false || b.color === 'floor' || b.color === 'sand' || b.size[0] > 60 || b.size[1] < 0.9 || Math.abs(b.pos[0] - p.x) > span * 1.5 || Math.abs(b.pos[2] - p.z) > span * 1.5) continue;
+          ctx.save();
+          ctx.translate(b.pos[0], b.pos[2]);
+          if (b.rot) ctx.rotate(-b.rot[1] * Math.PI / 180);
+          ctx.fillRect(-b.size[0] / 2, -b.size[2] / 2, b.size[0], b.size[2]);
+          ctx.restore();
+        }
+      } else {
+        ctx.scale(k / map.px, k / map.px);
+        ctx.translate(-(p.x - map.x0) * map.px, -(p.z - map.z0) * map.px);
+        ctx.drawImage(map.canvas, 0, 0);
+      }
+      ctx.restore();
+      const at = (x, z) => [R + (x - p.x) * k, R + (z - p.z) * k];
+      const dot = (x, z, r, fill) => {
+        const [u, v] = at(x, z);
+        if (Math.hypot(u - R, v - R) > R - 2) return;
+        ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.stroke();
+      };
+      // a landmark: drawn where it is, or on the rim pointing to it when it is further away
+      const mark = (x, z, draw, rimOnly) => {
+        let [u, v] = at(x, z);
+        const d = Math.hypot(u - R, v - R), rim = R - 11;
+        if (d > rim) { if (rimOnly === false) return; u = R + (u - R) / d * rim; v = R + (v - R) / d * rim; }
+        draw(u, v, d > rim);
+      };
+      for (const c of cw.combatants) {
+        if (c.dead || c.isPlayer || c.isDummy || Math.abs(c.ch.position.x - p.x) > span || Math.abs(c.ch.position.z - p.z) > span) continue;
+        const boss = !!(c.profile && c.profile.boss);
+        const fill = c.state === 'hostile' ? '#ff5b4a' : c.wild ? '#e9dfc6' : '#f2b64e';
+        dot(c.ch.position.x, c.ch.position.z, boss ? 5.5 : c.wild ? 3 : 3.6, fill);
+      }
+      ctx.font = '700 17px "Marcellus SC", Georgia, serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (inside) {
+        const D = DUNGEONS[den.id];
+        for (const e of D.exits) {
+          mark(D.origin[0] + e.pos[0], D.origin[2] + e.pos[2], (u, v) => {
+            ctx.beginPath(); ctx.arc(u, v, 6, 0, Math.PI * 2); ctx.fillStyle = '#fff1c9'; ctx.fill();
+            ctx.lineWidth = 2; ctx.strokeStyle = '#7a5530'; ctx.stroke();
+          });
+        }
+        // round 14d: the castle: chests you have not opened (once you are near), the keeper, the seal while it holds
+        for (const c of pickups.items) {
+          if (!c.den || c.open) continue;
+          mark(c.pos.x, c.pos.z, (u, v) => {
+            ctx.fillStyle = '#ffd36b'; ctx.fillRect(u - 4.5, v - 3.5, 9, 7);
+            ctx.lineWidth = 1.5; ctx.strokeStyle = '#1a1208'; ctx.strokeRect(u - 4.5, v - 3.5, 9, 7);
+          }, false);
+        }
+        for (const [a, T] of traderOf) if (a.vis) dot(a.ch.position.x, a.ch.position.z, 4.5, '#e3a46a');
+        for (const [gid, a] of Object.entries(questActors)) {
+          const m = questLog.marker(gid);
+          if (!a || (m !== '!' && m !== '?')) continue;
+          mark(a.ch.position.x, a.ch.position.z, (u, v) => {
+            ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(m, u, v - 9);
+            ctx.fillStyle = '#ffd36b'; ctx.fillText(m, u, v - 9);
+          });
+        }
+        if (D.seal && !den.sealOpen()) {
+          const s = D.seal, [u, v] = at(D.origin[0] + s.x, D.origin[2] + s.z);
+          if (Math.hypot(u - R, v - R) < R - 6) {
+            const hx = -s.dir[1] * s.half * k, hz = s.dir[0] * s.half * k;
+            ctx.beginPath(); ctx.moveTo(u - hx, v - hz); ctx.lineTo(u + hx, v + hz);
+            ctx.lineWidth = 4; ctx.strokeStyle = '#b47bff'; ctx.stroke();
+          }
+        }
+      } else {
+        for (const D of Object.values(DUNGEONS)) {             // ways into dungeons: where they are, when near or found
+          if (!D.mouth) continue;
+          const m = D.mouth.enter, near = Math.hypot(m[0] - p.x, m[2] - p.z) < span * 1.6;
+          if (near || (atlas.has(D.id) && Math.hypot(m[0] - p.x, m[2] - p.z) < 160)) mark(m[0], m[2] - 3, (u, v) => drawMouth(ctx, u, v, 0.8), near ? undefined : false);
+        }
+        for (const v of nodeVis.values()) {                    // round 16: trees, rocks and ore near you (standing ones)
+          if (!v.up || !v.up.visible || Math.hypot(v.n.pos[0] - p.x, v.n.pos[1] - p.z) > span * 1.2) continue;
+          const kind = BU.NODES[v.n.type].kind;
+          if (kind === 'breakable') continue;                   // (round 17c: barrels and crates: plain to see, no dots)
+          dot(v.n.pos[0], v.n.pos[1], kind === 'tree' ? 2.4 : 3, kind === 'tree' ? '#6fae5a' : v.n.type === 'copper' ? '#3fae8c' : v.n.type === 'iron' ? '#c06a3e' : '#b8b2a8');
+        }
+        for (const p2 of builds.pieces) if (Math.hypot(p2.x - p.x, p2.z - p.z) < span * 1.2) dot(p2.x, p2.z, 2.2, '#e3c08a');
+        for (const st of WD.STONES) {                          // round 15c: waystones near you
+          const d = Math.hypot(st.pos[0] - p.x, st.pos[1] - p.z);
+          if (d < span * 1.6) mark(st.pos[0], st.pos[1], (u, v) => drawStone(ctx, u, v, 0.85, atlas.knowsStone(st.id), false), false);
+        }
+        for (const [a, T] of traderOf) if (a.vis) dot(a.ch.position.x, a.ch.position.z, 4.5, '#e3a46a');
+        for (const gid of Object.keys(QUEST_GIVERS)) {
+          const m = questLog.marker(gid), g = giverAt(gid);
+          if (!g) continue;
+          const far = Math.hypot(g.x - p.x, g.z - p.z);
+          if (!m || m === '…') { if (questActors[gid]) dot(g.x, g.z, 4, '#ffe2b8'); continue; }
+          if (far > 220) continue;                                // far off: the world map shows them
+          mark(g.x, g.z, (u, v) => {
+            ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(m, u, v + 1);
+            ctx.fillStyle = '#ffd36b'; ctx.fillText(m, u, v + 1);
+          });
+        }
+      }
+      const tt = trackTarget();
+      if (tt && !inside) mark(tt.x, tt.z, (u, v, rim) => drawDiamond(ctx, u, v, rim ? 7 : 8));
+      // you: an arrow the way you face
+      ctx.save();
+      ctx.translate(R, R);
+      ctx.rotate(Math.PI - player.facingYaw);
+      ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 8); ctx.lineTo(0, 4); ctx.lineTo(-8, 8); ctx.closePath();
+      ctx.fillStyle = '#fff6e4'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+      ctx.restore();
+      const html = placeName(p);
+      if (html !== placeHtml) { placeHtml = html; mmPlace.innerHTML = html; }
+    }
+
+    // The world map (M, or click the minimap): the whole land, the places you have found, the quests'
+    // goals; click a place (on the map or in the list) to track it. A tracked place shows on the
+    // minimap's rim and as a marker in the world with its distance.
+    const wmEl = $('worldmap'), wmCanvas = $('wm-canvas'), wmCtx = wmCanvas.getContext('2d'), wmList = $('wm-list');
+    const KIND_NAMES = { town: 'Town', camp: 'Camp', ruin: 'Ruin', dungeon: 'Dungeon', lair: 'Lair', landmark: 'Landmark' };
+    let wmHit = [];                                             // [{id, u, v}] for clicks
+    // round 15c: opened from a waystone (`from`), the map is for travelling: the stones you have touched
+    let wmFrom = null;
+    function setWorldMap(open, from = null) {
+      if (open && wmEl.hidden) wmView = null;               // (round 17: a fresh map shows where you are)
+      wmFrom = open ? from : null;
+      wmEl.classList.toggle('travelling', !!wmFrom);
+      $('wm-title').textContent = wmFrom ? 'Waystones' : 'The world';
+      $('wm-hint').textContent = wmFrom ? 'Pick a waystone you have touched, on the map or in the list, to travel there. Touch more stones out in the land to travel to them too.'
+        : 'Click a place, on the map or in the list, to track it: a gold marker shows the way, on the minimap and in the world. Quests you take are tracked by themselves. Waystones: touch one (G) to travel.';
+      if (open === !wmEl.hidden) { if (open) { drawWorldMap(); renderWorldList(); } return; }
+      wmEl.hidden = !open;
+      if (open) { openPanel(null); setShop(false); closeDialog(); drawWorldMap(); renderWorldList(); freeMouse(); }
+    }
+    function drawStone(ctx, u, v, s, known, here) {             // a waystone: a teal standing stone
+      ctx.beginPath(); ctx.moveTo(u - 3.6 * s, v + 6 * s); ctx.lineTo(u - 2.8 * s, v - 6 * s); ctx.lineTo(u + 2.4 * s, v - 7 * s); ctx.lineTo(u + 3.6 * s, v + 6 * s); ctx.closePath();
+      ctx.fillStyle = here ? '#fff6e4' : known ? '#7fe3dc' : 'rgba(127, 170, 168, 0.55)'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#0d1d1e'; ctx.stroke();
+    }
+    function drawWorldMap() {
+      const W2 = wmCanvas.width, H2 = wmCanvas.height, onFrontier = wmFrontier(), m = onFrontier ? frontierMap : landMap;
+      const onMap = (x, z) => x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1;
+      const sw = $('wm-switch');
+      if (sw) { sw.hidden = !frontierMap || onlyFrontier(); sw.textContent = onFrontier ? 'Show the home lands' : 'Show the Frontier'; }
+      // on a small screen the map is shrunk: draw names and marks bigger so they stay readable
+      const fs = Math.min(2.4, Math.max(1, W2 / Math.max(1, wmCanvas.clientWidth || W2) * 0.85));
+      const sx = W2 / (m.x1 - m.x0), sz = H2 / (m.z1 - m.z0), k = Math.min(sx, sz);
+      const at = (x, z) => [(x - m.x0) * k, (z - m.z0) * k];
+      const ctx = wmCtx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#0d2426'; ctx.fillRect(0, 0, W2, H2);
+      if (!m.canvas.width && !m.canvas.naturalWidth) { /* (the picture is still loading) */ } else ctx.drawImage(m.canvas, 0, 0, (m.x1 - m.x0) * k, (m.z1 - m.z0) * k);
+      // areas you have not been to yet lie under a veil
+      for (const a of onFrontier ? [] : WD.AREAS.filter((x) => x.kind !== 'continent')) {
+        const [x0, x1, z0, z1] = a.rect, [u0, v0] = at(x0, z0), [u1, v1] = at(x1, z1);
+        const been = atlas.areas.has(a.id);
+        if (!been) { ctx.fillStyle = 'rgba(9, 29, 31, 0.55)'; ctx.fillRect(u0, v0, u1 - u0, v1 - v0); }
+        ctx.font = `400 ${Math.round(19 * fs)}px "Marcellus SC", Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)';
+        const label = `${a.name} · levels ${a.levels.join('-')}`;
+        ctx.strokeText(label, (u0 + u1) / 2, v0 + 6); ctx.fillStyle = been ? '#f1e8d8' : '#c9b597'; ctx.fillText(label, (u0 + u1) / 2, v0 + 6);
+      }
+      wmHit = [];
+      // round 20: the natural barriers (thickets, hedges, bogs, deadfall, ridges): the land's own, always shown
+      for (const b of onFrontier && frontier ? frontier.barriers : []) {
+        const K = frontier.barKinds[b.kind];
+        ctx.beginPath();
+        for (const [x, z, r] of b.discs) { const [u, v] = at(x, z), R = Math.max(1.2, r * k); ctx.moveTo(u + R, v); ctx.arc(u, v, R, 0, Math.PI * 2); }
+        ctx.fillStyle = (K && K.map) || 'rgba(40, 60, 36, 0.8)';
+        ctx.fill();
+      }
+      // round 19: whose ground is whose, in the regions you have been to: bandit holds red, beast grounds amber
+      for (const t of onFrontier ? (WD.W.territories || []) : []) {
+        if (!atlas.areas.has(t.area) || !onMap(t.pos[0], t.pos[1])) continue;
+        const [u, v] = at(t.pos[0], t.pos[1]);
+        ctx.beginPath(); ctx.arc(u, v, Math.max(6 * fs, t.r * k), 0, Math.PI * 2);
+        ctx.fillStyle = t.kind === 'bandit_hold' ? 'rgba(214, 72, 52, 0.28)' : 'rgba(232, 160, 60, 0.24)'; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = t.kind === 'bandit_hold' ? 'rgba(255, 120, 96, 0.8)' : 'rgba(255, 200, 120, 0.75)'; ctx.stroke();
+      }
+      ctx.font = `600 ${Math.round(14 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      for (const pl of WD.PLACES) {
+        if (!atlas.has(pl.id) || !onMap(pl.pos[0], pl.pos[1])) continue;
+        const m2 = pl.mouth ? pl.mouth.enter : null, [u, v] = m2 ? at(m2[0], m2[2]) : at(pl.pos[0], pl.pos[1]);
+        if (pl.kind === 'dungeon') drawMouth(ctx, u, v - 3 * fs, 0.75 * fs);
+        else {
+          ctx.beginPath(); ctx.arc(u, v, 5.5 * fs, 0, Math.PI * 2);
+          // (round 13: a world boss's lair in red)
+          ctx.fillStyle = pl.boss || pl.territory === 'bandit_hold' ? '#ff7a5a' : pl.territory ? '#f0a848' : pl.kind === 'town' || pl.kind === 'camp' ? '#ffe2a0' : pl.kind === 'ruin' ? '#cfe1e6' : '#f1e8d8'; ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+        }
+        if (atlas.isTracked(pl.id)) { ctx.beginPath(); ctx.arc(u, v, 12 * fs, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd36b'; ctx.stroke(); }
+        const label = pl.territory ? `${pl.name} (${pl.holds})` : pl.name;          // (round 19: what holds a territory)
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(label, u + 9 * fs, v);
+        ctx.fillStyle = '#f1e8d8'; ctx.fillText(label, u + 9 * fs, v);
+        wmHit.push({ id: pl.id, u, v });
+      }
+      // round 15c: the waystones: the ones you touched bright (named when you travel), others once you have been there
+      for (const st of WD.STONES) {
+        const known = atlas.knowsStone(st.id);
+        if (!known && st.area && !atlas.areas.has(st.area)) continue;
+        if (!onMap(st.pos[0], st.pos[1])) continue;
+        const [u, v] = at(st.pos[0], st.pos[1]), here = wmFrom && wmFrom.id === st.id;
+        drawStone(ctx, u, v, (wmFrom && known ? 1.25 : 0.95) * fs, known, here);
+        if (atlas.isTracked('ws:' + st.id)) { ctx.beginPath(); ctx.arc(u, v, 12 * fs, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd36b'; ctx.stroke(); }
+        if (wmFrom && known) {
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(here ? 'You are here' : st.name, u + 9 * fs, v);
+          ctx.fillStyle = here ? '#fff6e4' : '#9ff0ea'; ctx.fillText(here ? 'You are here' : st.name, u + 9 * fs, v);
+        }
+        wmHit.push({ id: 'ws:' + st.id, u, v });
+      }
+      // quest goals and givers with something for you
+      ctx.font = `700 ${Math.round(16 * fs)}px "Marcellus SC", Georgia, serif`; ctx.textAlign = 'center';
+      for (const t of questLog.tracked()) {
+        const g = WD.targetOf(CD.quests[t.id], questLog.stage(t.id), player.position, giverAt, questLog.following(t.id));
+        if (!g || !onMap(g.x, g.z)) continue;
+        const [u, v] = at(g.x, g.z);
+        drawDiamond(ctx, u, v, (atlas.tracked === 'quest:' + t.id ? 8 : 5.5) * fs);
+      }
+      for (const gid of Object.keys(QUEST_GIVERS)) {
+        const mk = questLog.marker(gid), g = giverAt(gid);
+        if (!g || (mk !== '!' && mk !== '?') || !onMap(g.x, g.z)) continue;
+        const [u, v] = at(g.x, g.z);
+        ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(mk, u, v - 12 * fs); ctx.fillStyle = '#ffd36b'; ctx.fillText(mk, u, v - 12 * fs);
+      }
+      const tt = trackTarget();
+      if (tt && onMap(tt.x, tt.z)) { const [u, v] = at(tt.x, tt.z); drawDiamond(ctx, u, v, 9 * fs); }
+      if (onFrontier) {                                         // a scale bar: 500 m
+        const u0 = 14 * fs, v0 = (m.z1 - m.z0) * k - 16 * fs, len = 500 * k;
+        ctx.fillStyle = 'rgba(9, 20, 20, 0.75)'; ctx.fillRect(u0 - 6, v0 - 20 * fs, len + 12 + 40 * fs, 28 * fs);
+        ctx.fillStyle = '#f1e8d8'; ctx.fillRect(u0, v0 - 3 * fs, len, 4 * fs);
+        ctx.font = `600 ${Math.round(12 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillText('500 m', u0 + len + 6, v0 + 2 * fs);
+      }
+      // you
+      const [pu, pv] = den.active || !onMap(player.position.x, player.position.z) ? [null, null] : at(player.position.x, player.position.z);
+      if (pu !== null) {
+        ctx.save(); ctx.translate(pu, pv); ctx.scale(fs, fs); ctx.rotate(Math.PI - player.facingYaw);
+        ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-7, 7); ctx.closePath();
+        ctx.fillStyle = '#fff6e4'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#1a1208'; ctx.stroke(); ctx.restore();
+      }
+      $('wm-where').innerHTML = wmFrom ? `Travel from ${wmFrom.name}<small>${atlas.destinations(wmFrom.id).length || 'no'} other stone${atlas.destinations(wmFrom.id).length === 1 ? '' : 's'} to go to</small>` : placeName(player.position);
+    }
+    function renderWorldList() {
+      let groups = [{ name: 'The dig camp\'s land', levels: [1, 6], places: WD.PLACES.filter((p) => !p.area) }]
+        .concat(WD.AREAS.map((a) => ({ name: a.name, levels: a.levels, places: WD.PLACES.filter((p) => p.area === a.id), far: a.kind === 'continent' })));
+      if (wmFrontier()) groups = groups.filter((g) => g.far).concat(groups.filter((g) => !g.far));       // (round 17: the map shows the Frontier: its places first)
+      wmList.textContent = '';
+      // round 15c: from a waystone, the list is where you can go
+      if (wmFrom) {
+        const h = document.createElement('h3'); h.textContent = 'Travel to'; wmList.appendChild(h);
+        const dest = atlas.destinations(wmFrom.id);
+        for (const st of dest) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'wm-row stone';
+          b.innerHTML = `<b>${st.name}</b><small>${stoneWhere(st)}</small>`;
+          b.addEventListener('click', () => travelTo(st));
+          wmList.appendChild(b);
+        }
+        const left = WD.STONES.length - 1 - dest.length;
+        const d = document.createElement('div'); d.className = 'wm-row unknown';
+        d.textContent = dest.length ? (left ? `${left} more out in the land: touch them to travel there.` : 'You have touched every waystone.')
+          : 'No other stone yet: touch waystones out in the land, and you can travel to them from here.';
+        wmList.appendChild(d);
+        return;
+      }
+      const known = WD.STONES.filter((st) => atlas.knowsStone(st.id));
+      if (known.length) {
+        const h = document.createElement('h3'); h.textContent = 'Waystones'; wmList.appendChild(h);
+        for (const st of known) wmList.appendChild(trackButton('ws:' + st.id, st.name, stoneWhere(st) + ' · touch any waystone to travel'));
+      }
+      const questRows = questLog.tracked();
+      if (questRows.length) {
+        const h = document.createElement('h3'); h.textContent = 'Quests'; wmList.appendChild(h);
+        for (const t of questRows) wmList.appendChild(trackButton('quest:' + t.id, t.name, t.ready ? 'Go back to ' + t.giver : `${t.label} ${t.total > 1 ? t.count + ' / ' + t.total : ''}`));
+      }
+      for (const gr of groups) {
+        if (!gr.places.length) continue;
+        const h = document.createElement('h3');
+        h.textContent = `${gr.name} · levels ${gr.levels.join('-')}`;
+        wmList.appendChild(h);
+        if (gr.places.length > 6 || WD.W.frontier) {      // round 17: the Frontier: what you found, and how much more there is
+          const found = gr.places.filter((pl) => atlas.has(pl.id));
+          for (const pl of found) wmList.appendChild(trackButton(pl.id, pl.name, (KIND_NAMES[pl.kind] || '') + (pl.levels ? ` · levels ${pl.levels.join('-')}` : '')));
+          const d = document.createElement('div'); d.className = 'wm-row unknown';
+          if (found.length < gr.places.length) {
+            d.textContent = `${gr.places.length - found.length} more place${gr.places.length - found.length === 1 ? '' : 's'} not found yet: go and look.`;
+            wmList.appendChild(d);
+          }
+          continue;
+        }
+        for (const pl of gr.places) {
+          if (!atlas.has(pl.id)) {
+            const d = document.createElement('div'); d.className = 'wm-row unknown'; d.textContent = '? Not found yet'; wmList.appendChild(d);
+            continue;
+          }
+          const sub = (KIND_NAMES[pl.kind] || '') + (pl.levels ? ` · levels ${pl.levels.join('-')}` : '');
+          wmList.appendChild(trackButton(pl.id, pl.name, sub));
+        }
+      }
+    }
+    function trackButton(id, name, sub) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wm-row';
+      b.setAttribute('aria-pressed', String(atlas.isTracked(id)));
+      b.innerHTML = `<b>${name}</b><small>${sub}</small>`;
+      b.addEventListener('click', () => { track(atlas.isTracked(id) ? null : id); drawWorldMap(); renderWorldList(); });
+      return b;
+    }
+    function track(id) {
+      atlas.track(id);
+      renderTracker();
+      const t = trackTarget();
+      if (id && t) toast(`Tracking ${t.label}: follow the gold marker.`);
+      saveGame();
+    }
+    wmCanvas.addEventListener('click', (e) => {
+      const r = wmCanvas.getBoundingClientRect(), u = (e.clientX - r.left) * wmCanvas.width / r.width, v = (e.clientY - r.top) * wmCanvas.height / r.height;
+      let best = null, bestD = 18 * Math.max(1, wmCanvas.width / Math.max(1, r.width));
+      for (const h of wmHit) { const d = Math.hypot(h.u - u, h.v - v); if (d < bestD) { best = h; bestD = d; } }
+      if (best && best.id.startsWith('ws:')) {
+        const st = WD.stone(best.id.slice(3));
+        if (wmFrom) {                                          // travelling: a stone you touched takes you there
+          if (st.id === wmFrom.id) toast('You are at this stone.');
+          else if (atlas.knowsStone(st.id)) travelTo(st);
+          else toast(`${st.name}: touch it first, out in the land, to travel there.`);
+          return;
+        }
+        if (!atlas.knowsStone(st.id)) { toast(`${st.name}: walk up to it and touch it (G) to travel there from any waystone.`); return; }
+      }
+      if (best) { track(atlas.isTracked(best.id) ? null : best.id); drawWorldMap(); renderWorldList(); }
+    });
+    // ---------------------------------------------------------------- fast travel (round 15c)
+    // Owner, 2026-10-31: "lets implement fast travel too". Touch a waystone (G) and it remembers you;
+    // the map then opens on the stones you can travel to. Not in a fight or a dungeon (world.js).
+    function stoneWhere(st) {
+      const a = st.area ? WD.AREAS.find((x) => x.id === st.area) : null;
+      return a ? `${a.name} · levels ${a.levels.join('-')}` : 'The dig camp\'s land · levels 1-5';
+    }
+    function useStone(st) {
+      if (atlas.touchStone(st.id)) {
+        if (st.area === 'frontier') cw.respawnPoint = landRespawn(player.position);     // (round 17: get up at the nearest stone you touched)
+        refreshStones();
+        sound.quest(false);
+        toast(`${st.name}: the stone hums under your hand. You can come back here from any waystone.`);
+        saveGame();
+      }
+      setWorldMap(true, st);
+    }
+    function travelTo(st) {
+      const why = WD.travelBlock({ fighting: playerCombat.inCombat(), inDungeon: den.active, dead: playerCombat.dead });
+      if (why) { toast(why); return false; }
+      const a = WD.arrival(st);
+      return travel(st.name, 'The stone hums, and the land folds round you.', () => {
+        teleport([a.x, world.groundY(a.x, a.z) + 0.2, a.z], a.yaw);
+        cw.respawnPoint = landRespawn(player.position);
+        saveGame();
+      }, STONE_PORTAL);
+    }
+    $('wm-close').addEventListener('click', () => setWorldMap(false));
+    // ---------------------------------------------------------------- gathering and building (round 16)
+    // Owner, 2026-10-31: "trees to be farmable like in Valheim more or less. Trees and ore for now. You would
+    // be able to build walls with wood or stone, doors windows roofs and storage crates" ... "no workbench
+    // needed just a hammer that you buy. doesnt break like valheim. same for cutting trees and ore a pickaxe
+    // and a axe. Enemies dont attack builds." The rules: build.js; the numbers: building_data.py; where the
+    // trees, rocks and veins stand: lab_gathering.py. Here: how they look, the swings, the hammer's build
+    // mode (B), doors, the crate window, saving.
+    const TOOL_HINT = { builders_hammer: 'Press B (or the hammer on the left) to build.', wood_axe: 'Walk up to a tree and press G.',
+      pickaxe: 'Walk up to a rock or an ore vein and press G.' };
+    const LAYER_OF = {};
+    ((typeof DETAIL !== 'undefined' && DETAIL && DETAIL.layers) || []).forEach((n, i) => { LAYER_OF[n] = i; });
+    const shapeGeo = (m) => facetGeometry(new Float32Array(m.p), new Uint8Array(m.c), new Uint8Array(m.l.map((n) => LAYER_OF[n] || 0)));
+    const groundAt = (x, z) => { const g = world.ground && world.ground.at(x, z); return g ? g.y : null; };
+    let gather = BU.Nodes.load(null), builds = BU.Builds.load(null);
+
+    // the trees, rocks and veins: standing (solid), or a stump / rubble while they grow back.
+    // Round 17c: about 1300 of them now, the barrels and crates to smash too. Each look is made once
+    // (NODE_LOOKS of each kind, turned and sized per node) and a node's meshes only once you come near it.
+    const nodeVis = new Map(), nodeGeos = new Map();
+    const NODE_LOOKS = 4;
+    const isSmash = (n) => BU.NODES[n.type].kind === 'breakable';
+    function nodeGeo(n, taken) {
+      if (!taken && isSmash(n)) return shapeOf(n.type).geo;          // (the land's own barrel and crate)
+      const look = Math.abs(Math.round(n.pos[0] * 7 + n.pos[1] * 13)) % NODE_LOOKS, key = n.type + (taken ? ':down:' : ':up:') + look;
+      if (!nodeGeos.has(key)) nodeGeos.set(key, shapeGeo(BU.nodeShape({ type: n.type, pos: [look, 0], scale: 1, yaw: 0 }, taken)));
+      return nodeGeos.get(key);
+    }
+    function nodeObject(v, taken) {
+      const n = v.n, s = n.scale || 1, g = new THREE.Group(), mesh = new THREE.Mesh(nodeGeo(n, taken), envMaterial);
+      mesh.rotation.y = n.yaw || 0;
+      mesh.scale.setScalar(s);
+      if (!taken && n.type === 'crate') mesh.position.y = 0.5 * s;        // (the land's crate is centred)
+      mesh.castShadow = !taken; mesh.receiveShadow = true;
+      g.add(mesh);
+      g.position.set(n.pos[0], v.y, n.pos[1]);
+      g.visible = false;
+      scene.add(g);
+      return g;
+    }
+    // the barrels and crates: one instanced mesh of each (a few hundred, two draws), a copy put away when smashed
+    const smashMesh = {}, sm4 = new THREE.Matrix4(), sp3 = new THREE.Vector3(), sq = new THREE.Quaternion(), ss3 = new THREE.Vector3(), sEuler = new THREE.Euler();
+    for (const type of ['barrel', 'crate']) {
+      const n = BU.SPOTS.filter((x) => x.type === type).length;
+      if (!n || !THREE.InstancedMesh) continue;
+      const g = new THREE.BufferGeometry(), geo = shapeOf(type).geo;
+      for (const name of Object.keys(geo.attributes)) g.setAttribute(name, geo.attributes[name]);
+      const mesh = new THREE.InstancedMesh(g, envMaterial, n);
+      mesh.setColorAt(0, new THREE.Color(1, 1, 1));            // (three r128 shares one program between instanced meshes:
+      mesh.instanceColor.array.fill(1);                         //  every one gets copy colours, as frFillProps's have)
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;                               // (spread all over the land: no one sphere holds them)
+      mesh.used = 0;
+      scene.add(mesh);
+      smashMesh[type] = mesh;
+    }
+    function setSmash(v, size, tiltX = 0, tiltZ = 0) {
+      const n = v.n, s = (n.scale || 1) * size, mesh = v.smash;
+      sp3.set(n.pos[0], v.y + (n.type === 'crate' ? 0.5 * s : 0), n.pos[1]);
+      mesh.setMatrixAt(v.slot, sm4.compose(sp3, sq.setFromEuler(sEuler.set(tiltX, n.yaw || 0, tiltZ)), ss3.setScalar(Math.max(1e-4, s))));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const n of BU.SPOTS) {
+      const y = world.groundY(n.pos[0], n.pos[1]);
+      const v = { n, up: null, down: null, y, block: world.addBlock(BU.nodeBlock(n, y)), fall: 0, fallDir: null, shake: 0, far: true };
+      if (smashMesh[n.type]) { v.smash = smashMesh[n.type]; v.slot = v.smash.used++; setSmash(v, 1); }
+      nodeVis.set(n.id, v);
+    }
+    // Round 20 (round 20's woodlots and quarries put dozens round every town: one draw each was too many): past
+    // NODE_NEAR m the standing (or taken) ones are drawn as copies, one instanced mesh per look; near you each has
+    // its own meshes (it shakes and falls).
+    const NODE_NEAR = coarse ? 45 : 60;
+    const nodeInst = new Map();                                  // look key -> {mesh, cap}
+    let nodeInstDirty = true;
+    const nodeKeyOf = (n, taken) => n.type + (taken ? ':down:' : ':up:') + (Math.abs(Math.round(n.pos[0] * 7 + n.pos[1] * 13)) % NODE_LOOKS);
+    const ni4 = new THREE.Matrix4(), niP = new THREE.Vector3(), niQ = new THREE.Quaternion(), niS = new THREE.Vector3(), niE = new THREE.Euler();
+    function fillNodeInstances() {
+      nodeInstDirty = false;
+      const by = new Map();
+      for (const v of nodeVis.values()) {
+        if (!v.mid || v.smash) continue;
+        const taken = !gather.up(v.n.id), key = nodeKeyOf(v.n, taken);
+        if (!by.has(key)) by.set(key, { taken, list: [] });
+        by.get(key).list.push(v);
+      }
+      for (const [key, e] of nodeInst) if (!by.has(key)) e.mesh.count = 0;
+      for (const [key, { taken, list }] of by) {
+        let e = nodeInst.get(key);
+        if (!e || e.cap < list.length) {
+          if (e) { scene.remove(e.mesh); e.mesh.dispose(); }
+          const geo = nodeGeo(list[0].n, taken), g = new THREE.BufferGeometry();
+          for (const name of Object.keys(geo.attributes)) g.setAttribute(name, geo.attributes[name]);
+          const mesh = new THREE.InstancedMesh(g, envMaterial, Math.max(16, Math.ceil(list.length * 1.5)));
+          mesh.setColorAt(0, c3.setRGB(1, 1, 1));                // (every copy coloured: see placeInstances)
+          mesh.instanceColor.array.fill(1);
+          mesh.castShadow = !taken; mesh.receiveShadow = true;
+          mesh.frustumCulled = false;
+          scene.add(mesh);
+          e = { mesh, cap: mesh.count };
+          nodeInst.set(key, e);
+        }
+        list.forEach((v, k) => {
+          const s = v.n.scale || 1;
+          e.mesh.setMatrixAt(k, ni4.compose(niP.set(v.n.pos[0], v.y, v.n.pos[1]), niQ.setFromEuler(niE.set(0, v.n.yaw || 0, 0)), niS.setScalar(s)));
+        });
+        e.mesh.count = list.length;
+        e.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    function showNode(v, standing) {
+      v.fall = 0;
+      if (v.mid) nodeInstDirty = true;
+      if (standing && !v.block) v.block = world.addBlock(BU.nodeBlock(v.n, v.y));
+      if (!standing && v.block) { world.removeBlock(v.block); v.block = null; }
+      if (v.smash) {                                            // (a barrel or a crate: its copy, and its boards once smashed)
+        setSmash(v, standing ? 1 : 0);
+        if (!standing && !v.far && !v.down) v.down = nodeObject(v, true);
+        if (v.down) v.down.visible = !standing && !v.far;
+        return;
+      }
+      if (v.far) { if (v.up) v.up.visible = v.down.visible = false; return; }
+      if (!v.up) { v.up = nodeObject(v, false); v.down = nodeObject(v, true); }
+      v.up.visible = standing; v.down.visible = !standing; v.up.quaternion.identity(); v.up.scale.setScalar(1);
+    }
+    function refreshNodes() { for (const v of nodeVis.values()) showNode(v, gather.up(v.n.id)); }
+
+    // ---- gathering: walk up with the tool, press G; a swing every SWING s, the hits it takes, then it is yours
+    let gathering = null;               // {n, hits, t, hitIn, from}
+    const nodeVerb = (n) => (isSmash(n) ? `Smash the ${BU.NODES[n.type].name}` : BU.NODES[n.type].kind === 'tree' ? `Fell the ${BU.NODES[n.type].name}` : n.type === 'rock' ? 'Break the rock' : `Mine the ${BU.NODES[n.type].name}`);
+    // (round 17c: a barrel or a crate needs no tool: you break it with whatever you hold)
+    const canTake = (n) => !BU.toolOf(n) || !!inventory.count(BU.toolOf(n));
+    function startGather(n) {
+      const tool = BU.toolOf(n), [item, , most] = BU.NODES[n.type].gives;
+      if (!canTake(n)) { toast(`You need a ${itemName(tool)} for that: every trader sells one.`); return; }
+      if (!isSmash(n) && BU.roomFor(inventory, item) < most) { toast('Your materials bag is too full to carry more.'); return; }
+      if (playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
+      if (building) setBuild(false);
+      gathering = { n, hits: 0, t: 0, hitIn: -1, from: V.copy(player.position) };
+      if (tool) setWeaponVisual(playerActor.vis, tool === 'wood_axe' ? 'axe' : 'hammer');
+    }
+    function stopGather() {
+      if (!gathering) return;
+      gathering = null;
+      if (playerCombat.action && !playerCombat.action.atk) playerCombat.action = null;
+      setWeaponVisual(playerActor.vis, playerCombat.weaponId);
+    }
+    function updateGathering(dt) {
+      const g = gathering;
+      if (!g) return;
+      const n = g.n, spec = BU.NODES[n.type];
+      const moved = Math.hypot(player.position.x - g.from.x, player.position.z - g.from.z) > 0.7;
+      if (moved || playerCombat.inCombat() || playerCombat.dead || den.active || travelling || !gather.up(n.id)) { stopGather(); return; }
+      player.setFaceDirection(V.make(n.pos[0] - player.position.x, 0, n.pos[1] - player.position.z));
+      if ((g.t -= dt) <= 0) {                       // a swing: the axe's slash, the pick's overhead blow
+        g.t = BU.BD.swing;
+        const tool = BU.toolOf(n), held = CD.weapons[playerCombat.weaponId];
+        const w = tool ? CD.weapons[tool === 'wood_axe' ? 'axe' : 'hammer'] : held && held.kind === 'melee' ? held : CD.weapons.mace;
+        playerCombat.action = { type: 'attack', style: w.style, variant: g.hits, t: 0, hitAt: BU.BD.swing * 0.45, duration: BU.BD.swing * 0.95, atk: null, target: null, fired: false };
+        g.hitIn = BU.BD.swing * 0.45;
+      }
+      if (g.hitIn > 0 && (g.hitIn -= dt) <= 0) {
+        g.hits++;
+        if (spec.kind === 'tree' || spec.kind === 'breakable') sound.chop(); else sound.chip();
+        const v = nodeVis.get(n.id);
+        if (v) v.shake = 0.25;
+        if (g.hits >= spec.hits) finishGather(n);
+      }
+    }
+    function finishGather(n) {
+      const got = gather.take(n.id);
+      gather.events.length = 0;
+      stopGather();
+      if (!got) return;
+      const v = nodeVis.get(n.id);
+      if (v) {
+        if (v.block) { world.removeBlock(v.block); v.block = null; }
+        const d = V.make(n.pos[0] - player.position.x, 0, n.pos[1] - player.position.z), L = Math.hypot(d.x, d.z) || 1;
+        v.fall = 0.0001; v.fallDir = { x: d.x / L, z: d.z / L };
+        if (v.smash && !v.down) v.down = nodeObject(v, true);
+        if (v.down) v.down.visible = true;
+      }
+      if (isSmash(n)) {                             // a barrel or a crate: its wood, coins, now and then a draught
+        const loot = BU.smashLoot(n), items = Array(got.n).fill(got.item).concat(loot.items);
+        let kept = 0;
+        for (const id of items) kept += inventory.add(id, 1);
+        inventory.coins += loot.coins;
+        inventory.events.length = 0;
+        sound.smash();
+        if (items.length || loot.coins) lootPop({ items: items.slice(0, kept), coins: loot.coins }, `The ${BU.NODES[n.type].name} breaks open`);
+        else toast(`The ${BU.NODES[n.type].name} was empty.`);
+        if (kept < items.length) toast('No room in your bags: some of it was left behind.');
+        afterInventory();
+        saveGame();
+        return;
+      }
+      const left = got.n - inventory.add(got.item, got.n);
+      inventory.events.length = 0;
+      lootPop({ items: Array(got.n - left).fill(got.item), coins: 0 }, BU.NODES[n.type].kind === 'tree' ? 'The tree is down' : 'Broken out of the rock');
+      if (left) toast('Your materials bag is full: some of it was left behind.');
+      if (BU.NODES[n.type].kind === 'tree') sound.fall();
+      afterInventory();
+      saveGame();
+    }
+    // a tree topples away from you (1.1 s), a rock crumbles (0.4 s); a hit shakes it
+    const fallAxis = new THREE.Vector3();
+    function updateNodeVisuals(dt, t) {
+      for (const v of nodeVis.values()) {
+        if (!v.up && !v.smash) continue;
+        if (v.shake > 0) {
+          v.shake = Math.max(0, v.shake - dt);
+          const k = v.shake * 0.12 * Math.sin(t * 60);
+          if (v.smash) setSmash(v, 1, k, k * 0.6); else v.up.rotation.set(k, 0, k * 0.6);
+        }
+        if (v.fall > 0) {
+          v.fall += dt;
+          if (v.smash) {                                        // (a barrel or a crate bursts: 0.3 s)
+            setSmash(v, Math.max(0.01, 1 - v.fall / 0.3) * (1 + 0.25 * Math.sin(Math.min(1, v.fall / 0.3) * Math.PI)));
+            if (v.fall > 0.3) showNode(v, false);
+          } else if (BU.NODES[v.n.type].kind === 'tree') {
+            const a = Math.min(1, v.fall / 1.1);
+            fallAxis.set(v.fallDir.z, 0, -v.fallDir.x);
+            v.up.quaternion.setFromAxisAngle(fallAxis, Math.PI / 2 * a * a);
+            if (v.fall > 1.6) showNode(v, false);
+          } else {
+            v.up.scale.setScalar(Math.max(0.01, 1 - v.fall / 0.4));
+            if (v.fall > 0.4) showNode(v, false);
+          }
+        }
+      }
+      gather.update(dt, player.position);
+      for (const ev of gather.events) if (ev.type === 'back') { const v = nodeVis.get(ev.node.id); if (v && v.fall <= 0) showNode(v, true); }
+      gather.events.length = 0;
+      updateNodeSigns(dt, t);
+    }
+    // Owner, 2026-11-01: "I saw the message to fell the tree before i got an axe but after i buy the axe, option
+    // to fell is not there any more." Only the trees, rocks and veins placed for gathering can be taken (not the
+    // land's scenery trees), and they were hard to tell apart. Now, once you carry its tool, each one near you
+    // (SIGN_NEAR m) has a sign floating over it, an axe or a pick, seen through leaves and walls.
+    const SIGN_NEAR = 30;
+    const NODE_FAR = FRONTIER_NEAR, SMASH_FAR = 70;              // trees, rocks and veins (barrels, crates) further than this are not drawn
+    const signTex = {};
+    function signTexture(kind) {
+      if (signTex[kind]) return signTex[kind];
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fillStyle = 'rgba(14, 24, 22, 0.82)'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = kind === 'tree' ? '#8fd16f' : '#e3c08a'; g.stroke();
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      g.strokeStyle = '#a77a4c'; g.lineWidth = 5;                      // the handle
+      g.beginPath(); g.moveTo(22, 46); g.lineTo(42, 18); g.stroke();
+      g.fillStyle = '#e8ecee'; g.strokeStyle = '#e8ecee'; g.lineWidth = 4;
+      if (kind === 'tree') {                                           // an axe head
+        g.beginPath(); g.moveTo(37, 16); g.quadraticCurveTo(52, 16, 50, 30); g.lineTo(42, 25); g.closePath(); g.fill();
+      } else {                                                         // a pick head
+        g.beginPath(); g.moveTo(28, 14); g.quadraticCurveTo(42, 12, 54, 26); g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      signTex[kind] = new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, fog: false });
+      return signTex[kind];
+    }
+    let signAt = 0;
+    function updateNodeSigns(dt, t) {
+      signAt -= dt;
+      const check = signAt <= 0;
+      if (check) signAt = 0.25;
+      for (const v of nodeVis.values()) {
+        const kind = BU.NODES[v.n.type].kind === 'tree' ? 'tree' : 'rock', smash = isSmash(v.n);
+        if (check && v.fall <= 0) {                           // (round 17b: far ones are not drawn at all: there are hundreds)
+          const d = Math.hypot(v.n.pos[0] - camera.position.x, v.n.pos[1] - camera.position.z);
+          const far = d > (smash ? SMASH_FAR : NODE_NEAR), mid = !smash && far && d <= NODE_FAR;     // (round 20: copies between)
+          if (mid !== !!v.mid) { v.mid = mid; nodeInstDirty = true; }
+          if (far !== !!v.far) {
+            v.far = far;
+            if (far) { if (v.up) v.up.visible = false; if (v.down) v.down.visible = false; } else showNode(v, gather.up(v.n.id));
+          }
+        }
+        if (check) {
+          const want = !smash && !den.active && !!v.up && v.up.visible && v.fall <= 0 && !!inventory.count(BU.toolOf(v.n)) && (!gathering || gathering.n.id !== v.n.id)
+            && Math.hypot(v.n.pos[0] - player.position.x, v.n.pos[1] - player.position.z) < SIGN_NEAR;
+          if (want && !v.sign) {
+            v.sign = new THREE.Sprite(signTexture(kind));
+            v.sign.scale.set(0.75, 0.75, 1);
+            v.sign.renderOrder = 6;
+            scene.add(v.sign);
+          }
+          if (v.sign) v.sign.visible = want;
+        }
+        if (v.sign && v.sign.visible) v.sign.position.set(v.n.pos[0], v.y + (kind === 'tree' ? 5.2 : 2.3) + 0.12 * Math.sin(t * 2.2 + v.n.pos[0]), v.n.pos[1]);
+      }
+      if (nodeInstDirty && check) fillNodeInstances();
+    }
+    // G with nothing in reach while you carry an axe or a pick: say which trees and rocks can be taken.
+    let gatherHintAt = -1e9;
+    function gatherHint() {
+      if (den.active || cw.time - gatherHintAt < 4) return;
+      const hasAxe = inventory.count('wood_axe') > 0, hasPick = inventory.count('pickaxe') > 0;
+      if (!hasAxe && !hasPick) return;
+      let best = null, bestD = Infinity;
+      for (const v of nodeVis.values()) {
+        if (isSmash(v.n) || !gather.up(v.n.id) || !inventory.count(BU.toolOf(v.n))) continue;
+        const d = Math.hypot(v.n.pos[0] - player.position.x, v.n.pos[1] - player.position.z);
+        if (d < bestD) { best = v; bestD = d; }
+      }
+      gatherHintAt = cw.time;
+      const what = hasAxe && hasPick ? 'trees and rocks' : hasAxe ? 'trees' : 'rocks and ore veins';
+      const where = best && bestD < 400 ? ` The nearest is ${Math.round(bestD)} m away${bestD < SIGN_NEAR ? ': look for its sign' : ''}.` : ' None near here: try the groves and rocks out in the land.';
+      toast(`Only the ${what} with a sign floating over them can be taken (green and grey dots on the minimap), not every tree you see.${where}`);
+    }
+
+    // ---- what you built: its look (the pieces from build.js, the land's crate), solid, doors that swing
+    const pieceGeos = {};
+    const pieceGeoOf = (type, part = 'all') => pieceGeos[type + part] || (pieceGeos[type + part] = shapeGeo(BU.pieceShape(type, part)));
+    const pieceVis = new Map();                     // piece id -> {group, hinge, blocks}
+    const pieceBlocks = new Set();
+    function pieceGroup(p, mat = null) {
+      const P = BU.PIECES[p.type], g = new THREE.Group(), m = mat || envMaterial;
+      g.position.set(p.x, p.y, p.z);
+      g.rotation.y = p.rot * Math.PI / 2;
+      const body = new THREE.Mesh(P.slot === 'free' ? shapeOf('crate').geo : pieceGeoOf(p.type), m);
+      body.castShadow = body.receiveShadow = !mat;
+      g.add(body);
+      let hinge = null;
+      if (P.door) {
+        hinge = new THREE.Group();
+        hinge.position.set(-BU.GRID / 2 + 0.24, 0, 0);
+        const leaf = new THREE.Mesh(pieceGeoOf(p.type, 'leaf'), m);
+        leaf.castShadow = !mat;
+        hinge.add(leaf);
+        hinge.rotation.y = p.open ? -1.75 : 0;
+        g.add(hinge);
+      }
+      g.userData.hinge = hinge;
+      return g;
+    }
+    function setPieceBlocks(p) {
+      const v = pieceVis.get(p.id);
+      for (const b of v.blocks) { world.removeBlock(b); pieceBlocks.delete(b); }
+      v.blocks = BU.blocksOf(p).map((s) => { const b = world.addBlock(s); pieceBlocks.add(b); return b; });
+    }
+    function addPieceVis(p) {
+      const group = pieceGroup(p);
+      scene.add(group);
+      pieceVis.set(p.id, { group, hinge: group.userData.hinge, blocks: [], p });
+      setPieceBlocks(p);
+    }
+    function removePieceVis(p) {
+      const v = pieceVis.get(p.id);
+      if (!v) return;
+      scene.remove(v.group);
+      for (const b of v.blocks) { world.removeBlock(b); pieceBlocks.delete(b); }
+      pieceVis.delete(p.id);
+    }
+    function rebuildPieces() {
+      for (const v of [...pieceVis.values()]) removePieceVis(v.p);
+      for (const p of builds.pieces) addPieceVis(p);
+    }
+    function updatePieceVisuals(dt) {
+      for (const v of pieceVis.values()) {
+        if (!v.hinge) continue;
+        const want = v.p.open ? -1.75 : 0;
+        v.hinge.rotation.y += (want - v.hinge.rotation.y) * Math.min(1, dt * 7);
+      }
+    }
+    function useDoor(p) {
+      builds.toggleDoor(p);
+      builds.events.length = 0;
+      setPieceBlocks(p);
+      sound.place();
+      saveGame();
+    }
+
+    // ---- build mode (B, with a Builder's Hammer): a piece, a see-through ghost where it would go (green: it
+    // may; red: why not, in the hint), Place (click, Enter, or the button), Turn (Q / E), Take down (X), Done (B, Esc)
+    let building = null;                // {type, turn, remove, spot, why}
+    const buildEl = $('buildbar'), buildHint = $('build-hint');
+    const ghostOk = new THREE.MeshBasicMaterial({ color: 0x7fe3a0, transparent: true, opacity: 0.42, depthWrite: false });
+    const ghostNo = new THREE.MeshBasicMaterial({ color: 0xff7a5a, transparent: true, opacity: 0.42, depthWrite: false });
+    let ghost = null, ghostKey = '';
+    const camDir = (() => { const v = new THREE.Vector3(); return () => { camera.getWorldDirection(v); return { x: v.x, z: v.z }; }; })();
+    const BUILD_ENV = {
+      // towns and camps, and the walled dig camp with its yard and arena (no building in a town: owner)
+      places: WD.PLACES.filter((p) => p.kind === 'town' || p.kind === 'camp').map((p) => ({ name: p.name, pos: p.pos, r: p.r }))
+        .concat([{ name: 'the dig camp', pos: [20, 0], r: 52 }]),
+      roads: (ENV.paths || []).concat(...Object.values(WORLD.areas).map((A) => A.paths || []), ((WD.W.frontier || {}).roads || []).map((r) => r.points)),
+      // (round 17: the Frontier's lakes, rivers and sea)
+      wet: (x, z) => !!(frontier && frontier.inside(x, z) && frontier.waterAt(x, z) !== null && frontier.groundY(x, z) < frontier.waterAt(x, z) + 0.3),
+      water: (ENV.water || []).concat(...Object.values(WORLD.areas).map((A) => A.water || [])),
+      mouths: Object.values(DUNGEONS).filter((D) => D.mouth).map((D) => ({ name: D.name, x: D.mouth.enter[0], z: D.mouth.enter[2] })),
+      stones: WD.STONES.map((st) => ({ x: st.pos[0], z: st.pos[1] })),
+      camps: (WD.W.camps || []).map((c) => ({ x: c.pos[0], z: c.pos[2] })),
+      clearings: (WD.W.world_bosses || []).map((b) => ({ name: (WD.place(b.lair) || {}).name || CD.bosses[b.base || b.id].name, x: b.pos[0], z: b.pos[2], r: b.r }))
+        .concat(WD.PLACES.filter((p) => p.kind === 'lair').map((p) => ({ name: p.name, x: p.pos[0], z: p.pos[1], r: p.r }))),
+    };
+    function buildEnv() {
+      return Object.assign({}, BUILD_ENV, {
+        inDungeon: den.active, player: player.position,
+        blocked: (s) => BU.probesOf(s).some((q) => world.nearbyBlocks(q.x, q.z, q.r + 2)
+          .some((b) => !pieceBlocks.has(b) && b.sphereHit(V.make(q.x, q.y, q.z), q.r))),
+      });
+    }
+    const hasHammer = () => inventory.count('builders_hammer') > 0;
+    function setBuild(on) {
+      if (on && !hasHammer()) { toast('You need a Builder\'s Hammer to build: every trader sells one.'); return; }
+      if (on && den.active) { toast('No building in a dungeon.'); return; }
+      if (on && playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
+      if (on && !building) {
+        stopGather();
+        building = { type: building ? building.type : BU.ORDER[0], turn: 0, remove: false, spot: null, why: null };
+        if (playerCombat.target) playerCombat.disengage();
+        setWeaponVisual(playerActor.vis, 'hammer');
+        openPanel(null); setShop(false); closeDialog(); setWorldMap(false); closeCrate();
+      } else if (!on && building) {
+        building = null;
+        setWeaponVisual(playerActor.vis, playerCombat.weaponId);
+      }
+      if (ghost) { scene.remove(ghost); ghost = null; ghostKey = ''; }
+      buildEl.hidden = !building;
+      $('actionbar').hidden = !!building;
+      $('build-btn').setAttribute('aria-pressed', String(!!building));
+      renderBuildBar();
+    }
+    function pieceIcon(type) {
+      const P = BU.PIECES[type], wood = P.look === 'wood', f = wood ? '#a8743e' : '#9a968e', d = wood ? '#5a3a1e' : '#4a4740';
+      const s = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
+      if (P.slot === 'cell') return s(`<path d="M3 24 L29 10 L29 15 L3 29 Z" fill="${P.look === 'stone' ? '#5a6070' : '#8a5a34'}" stroke="#1a1208" stroke-width="1.2"/><path d="M9 23.5 L29 13 M16 20 L29 13.4" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>`);
+      if (P.slot === 'free') return s(`<rect x="6" y="11" width="20" height="15" rx="1" fill="#a8743e" stroke="#1a1208" stroke-width="1.2"/><path d="M6 17h20M12 11v15M20 11v15" stroke="#5a3a1e" stroke-width="1"/>`);
+      const frame = `<rect x="4" y="5" width="24" height="23" fill="${f}" stroke="#1a1208" stroke-width="1.2"/>`;
+      const lines = wood ? '<path d="M4 11h24M4 17h24M4 23h24" stroke="#5a3a1e" stroke-width="0.8"/>' : '<path d="M4 11h24M4 17h24M4 23h24M12 5v6M20 11v6M12 17v6M20 23v5" stroke="#4a4740" stroke-width="0.8"/>';
+      if (P.door) return s(`${frame}<rect x="10" y="10" width="12" height="18" fill="#c08a52" stroke="${d}" stroke-width="1.2"/><circle cx="19" cy="19" r="1" fill="#1a1208"/>`);
+      if (P.window) return s(`${frame}${lines}<rect x="11" y="9" width="10" height="9" fill="#2a3c48" stroke="${d}" stroke-width="1.4"/><path d="M16 9v9M11 13.5h10" stroke="${d}" stroke-width="1"/>`);
+      return s(frame + lines);
+    }
+    function renderBuildBar() {
+      const list = $('build-pieces');
+      list.textContent = '';
+      if (!building) return;
+      BU.ORDER.forEach((type, k) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'bp';
+        b.setAttribute('aria-pressed', String(!building.remove && building.type === type));
+        const short = BU.shortOf(type, inventory);
+        b.classList.toggle('short', !!short);
+        b.title = `${BU.PIECES[type].name}: ${BU.costText(type)} (${k + 1})`;
+        b.innerHTML = `${pieceIcon(type)}<span class="bp-name">${BU.PIECES[type].name}</span><small>${BU.costText(type)}</small><span class="key">${k + 1}</span>`;
+        b.addEventListener('click', () => { pickPiece(type); b.blur(); });
+        list.appendChild(b);
+      });
+      $('build-remove').setAttribute('aria-pressed', String(building.remove));
+      $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone`;
+    }
+    function pickPiece(type) {
+      if (!building) return;
+      building.type = type; building.remove = false; building.turn = 0;
+      renderBuildBar();
+    }
+    function updateBuild() {
+      if (!building) return;
+      if (den.active || playerCombat.dead || travelling) { setBuild(false); return; }
+      if (playerCombat.inCombat()) { setBuild(false); toast('Something is after you: the hammer goes away.'); return; }
+      const dir = camDir();
+      let s = null, why = null, key = '';
+      if (building.remove) {
+        const p = lookedAtPiece() || builds.pick(player.position, dir);
+        if (p) { s = p; key = 'remove:' + p.id; why = builds.removeBlock(p, inventory); }
+        buildHint.textContent = p ? (why || `Take down the ${BU.PIECES[p.type].name.toLowerCase()}: ${BU.costText(p.type)} back. ${touchMode ? 'Tap Place.' : 'Click or press Enter.'}`) : 'Look at something you built to take it down.';
+      } else {
+        s = builds.spot(building.type, player.position, dir, building.turn, groundAt);
+        why = builds.check(s, buildEnv(), inventory);
+        key = `${s.type}:${s.rot}`;
+        buildHint.textContent = why || `${BU.PIECES[s.type].name}: ${BU.costText(s.type)}. ${touchMode ? 'Tap Place to build it here.' : 'Click, Enter or Place to build it here.'}`;
+      }
+      building.spot = s; building.why = why;
+      buildHint.classList.toggle('no', !!why || !s);
+      const mat = building.remove ? ghostNo : why ? ghostNo : ghostOk;
+      if (!s) { if (ghost) ghost.visible = false; return; }
+      if (key !== ghostKey) {
+        if (ghost) scene.remove(ghost);
+        ghost = pieceGroup(Object.assign({}, s, { open: false }), mat);
+        ghost.scale.setScalar(building.remove ? 1.04 : 1);
+        scene.add(ghost);
+        ghostKey = key;
+      }
+      ghost.visible = true;
+      ghost.position.set(s.x, s.y + (building.remove ? -0.02 : 0), s.z);
+      ghost.traverse((o) => { if (o.isMesh) o.material = mat; });
+    }
+    // what you built that the middle of the view is on (within 5 m of you): the piece to take down
+    const ray = new THREE.Raycaster(), rayMid = new THREE.Vector2(0, 0);
+    function lookedAtPiece() {
+      ray.setFromCamera(rayMid, camera);
+      ray.far = 16;
+      const vs = [...pieceVis.values()];
+      for (const h of ray.intersectObjects(vs.map((v) => v.group), true)) {
+        let o = h.object;
+        while (o && !vs.some((v) => v.group === o)) o = o.parent;
+        const v = vs.find((x) => x.group === o);
+        if (v && h.point.distanceTo(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z)) < 5) return v.p;
+      }
+      return null;
+    }
+    function buildHere() {
+      if (!building) return;
+      updateBuild();                       // (where it goes now: the piece, turn and look of this moment, not the last frame's)
+      if (!building || !building.spot) return;
+      if (building.why) { toast(building.why); return; }
+      const swing = CD.weapons.hammer;
+      playerCombat.action = { type: 'attack', style: swing.style, variant: 0, t: 0, hitAt: 0.25, duration: 0.5, atk: null, target: null, fired: false };
+      if (building.remove) {
+        const p = building.spot, why = builds.remove(p, inventory);
+        builds.events.length = 0;
+        if (why) { toast(why); return; }
+        removePieceVis(p);
+        toast(`Taken down: ${BU.costText(p.type)} back in your bag.`);
+      } else {
+        const p = builds.place(building.spot, inventory);
+        builds.events.length = 0;
+        addPieceVis(p);
+      }
+      inventory.events.length = 0;
+      sound.place();
+      afterInventory();
+      ghostKey = '';
+      renderBuildBar();
+      saveGame();
+    }
+    $('build-btn').addEventListener('click', (e) => { setBuild(!building); e.currentTarget.blur(); });
+    $('build-turn').addEventListener('click', (e) => { if (building) building.turn++; e.currentTarget.blur(); });
+    $('build-remove').addEventListener('click', (e) => { if (building) { building.remove = !building.remove; renderBuildBar(); } e.currentTarget.blur(); });
+    $('build-place').addEventListener('click', (e) => { buildHere(); e.currentTarget.blur(); });
+    $('build-done').addEventListener('click', (e) => { setBuild(false); e.currentTarget.blur(); });
+    // keys while the hammer is out (the rest of the keys work as always)
+    function buildKey(code) {
+      if (!building) return false;
+      const k = /^(Digit|Numpad)([1-9])$/.exec(code);
+      if (k && BU.ORDER[+k[2] - 1]) { pickPiece(BU.ORDER[+k[2] - 1]); return true; }
+      if (code === 'KeyQ' || code === 'KeyE') { building.turn += code === 'KeyE' ? 1 : 3; return true; }
+      if (code === 'KeyX') { building.remove = !building.remove; renderBuildBar(); return true; }
+      if (code === 'Enter' || code === 'NumpadEnter') { buildHere(); return true; }
+      if (code === 'Escape' || code === 'KeyB') { setBuild(false); return true; }
+      return false;
+    }
+
+    // ---- a storage crate: what it holds and your bag side by side; tap a row to move it across
+    const crateEl = $('crate');
+    let crateOf = null;
+    function openCrate(p) { crateOf = p; crateEl.hidden = false; openPanel(null); setShop(false); renderCrate(); freeMouse(); }
+    function closeCrate() { if (crateEl.hidden) return; crateEl.hidden = true; crateOf = null; }
+    function crateRow(x, onClick) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'crate-row';
+      b.innerHTML = `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}</span><b>${x.n > 1 ? '×' + x.n : ''}</b>`;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+    function renderCrate() {
+      if (!crateOf) return;
+      const cap = BU.PIECES[crateOf.type].store, inside = $('crate-in'), bagList = $('crate-bag');
+      inside.textContent = ''; bagList.textContent = '';
+      $('crate-count').textContent = `${crateOf.items.length} / ${cap}`;
+      crateOf.items.forEach((x, k) => inside.appendChild(crateRow(x, () => {
+        if (!builds.takeOut(crateOf, inventory, k)) toast(CD.items[crateOf.items[k].id] && inventory.whichOf(crateOf.items[k].id) === 'mats' ? 'Your materials bag is full.' : 'Your bag is full.');
+        inventory.events.length = 0; afterInventory(); renderCrate(); saveGame();
+      })));
+      if (!crateOf.items.length) { const d = document.createElement('p'); d.className = 'crate-empty'; d.textContent = 'Empty. Tap something in your bag to put it here.'; inside.appendChild(d); }
+      // (round 21b: from the bag and the materials bag)
+      for (const which of ['bag', 'mats']) inventory.list(which).forEach((x, k) => {
+        if (CD.items[x.id].kind === 'tool') return;            // (your tools stay with you)
+        bagList.appendChild(crateRow(x, () => {
+          if (!builds.store(crateOf, inventory, k, which)) toast(`The crate is full (${cap} kinds of thing).`);
+          afterInventory(); renderCrate(); saveGame();
+        }));
+      });
+    }
+    $('crate-close').addEventListener('click', () => closeCrate());
+    // Lab tools (round 9): see a dungeon's end without fighting it: its boss falls, the golden chest appears
+    // round 13: the raid: stand at the way into the next guardian's room (everything before it falls),
+    // or fell the guardian you are fighting
+    function nextRaidFight() { return den.raidFights.find((f) => f.boss && !f.boss.dead) || null; }
+    $('lab-raid-next').addEventListener('click', () => {
+      const f = den.active && den.raid ? nextRaidFight() : null;
+      if (!f) { toast(den.active && den.raid ? 'Every guardian is down.' : 'Go into the Sealed Rift first (Travel).'); return; }
+      const D = DUNGEONS[den.id], i = D.rooms.findIndex((r) => r.fight === f.id), room = D.rooms[i], prev = den.roomBefore(i);
+      for (const r of den.rooms) if (r.index < i) for (const m of r.members) if (!m.dead) cw.kill(m, playerCombat);
+      const d = Math.hypot(prev.x - room.x, prev.z - room.z) || 1, ux = (prev.x - room.x) / d, uz = (prev.z - room.z) / d;
+      // (inside its room, near enough that it gets up)
+      const k = Math.max(5, room.r - (f.spec.wake_in || 3.5) - 2.5);
+      teleport([D.origin[0] + room.x + ux * k, D.origin[1] + 0.1, D.origin[2] + room.z + uz * k], Math.atan2(-ux, -uz));
+      toast(`Lab: ${f.spec.name} is right in front of you.`);
+    });
+    // round 14d: the raid's Great Hall (the keeper, the seal)
+    $('lab-raid-hall').addEventListener('click', () => {
+      if (!den.active || !den.raid) { toast('Go into the Sealed Rift first (Travel).'); return; }
+      const D = DUNGEONS[den.id], hub = D.rooms.find((r) => r.kind === 'hub');
+      if (!hub) return;
+      const gate = den.raidFights.find((g) => g.id === 'gatewarden');
+      if (gate && gate.boss && !gate.boss.dead) cw.kill(gate.boss, playerCombat);
+      teleport([D.origin[0] + hub.x, D.origin[1] + 0.1, D.origin[2] + hub.z + hub.d / 2 - 3], Math.PI);
+      toast('Lab: the Great Hall. The keeper is to your right; the sealed stair ahead.');
+    });
+    $('lab-win-boss').addEventListener('click', () => {
+      if (den.active && den.raid) {
+        const f = nextRaidFight();
+        if (!f) { toast('Every guardian is down.'); return; }
+        cw.kill(f.boss, playerCombat);
+        toast(`Lab: ${f.spec.name} falls.`);
+        return;
+      }
+      if (!den.active || !den.chief || den.chief.dead) { toast(den.active ? 'The boss is already down.' : 'Go into a dungeon first (Travel).'); return; }
+      cw.kill(den.chief, playerCombat);
+      // and stand you in the hall, a few steps in front of where the chest will be
+      const D = DUNGEONS[den.id], c = D.chest;
+      if (c) teleport([D.origin[0] + c.pos[0] - Math.sin(c.yaw + Math.PI) * 5.5, D.origin[1] + 0.1, D.origin[2] + c.pos[2] - Math.cos(c.yaw + Math.PI) * 5.5], c.yaw + Math.PI);
+      toast('Lab: the boss falls. Its golden chest is in front of you.');
+    });
+    // Lab tools (2026-10-26): the beast at the bottom of the dungeon
+    function lairOf(D) {
+      const lair = D.rooms.find((r) => r.kind === 'lair'), prev = D.rooms[D.rooms.indexOf(lair) - 1];
+      const d = Math.hypot(prev.x - lair.x, prev.z - lair.z) || 1, ux = (prev.x - lair.x) / d, uz = (prev.z - lair.z) / d;
+      return { lair, ux, uz };
+    }
+    $('lab-to-beast').addEventListener('click', () => {
+      if (!den.active || !den.beast) { toast(den.active ? 'This dungeon has no beast.' : 'Go into a dungeon first (Travel).'); return; }
+      for (const room of den.rooms) for (const m of room.members) if (!m.dead && m !== den.beast) cw.kill(m, playerCombat);
+      const D = DUNGEONS[den.id], { lair, ux, uz } = lairOf(D);
+      const x = lair.x + ux * (lair.r + 2), z = lair.z + uz * (lair.r + 2);
+      teleport([D.origin[0] + x, D.origin[1] + 0.1, D.origin[2] + z], Math.atan2(-ux, -uz));
+      toast(`Lab: every bandit is down. ${den.beast.name}'s lair is right in front of you.`);
+    });
+    $('lab-beast-p2').addEventListener('click', () => {
+      const b = den.active && den.beast;
+      if (!b || b.dead) { toast(den.active ? 'The beast is down already.' : 'Go into a dungeon first (Travel).'); return; }
+      if (b.state === 'neutral') cw.becomeHostile(b, playerCombat);
+      b.health = Math.min(b.health, Math.floor(b.maxHealth * b.bossFight.spec.phases[1].at) - 1);
+      toast(`Lab: ${b.name} drops under half its health: the second phase. (Stay in the lair or it goes back to its bed.)`);
+    });
+    // round 13: the world boss you are nearest (within 80 m)
+    function nearWorldBoss() {
+      const fs = worldBosses.fights.filter((f) => f.boss && !f.boss.dead);
+      fs.sort((a, b) => Math.hypot(a.boss.ch.position.x - player.position.x, a.boss.ch.position.z - player.position.z) -
+        Math.hypot(b.boss.ch.position.x - player.position.x, b.boss.ch.position.z - player.position.z));
+      const f = fs[0];
+      return f && Math.hypot(f.boss.ch.position.x - player.position.x, f.boss.ch.position.z - player.position.z) < 80 ? f : null;
+    }
+    $('lab-wboss-p2').addEventListener('click', () => {
+      const f = nearWorldBoss();
+      if (!f) { toast('Go to a world boss first (Travel: World bosses).'); return; }
+      const b = f.boss;
+      if (b.state === 'neutral') cw.becomeHostile(b, playerCombat);
+      b.health = Math.min(b.health, Math.floor(b.maxHealth * f.spec.phases[1].at) - 1);
+      toast(`Lab: ${b.name} drops under ${Math.round(f.spec.phases[1].at * 100)}% of its health: the second phase.`);
+    });
+    $('lab-win-wboss').addEventListener('click', () => {
+      const f = nearWorldBoss();
+      if (!f) { toast('Go to a world boss first (Travel: World bosses).'); return; }
+      cw.kill(f.boss, playerCombat);
+      toast(`Lab: ${f.boss.name} falls. Its loot lies where it fell.`);
+    });
+    $('lab-win-beast').addEventListener('click', () => {
+      const b = den.active && den.beast;
+      if (!b || b.dead) { toast(den.active ? 'The beast is down already.' : 'Go into a dungeon first (Travel).'); return; }
+      cw.kill(b, playerCombat);
+      const D = DUNGEONS[den.id], c = D.beast_chest;
+      if (c) teleport([D.origin[0] + c.pos[0] - Math.sin(c.yaw + Math.PI) * 5.5, D.origin[1] + 0.1, D.origin[2] + c.pos[2] - Math.cos(c.yaw + Math.PI) * 5.5], c.yaw + Math.PI);
+      toast(`Lab: ${b.name} falls. Its golden chest is in front of you.`);
+    });
+    $('map-btn').addEventListener('click', (e) => { setWorldMap(wmEl.hidden); e.currentTarget.blur(); });
+    if ($('wm-switch')) $('wm-switch').addEventListener('click', (e) => { wmView = wmFrontier() ? 'land' : 'frontier'; drawWorldMap(); renderWorldList(); e.currentTarget.blur(); });
+    mmCanvas.parentElement.addEventListener('click', () => setWorldMap(true));
+    let wmTimer = 0;
+    // Round 20: walking into a natural barrier says what it is and to go round (once in a while, not every bump).
+    const barHint = { at: -1e9, kind: null };
+    function barrierHint() {
+      if (!frontier || !frontier.barriers.length) return;
+      const p = player.position, b = frontier.barrierAt(p.x, p.z);
+      if (!b || b.depth < -0.6) return;
+      const kind = frontier.barriers[b.b].kind, K = frontier.barKinds[kind], now = performance.now() / 1000;
+      if (!K || (now - barHint.at < 25 && barHint.kind === kind)) return;
+      barHint.at = now;
+      barHint.kind = kind;
+      toast(K.hint);
+    }
+    // Finding places as you come near (world.js Atlas): say so, count it for quests that send you
+    // there, and get up again at an area's pass after a fall out there.
+    function updateAtlas(dt) {
+      atlas.update(player.position, dt);
+      for (const ev of atlas.events) {
+        if (ev.what === 'found') {
+          const pl = ev.place;
+          if (pl.territory) toast(`${pl.name}: ${pl.blurb}`);                // (round 19: whose ground you walked onto)
+          else toast(`Found: ${pl.name}${pl.levels ? ` (levels ${pl.levels.join('-')})` : ''}. It is on your map (M).`);
+          sound.quest(false);
+        } else if (ev.what === 'area') {
+          cw.respawnPoint = landRespawn(player.position);
+          if (ev.area) setTimeout(() => toast(`${ev.area.name}: levels ${ev.area.levels.join(' to ')}. ${ev.area.blurb}`), 300);
+        }
+      }
+      atlas.events.length = 0;
+      barrierHint(dt);
+      for (const id of atlas.near) questLog.onReach(id);
+      if (questLog.events.length) afterQuest();
+      // a tracked quest that is handed in: follow the next one of its chain, else nothing
+      if (atlas.tracked && atlas.tracked.startsWith('quest:') && questLog.stage(atlas.tracked.slice(6)) === 'done') {
+        const q = CD.quests[atlas.tracked.slice(6)];
+        const next = q && q.line ? questLog.tracked().find((t) => CD.quests[t.id].line === q.line) : null;
+        atlas.track(next ? 'quest:' + next.id : null);
+      }
+    }
+    // The marker in the world: over what you track, with its distance (at the screen's edge when it is behind you).
+    const trackEl = $('track-mark'), trackLabel = $('track-label');
+    let trackHtml = '';
+    function updateTrackMark() {
+      const t = den.active ? null : trackTarget();
+      if (!t) { trackEl.hidden = true; return; }
+      const d = Math.hypot(t.x - player.position.x, t.z - player.position.z);
+      if (d < 6) { trackEl.hidden = true; return; }
+      const y = world.groundY(t.x, t.z) + 3.2;
+      p3.set(t.x, y, t.z).project(camera);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      let x = (p3.x * 0.5 + 0.5) * w, yy = (-p3.y * 0.5 + 0.5) * h;
+      const behind = p3.z > 1;
+      if (behind) { x = w - x; yy = h - 60; }
+      const pad = 40, cx = Math.min(w - pad, Math.max(pad, x)), cy = Math.min(h - 70, Math.max(70, yy));
+      trackEl.hidden = false;
+      trackEl.classList.toggle('edge', behind || cx !== x || cy !== yy);
+      trackEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -100%)`;
+      const html = `${t.label}<small>${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'}</small>`;
+      if (html !== trackHtml) { trackHtml = html; trackLabel.innerHTML = html; }
+    }
+
+    // ---------------------------------------------------------------- faux atmospherics
+    // Drifting pollen round the camera, fireflies by the pond and the forest edge, light that dims
+    // as clouds pass, wind in the plants (see `swaying`), and a soft soundscape (WebAudio, no files):
+    // wind, birdsong near the birds, the Bellkites' bell-like calls, coins, armour, a drink.
+    const MOTES = coarse ? 150 : 300, MOTE_BOX = 34;
+    const motePos = new Float32Array(MOTES * 3), moteSeed = new Float32Array(MOTES);
+    for (let i = 0; i < MOTES; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * MOTE_BOX; motePos[i * 3 + 1] = Math.random() * 9; motePos[i * 3 + 2] = (Math.random() - 0.5) * MOTE_BOX;
+      moteSeed[i] = Math.random() * 100;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: srgb([1.0, 0.93, 0.72]), size: 0.06, transparent: true,
+      opacity: 0.6, depthWrite: false, sizeAttenuation: true }));
+    motes.frustumCulled = false;
+    scene.add(motes);
+    const moteCentre = new THREE.Vector3();
+    function updateMotes(dt, t) {
+      const c = camera.position, h = MOTE_BOX / 2;
+      moteCentre.set(c.x, 0, c.z);
+      const ground = world.groundY(c.x, c.z);
+      for (let i = 0; i < MOTES; i++) {
+        const k = i * 3, sd = moteSeed[i];
+        motePos[k] += (0.35 + 0.25 * Math.sin(t * 0.3 + sd)) * dt;                      // the breeze carries them east
+        motePos[k + 1] += 0.12 * Math.sin(t * 0.8 + sd * 1.7) * dt;
+        motePos[k + 2] += 0.2 * Math.cos(t * 0.5 + sd) * dt;
+        // keep them in a box that follows the camera
+        let x = motePos[k] - c.x, z = motePos[k + 2] - c.z;
+        if (x > h) motePos[k] -= MOTE_BOX; else if (x < -h) motePos[k] += MOTE_BOX;
+        if (z > h) motePos[k + 2] -= MOTE_BOX; else if (z < -h) motePos[k + 2] += MOTE_BOX;
+        const y = motePos[k + 1] - ground;
+        if (y > 9) motePos[k + 1] -= 9; else if (y < 0.2) motePos[k + 1] += 8.5;
+        x = 0; z = 0;
+      }
+      moteGeo.attributes.position.needsUpdate = true;
+    }
+    // Fireflies: a few dozen warm sparks that blink near the water and under the forest edge.
+    const FLIES = 70;
+    const flyPos = new Float32Array(FLIES * 3), flyCol = new Float32Array(FLIES * 3), flyHome = [];
+    const pond = (ENV.water && ENV.water[0]) || { x: -62, z: 6, r: 11, y: -0.45 };
+    for (let i = 0; i < FLIES; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const atPond = i < 40;
+      const r = atPond ? pond.r * (0.9 + Math.random() * 0.7) : 8 + Math.random() * 30;
+      const x = atPond ? pond.x + Math.cos(a) * r : -48 - Math.random() * 30, z = atPond ? pond.z + Math.sin(a) * r : -40 + Math.random() * 80;
+      flyHome.push([x, world.groundY(x, z) + 0.5 + Math.random() * 1.6, z, Math.random() * 10]);
+    }
+    const flyGeo = new THREE.BufferGeometry();
+    flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos, 3));
+    flyGeo.setAttribute('color', new THREE.BufferAttribute(flyCol, 3));
+    const flies = new THREE.Points(flyGeo, new THREE.PointsMaterial({ size: 0.13, vertexColors: true, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    flies.frustumCulled = false;
+    scene.add(flies);
+    function updateFlies(t) {
+      for (let i = 0; i < FLIES; i++) {
+        const [x, y, z, sd] = flyHome[i];
+        flyPos[i * 3] = x + Math.sin(t * 0.37 + sd) * 1.2;
+        flyPos[i * 3 + 1] = y + Math.sin(t * 0.61 + sd * 2) * 0.4;
+        flyPos[i * 3 + 2] = z + Math.cos(t * 0.29 + sd) * 1.2;
+        const glow = Math.pow(Math.max(0, Math.sin(t * 1.3 + sd * 3)), 6) * 0.9 + 0.08;
+        flyCol[i * 3] = 1.0 * glow; flyCol[i * 3 + 1] = 0.78 * glow; flyCol[i * 3 + 2] = 0.32 * glow;
+      }
+      flyGeo.attributes.position.needsUpdate = true;
+      flyGeo.attributes.color.needsUpdate = true;
+    }
+    // Clouds passing over: the sun dims and brightens slowly (two slow waves, never fully gone).
+    const SUN_BASE = sun.intensity;
+    function updateClouds(t) {
+      const c = 0.5 + 0.5 * Math.sin(t * 0.045) * Math.sin(t * 0.071 + 1.3);
+      const shade = 1 - 0.28 * Math.pow(c, 3);
+      sun.intensity = inDenLook ? 0 : SUN_BASE * shade;           // no sun in the cave
+      wind.strength.value = 0.85 + 0.6 * Math.max(0, Math.sin(t * 0.13) * Math.sin(t * 0.051 + 2));
+    }
+
+    // Sound (starts on the first click or key press: browsers block sound before that).
+    // Three groups, each with its own volume in Settings → Sound, under one master volume:
+    // world (wind, birds, the Bellkites' bells), creatures (growls, the boss) and effects
+    // (hits, coins, armour, drinks).
+    // (round 14: Music, and Voices: the lines read aloud, which don't go through these groups)
+    const SOUND_GROUPS = [['master', 'Master'], ['world', 'Wind and birds'], ['creatures', 'Creatures'], ['effects', 'Hits and items'],
+      ['music', 'Music'], ['voice', 'Voices']];
+    const sound = (function () {
+      const cfg = loadSound();
+      let ctx = null, birdsAt = 0, hitAt = 0, dripAt = 0;
+      const bus = {};
+      let music = null, musicId = null;              // round 14: the music player (music.js) and what it plays
+      const director = new MU.Director();
+      function start() {
+        if (ctx || !cfg.on) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try { ctx = new AC(); } catch (e) { return; }
+        bus.master = ctx.createGain(); bus.master.connect(ctx.destination);
+        for (const [k] of SOUND_GROUPS.slice(1)) { bus[k] = ctx.createGain(); bus[k].connect(bus.master); }
+        bus.wind = ctx.createGain(); bus.wind.gain.value = 0; bus.wind.connect(bus.world);
+        applyVolumes();
+        // wind: soft filtered noise whose loudness follows the gusts
+        const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) { last = last * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = last * 6; }
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 420; band.Q.value = 0.6;
+        src.connect(band); band.connect(bus.wind);
+        src.start();
+        try { music = new MU.Player(ctx, bus.music); } catch (e) { music = null; }
+      }
+      // volume curve: the slider is linear, ears are not
+      function applyVolumes() {
+        if (!ctx) return;
+        bus.master.gain.value = 0.7 * Math.pow(cfg.master, 2);
+        for (const [k] of SOUND_GROUPS.slice(1)) bus[k].gain.value = Math.pow(cfg[k], 2) * 1.25;
+      }
+      function tone(group, freq, time, dur, vol, type = 'sine', slide = 0) {
+        if (!ctx || !cfg.on) return;
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, time);
+        if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * slide), time + dur);
+        g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(vol, time + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+        o.connect(g); g.connect(bus[group]); o.start(time); o.stop(time + dur + 0.05);
+      }
+      function birdsong(vol) {
+        const t0 = ctx.currentTime + 0.05, base = 2600 + Math.random() * 1400, notes = 3 + Math.floor(Math.random() * 5);
+        for (let k = 0; k < notes; k++) tone('world', base * (0.85 + Math.random() * 0.4), t0 + k * (0.09 + Math.random() * 0.06), 0.08, vol, 'sine', 1.25);
+      }
+      const near = (at) => Math.hypot(at.x - player.position.x, at.z - player.position.z);
+      const ready = () => ctx && cfg.on;
+      return {
+        start,
+        cfg,
+        setOn(on) {
+          cfg.on = on; storeSound(cfg);
+          if (on) { start(); if (ctx && ctx.state === 'suspended') ctx.resume(); } else if (ctx) ctx.suspend();
+          syncSoundPanel();
+        },
+        toggle() { this.setOn(!cfg.on); toast(cfg.on ? 'Sound on' : 'Sound off'); },
+        // round 14b: quiet while the game is hidden (another app on a phone), back when you return
+        hidden(h) {
+          if (!ctx) return;
+          try { if (h) { ctx.suspend(); if (window.speechSynthesis) window.speechSynthesis.cancel(); } else if (cfg.on) ctx.resume(); } catch (e) { /* nothing to do */ }
+        },
+        setVolume(group, v) { cfg[group] = Math.min(1, Math.max(0, v)); storeSound(cfg); applyVolumes(); },
+        update(t) {
+          if (!ready()) return;
+          // round 14: the music for where you are (a fight, a boss, the raid, a dungeon, a town, the area)
+          if (music) {
+            const id = cfg.music > 0 ? director.update(musicState(), t) : null;
+            if (id !== musicId) { music.play(id); musicId = id; }
+            music.update();
+          }
+          if (inDenLook) {                     // in the cave: hardly any wind, water dripping now and then
+            bus.wind.gain.setTargetAtTime(0.01, ctx.currentTime, 0.8);
+            if (t > dripAt) {
+              dripAt = t + 1.4 + Math.random() * 4;
+              const t0 = ctx.currentTime, f = 1300 + Math.random() * 700;
+              tone('world', f, t0, 0.14, 0.022, 'sine', 0.45);
+              tone('world', f * 0.5, t0 + 0.05, 0.3, 0.008, 'sine', 0.7);
+            }
+            return;
+          }
+          bus.wind.gain.setTargetAtTime(0.05 + 0.09 * (wind.strength.value - 0.85), ctx.currentTime, 0.8);
+          // birds sing more where the songbirds and forest are
+          if (t > birdsAt) {
+            birdsAt = t + 1.2 + Math.random() * 3.5;
+            let d = Infinity;
+            for (const cr of wilds.critters) if (cr.species === 'songbird') d = Math.min(d, near(cr.pos));
+            birdsong(d < 60 ? 0.05 * (1 - d / 60) + 0.008 : 0.006);
+          }
+        },
+        get musicId() { return musicId; },
+        bell(at) {
+          if (!ready()) return;
+          const vol = 0.09 * Math.max(0.08, 1 - near(at) / 150);
+          const t0 = ctx.currentTime + 0.02, f = 480 + Math.random() * 120;
+          tone('world', f, t0, 2.4, vol); tone('world', f * 2.76, t0, 1.2, vol * 0.35); tone('world', f * 5.4, t0, 0.6, vol * 0.15);
+        },
+        // round 14: stepping through a portal: a rising rush of air and a soft rising pair of notes
+        portal(raid) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, len = Math.floor(ctx.sampleRate * 1.2), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+          const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+          src.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.6;
+          f.frequency.setValueAtTime(240, t0); f.frequency.exponentialRampToValueAtTime(2200, t0 + 0.7); f.frequency.exponentialRampToValueAtTime(500, t0 + 1.15);
+          g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.15);
+          src.connect(f); f.connect(g); g.connect(bus.effects); src.start(t0); src.stop(t0 + 1.2);
+          const base = raid ? 175 : 262;
+          tone('effects', base, t0 + 0.05, 1.1, 0.03, 'sine', 2.0); tone('effects', base * 1.5, t0 + 0.15, 0.95, 0.02, 'sine', 2.0);
+        },
+        coin() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 1800, t0, 0.12, 0.05, 'triangle'); tone('effects', 2600, t0 + 0.07, 0.18, 0.04, 'triangle'); } },
+        equip(set) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime;
+          if (set === 'leather') tone('effects', 160, t0, 0.15, 0.08, 'triangle', 0.6);
+          else { tone('effects', set === 'steel' ? 900 : 620, t0, 0.35, 0.05, 'square', 0.9); tone('effects', 220, t0, 0.12, 0.06, 'triangle'); }
+        },
+        drink() { if (ready()) { const t0 = ctx.currentTime; for (let k = 0; k < 3; k++) tone('effects', 330 + k * 40, t0 + k * 0.13, 0.1, 0.04, 'sine', 0.7); } },
+        // a short knock for a hit you land, a lower thud for one you take (at most ~12 a second)
+        hit(mine, crit) {
+          if (!ready() || ctx.currentTime < hitAt) return;
+          hitAt = ctx.currentTime + 0.08;
+          const t0 = ctx.currentTime;
+          if (mine) { tone('effects', crit ? 300 : 220, t0, 0.09, crit ? 0.09 : 0.06, 'triangle', 0.5); }
+          else { tone('effects', 120, t0, 0.16, 0.09, 'sine', 0.55); tone('effects', 70, t0, 0.2, 0.06, 'triangle', 0.8); }
+        },
+        // round 16: an axe in wood, a pick on stone, a tree coming down, a piece set in place (or a door)
+        chop() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 170, t0, 0.13, 0.08, 'triangle', 0.5); tone('effects', 95, t0, 0.18, 0.05, 'sine', 0.6); } },
+        chip() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 1250, t0, 0.07, 0.035, 'square', 0.4); tone('effects', 480, t0, 0.12, 0.05, 'triangle', 0.5); } },
+        smash() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 240, t0, 0.08, 0.07, 'square', 0.35); tone('effects', 130, t0 + 0.03, 0.2, 0.07, 'triangle', 0.5); tone('effects', 620, t0 + 0.05, 0.06, 0.03, 'square', 0.4); } },
+        fall() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 66, t0 + 0.6, 0.7, 0.11, 'sine', 0.7); tone('effects', 120, t0 + 0.62, 0.3, 0.05, 'triangle', 0.6); } },
+        place() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 230, t0, 0.1, 0.07, 'triangle', 0.5); tone('effects', 150, t0 + 0.09, 0.12, 0.06, 'triangle', 0.5); } },
+        growl(at) { if (ready()) tone('creatures', 95, ctx.currentTime, 0.6, 0.07 * (at ? Math.max(0.2, 1 - near(at) / 40) : 1), 'sawtooth', 0.7); },
+        bellow(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, v = 0.11 * Math.max(0.25, 1 - near(at) / 70);
+          tone('creatures', 70, t0, 1.4, v, 'sawtooth', 0.75); tone('creatures', 105, t0 + 0.05, 1.2, v * 0.6, 'sawtooth', 0.7);
+        },
+        thump(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, v = 0.16 * Math.max(0.2, 1 - near(at) / 50);
+          tone('creatures', 55, t0, 0.5, v, 'sine', 0.6); tone('creatures', 140, t0, 0.15, v * 0.6, 'triangle', 0.4);
+        },
+        warn() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 440, t0, 0.12, 0.035, 'square', 1.0); tone('effects', 440, t0 + 0.16, 0.12, 0.035, 'square', 1.0); } },
+        // a bandit's shout (the Sandscars waking, their chief)
+        shout(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, v = 0.06 * Math.max(0.3, 1 - near(at) / 40);
+          tone('creatures', 210, t0, 0.32, v, 'sawtooth', 1.25); tone('creatures', 260, t0 + 0.13, 0.28, v * 0.7, 'sawtooth', 0.8);
+        },
+        levelUp() {
+          if (!ready()) return;
+          const t0 = ctx.currentTime;
+          [392, 523, 659, 784, 1047].forEach((f, k) => { tone('effects', f, t0 + k * 0.09, 0.7, 0.05, 'triangle'); tone('effects', f * 2, t0 + k * 0.09, 0.4, 0.012, 'sine'); });
+        },
+        quest(done) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, notes = done ? [523, 659, 784, 1047] : [587, 784];
+          notes.forEach((f, k) => { tone('effects', f, t0 + k * 0.11, 0.5, 0.05, 'triangle'); tone('effects', f * 2, t0 + k * 0.11, 0.3, 0.012, 'sine'); });
+        },
+      };
+    })();
+    // Settings → Sound: the on switch and a slider per group.
+    const sndOn = $('snd-on');
+    const volumeInputs = {};
+    for (const [k, label] of SOUND_GROUPS) {
+      const wrap = document.createElement('div');
+      wrap.className = 'slider';
+      wrap.innerHTML = `<label for="vol-${k}">${label}</label><output id="vol-${k}-o" for="vol-${k}"></output>` +
+        `<input type="range" id="vol-${k}" min="0" max="100" step="5">`;
+      $('volumes').appendChild(wrap);
+      const range = wrap.querySelector('input'), out = wrap.querySelector('output');
+      range.addEventListener('input', () => {
+        sound.setVolume(k, range.value / 100);
+        out.textContent = range.value + '%';
+        sound.start();
+        if (k === 'effects' || k === 'master') sound.coin();
+      });
+      if (k === 'voice') range.addEventListener('change', () => voice.speak('veyli_villager', 'Like this, then.', 'veyli_male'));   // (round 14)
+      volumeInputs[k] = { range, out };
+    }
+    function syncSoundPanel() {
+      sndOn.checked = sound.cfg.on;
+      for (const [k] of SOUND_GROUPS) {
+        const v = Math.round(sound.cfg[k] * 100);
+        volumeInputs[k].range.value = v;
+        volumeInputs[k].out.textContent = v + '%';
+        volumeInputs[k].range.disabled = !sound.cfg.on;
+      }
+    }
+    sndOn.addEventListener('change', () => sound.setOn(sndOn.checked));
+    syncSoundPanel();
+    window.addEventListener('pointerdown', () => sound.start(), { once: false, passive: true });
+    window.addEventListener('keydown', () => sound.start(), { passive: true });
+    function handleWildEvents() {
+      for (const ev of wilds.events) if (ev.type === 'critter' && ev.what === 'bell') sound.bell(ev.at);
+      wilds.events.length = 0;
+    }
+
+    // Round 14 (owner, 2026-10-27: "make the music a bit better"): what the music should fit
+    // (music.js pickTheme): the menu, the Shade, a boss, a fight, the raid, a dungeon, a town, the area.
+    function musicState() {
+      const p = player.position, D = den.active ? DUNGEONS[den.id] : null;
+      const place = den.active ? null : WD.placeAt(p.x, p.z), area = den.active ? null : WD.areaAt(p.x, p.z);
+      const boss = bossActive && !bossActive.dead ? (bossActive.bossFight ? bossActive.bossFight.id : bossActive.id) : null;
+      const fighting = mode === 'play' && !playerCombat.dead && cw.combatants.some((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat && !o.isDummy);
+      return { mode: travelling ? 'play' : mode, shade: boss === 'the_shade', boss: !!boss, fighting, raid: !!(D && D.raid), inDungeon: den.active,
+        town: !!(place && (place.kind === 'town' || place.kind === 'camp')), area: area ? area.id : null };
+    }
+
+    // Round 14 (owner, 2026-10-27: "main story quests might have a bit of voiceover here and there"):
+    // some lines are read aloud by the browser's own speech voices (none in some browsers: then
+    // nothing is said). Each speaker has a pitch and a rate (story_events_data.py VOICES); Settings →
+    // Sound → Voices sets the loudness (0: none).
+    const voice = (function () {
+      const synth = window.speechSynthesis;
+      let voices = [];
+      const load = () => { try { voices = synth ? synth.getVoices() : []; } catch (e) { voices = []; } };
+      if (synth) { load(); try { synth.addEventListener('voiceschanged', load); } catch (e) { /* older browsers */ } }
+      const FEMALE = /female|woman|zira|susan|samantha|victoria|karen|moira|tessa|fiona|hazel|serena|libby|sonia|aria|jenny|kate|emma/i;
+      const MALE = /\bmale|\bman\b|david|mark|daniel|alex|fred|george|guy|ryan|thomas|oliver|arthur|james|brian/i;
+      function pick(gender, seed) {
+        const en = voices.filter((v) => /^en/i.test(v.lang));
+        const pool = en.length ? en : voices;
+        if (!pool.length) return null;
+        const want = gender === 'female' ? pool.filter((v) => FEMALE.test(v.name)) : gender === 'male' ? pool.filter((v) => MALE.test(v.name) && !FEMALE.test(v.name)) : [];
+        const list = want.length ? want : pool;
+        return list[seed % list.length];
+      }
+      return {
+        speak(who, text, base = '') {
+          if (!synth || !sound.cfg.on || !(sound.cfg.voice > 0) || !text) return false;
+          const P = (CD.story.voices || {})[who] || {};
+          const gender = P.gender && P.gender !== 'any' ? P.gender : /female/.test(base) ? 'female' : 'male';
+          try {
+            synth.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            const seed = [...String(who)].reduce((a, c) => a + c.charCodeAt(0), 0);
+            const v = pick(gender, seed);
+            if (v) u.voice = v;
+            u.pitch = P.pitch || 1; u.rate = P.rate || 1;
+            u.volume = Math.min(1, sound.cfg.voice * Math.max(0.3, sound.cfg.master) * 1.1);
+            synth.speak(u);
+            return true;
+          } catch (e) { return false; }
+        },
+        stop() { try { if (synth) synth.cancel(); } catch (e) { /* nothing to stop */ } },
+      };
+    })();
+
+    // ---------------------------------------------------------------- storytelling (round 14, story.js)
+    // Owner, 2026-10-27: "Add a bit of story telling in parts. Events that make up a bit of a story.
+    // people saying things, bad guys giving up when they see a golden weapon stuff like that."
+    // Townsfolk and traders say things as you pass; bandits shout, and give up before a golden weapon
+    // (combat.js); small scenes play out at their places (story.js, story_events_data.py).
+    const barks = new STY.Barks(cw.random);
+    const STORY_PLACES = {}, STORY_MOUTHS = {};
+    for (const p of (WD.W.home || []).concat(WD.W.places || [])) STORY_PLACES[p.id] = { x: p.pos[0], z: p.pos[1] };
+    for (const b of WD.W.world_bosses || []) STORY_PLACES['wboss:' + b.id] = { x: b.pos[0], z: b.pos[2] };
+    for (const [id, D] of Object.entries(DUNGEONS)) if (D.mouth) STORY_MOUTHS[id] = { x: D.mouth.out[0], z: D.mouth.out[2], yaw: D.mouth.out_yaw };
+    const story = new STY.Story({ places: STORY_PLACES, mouths: STORY_MOUTHS, random: cw.random });
+    const storyCast = new Map();       // '<event>:<who>' -> actor (people put in for a scene)
+    const storyFoes = new Map();       // event -> its foes (combatants)
+    const HOME_FOLK = { nymari_villager: 'dig_camp', keth_villager: 'dig_camp' };
+    let folkBarkAt = 0, banditBarkAt = 0, storyTick = 0;
+    function mainDone() {
+      const out = new Set();
+      for (const [id, q] of Object.entries(CD.quests)) if (q.main && questLog.stage(id) === 'done') out.add(id);
+      return out;
+    }
+    // A person who stands at a spot (and turns to you when you are near, unless `still`).
+    function Stand(home, facing, still) {
+      return {
+        updateIntent(ch) {
+          const d = V.sub(home, ch.position); d.y = 0;
+          if (V.len(d) > 0.3) { ch.setMoveInput(V.scale(V.norm(d), 0.4), false); return; }
+          ch.setMoveInput(V.make(), false);
+          const to = V.sub(player.position, ch.position);
+          ch.setFaceDirection(!still && Math.hypot(to.x, to.z) < 6 ? to : facing);
+        },
+      };
+    }
+    // A person walking (running, `run`) to a point, or to you ('player'); `actor.arrived` once there.
+    function Walker(actor, to, run) {
+      return {
+        updateIntent(ch) {
+          const goal = to === 'player' ? player.position : to;
+          const d = V.sub(goal, ch.position); d.y = 0;
+          if (V.len(d) < (to === 'player' ? 2.3 : 0.8)) {
+            ch.setMoveInput(V.make(), false);
+            actor.arrived = true;
+            ch.setFaceDirection(V.sub(player.position, ch.position));
+            return;
+          }
+          ch.setMoveInput(V.norm(d), run);
+        },
+      };
+    }
+    function castPerson(cmd) {
+      const c = cmd.spec, base = MODEL.bases[c.base] ? c.base : 'human_male';
+      const pos = [cmd.x, world.groundY(cmd.x, cmd.z) + 0.05, cmd.z];
+      const race = MODEL.bases[base].race;
+      const def = Object.assign({}, S.DEFINITIONS[race + '_villager'] || S.DEFINITIONS.wanderer, { id: cmd.ev + ':' + c.id });
+      const facing = V.make(Math.sin(cmd.yaw), 0, Math.cos(cmd.yaw));
+      const ch = new S.GameCharacter(def, pos, null);
+      const actor = { ch, vis: null, anim: null, prev: V.copy(ch.position), look: null, story: { ev: cmd.ev, who: c.id, name: c.name, base } };
+      ch.controller = Stand(V.make(...pos), facing, !!c.face);
+      ch.facingYaw = cmd.yaw;
+      world.characters.push(ch);
+      actors.push(actor);
+      actorByCh.set(ch, actor);
+      setLook(actor, { base, skin: c.skin || 0, armour: Object.assign({}, c.wear || {}) });
+      storyCast.set(cmd.ev + ':' + c.id, actor);
+    }
+    function uncast(key) {
+      const actor = storyCast.get(key);
+      if (!actor) return;
+      world.removeCharacter(actor.ch);
+      scene.remove(actor.vis.root);
+      if (actors.indexOf(actor) >= 0) actors.splice(actors.indexOf(actor), 1);
+      actorByCh.delete(actor.ch);
+      storyCast.delete(key);
+    }
+    function speakerOf(ev, who) {
+      if (who.startsWith('foe')) { const f = (storyFoes.get(ev) || [])[+who.slice(3)]; return f && !f.dead ? f : null; }
+      return storyCast.get(ev + ':' + who) || null;
+    }
+    function storyDo(cmd) {
+      const E = CD.story.events.find((e) => e.id === cmd.ev) || {};
+      if (cmd.do === 'cast') castPerson(cmd);
+      else if (cmd.do === 'foes') {
+        const group = [];
+        for (const f of cmd.list) {
+          const c = cw.spawn(f.id, [f.x, world.groundY(f.x, f.z) + 0.05, f.z], { yaw: f.yaw, leash: 24, despawn: true, group, level: cmd.level });
+          c.story = cmd.ev;
+          group.push(c);
+        }
+        storyFoes.set(cmd.ev, group);
+        handleCombatEvents();
+      } else if (cmd.do === 'fight') {
+        for (const f of storyFoes.get(cmd.ev) || []) if (!f.dead && f.state === 'neutral') cw.becomeHostile(f, playerCombat);
+        handleCombatEvents();
+      } else if (cmd.do === 'say') {
+        const who = speakerOf(cmd.ev, cmd.who);
+        if (!who) return;
+        const foe = !!who.ch && !who.vis && who.profile;
+        const name = foe ? who.name : (who.story && who.story.name) || '';
+        bubble(who, cmd.text, name, cmd.time, foe ? 'foe' : '');
+        if (cmd.voice) voice.speak(cmd.who, cmd.text, who.story ? who.story.base : '');
+      } else if (cmd.do === 'give') {
+        const by = [...storyCast.entries()].find(([k]) => k.startsWith(cmd.ev + ':')), at = by ? by[1].ch.position : player.position;
+        const items = (cmd.reward.items || []).map((id) => ({ id }));
+        pickups.drop(V.make(at.x + 0.6, at.y, at.z + 0.6), { coins: cmd.reward.coins || 0, items }, cw.time, 300);
+        note('A gift: it lies at their feet');
+      } else if (cmd.do === 'walk') {
+        const actor = storyCast.get(cmd.ev + ':' + cmd.who);
+        if (actor) { actor.arrived = false; actor.ch.controller = Walker(actor, 'player', true); }
+      } else if (cmd.do === 'leave') {
+        // the people walk off, away from you (taken out when you are far, or a little later)
+        for (const [key, actor] of storyCast) {
+          if (!key.startsWith(cmd.ev + ':')) continue;
+          const a = actor.ch.position, away = V.sub(a, player.position); away.y = 0;
+          const dir = V.len(away) > 0.1 ? V.norm(away) : V.make(1, 0, 0);
+          actor.ch.controller = Walker(actor, V.add(a, V.scale(dir, 30)), false);
+        }
+      } else if (cmd.do === 'done') {
+        if (E.kind === 'scene' && (E.foes || []).length) sound.quest(true);
+      } else if (cmd.do === 'gone') {
+        for (const key of [...storyCast.keys()]) if (key.startsWith(cmd.ev + ':')) uncast(key);
+        for (const f of storyFoes.get(cmd.ev) || []) if (!f.dead && cw.combatants.indexOf(f) >= 0) cw.remove(f);
+        storyFoes.delete(cmd.ev);
+        handleCombatEvents();
+      }
+    }
+    function updateStory(dt) {
+      storyTick += dt;
+      if (storyTick < 0.1 || mode !== 'play' || travelling) return;
+      const step = storyTick;
+      storyTick = 0;
+      const area = WD.areaAt(player.position.x, player.position.z);
+      const ctx = { x: player.position.x, z: player.position.z, level: progress.level, done: mainDone(), inDungeon: den.active,
+        fighting: playerCombat.inCombat ? playerCombat.inCombat() : playerCombat.engaged, area: area ? area.id : null, now: cw.time,
+        wbossDown: (id) => story.flags.has('wboss:' + id), raidDone: story.flags.has('raid_done'),
+        foesLeft: (ev) => (storyFoes.get(ev) || []).filter((f) => !f.dead).length,
+        arrived: (ev) => [...storyCast.entries()].some(([k, a]) => k.startsWith(ev + ':') && a.arrived) };
+      for (const cmd of story.update(step, ctx)) storyDo(cmd);
+      updateBarks(ctx);
+    }
+    // Townsfolk say something as you pass (one at a time, now and then); traders greet you.
+    function updateBarks(ctx) {
+      if (den.active || cw.time < folkBarkAt) return;
+      const stage = STY.stageOf(ctx.done);
+      for (const a of actors) {
+        if (!a.vis || a === playerActor || a.combatant || a.story) continue;
+        const d = Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z);
+        if (d > 7.5) continue;
+        const n = a.npc, homeId = a.ch.def && a.ch.def.id;
+        let line = null;
+        if (n && n.role === 'folk') { if (cw.random() < 0.35) line = barks.folk(n.id, n.place, stage, cw.time); }
+        else if (n && n.role === 'trader') line = barks.trader(n.id, n.trader, cw.time);
+        else if (HOME_FOLK[homeId]) { if (cw.random() < 0.35) line = barks.folk(homeId, HOME_FOLK[homeId], stage, cw.time); }
+        else if (homeId === TRADER.npc && d < 6) line = barks.trader(homeId, 'home', cw.time);
+        if (line) { bubble(a, line); folkBarkAt = cw.time + 5; return; }
+      }
+      folkBarkAt = cw.time + 1.2;
+    }
+    // Bandits: a shout when they turn on you, a cry when hurt, and giving up before a golden weapon.
+    function banditBark(c, kind) {
+      const g = c.profile && c.profile.group;
+      if (!g || c.wild) return;
+      const forced = kind === 'yield' || kind === 'stand';
+      if (!forced && (cw.time < banditBarkAt || cw.random() > (kind === 'hurt' ? 0.45 : 0.4))) return;
+      const line = barks.bandit(c, g, kind, cw.time, playerCombat.golden || '');
+      if (!line) return;
+      bubble(c, line, c.name, kind === 'yield' ? 3.2 : 2.4, 'foe');
+      banditBarkAt = cw.time + 2.5;
+    }
+    function onYield(e) {
+      const c = e.who;
+      banditBark(c, 'yield');
+      sound.coin();
+      // a purse where it stood, the experience and the quest's count (you beat it without a blow)
+      const [lo, hi] = (CD.story.yield && CD.story.yield.purse) || [6, 14];
+      pickups.drop(e.at, { coins: Math.round(lo + cw.random() * (hi - lo)) * Math.max(1, Math.round((c.level || 1) / 4)), items: [] }, cw.time);
+      const xp = PR.Progress.xpFor(c);
+      if (xp && !progress.atCap()) { progress.gain(xp); floatText(c.ch.position, `+${xp} XP`, 'xp', c.ch.def.capsule_height + 0.75); afterProgress(); }
+      questLog.onDefeat(c);
+      if (questLog.events.length) afterQuest();
+      // a leader who sees its band throw down stands (once)
+      for (const m of c.group || []) if (m.elite && !m.dead && !m.stood && m.state === 'hostile') { m.stood = true; setTimeout(() => banditBark(m, 'stand'), 900); }
+    }
+    // Lab tools → Travel → Story scenes: play one now, whatever the story says (you are put near it;
+    // a runner comes to wherever you are).
+    for (const E of CD.story.events || []) {
+      const b = document.createElement('button');
+      b.className = 'pick'; b.type = 'button';
+      b.innerHTML = `${E.name}<small>${E.kind === 'messenger' ? 'a runner comes to you' + (E.area === null ? ' (the dig camp\'s land)' : '') : E.kind === 'post' ? 'someone keeping watch' : 'a scene'}</small>`;
+      b.addEventListener('click', () => {
+        story.force(E.id);
+        for (const cmd of story.update(0, { inDungeon: true })) storyDo(cmd);       // (one already going ends first)
+        if (E.kind !== 'messenger') {
+          // (you stand behind the scene, on the side away from its place: the dig camp's wall and the
+          // fortress stay out of the way)
+          const spot = STY.spotOf(E.at, STORY_PLACES, STORY_MOUTHS), far = Math.min(15, (E.talk || 10) + 2);
+          const x = spot.x - Math.sin(spot.yaw) * far, z = spot.z - Math.cos(spot.yaw) * far;
+          if (den.active) leaveDen(true);
+          teleport([x, world.groundY(x, z) + 0.2, z], spot.yaw, `${E.name}: walk up to them.`);
+          cw.respawnPoint = landRespawn(player.position);
+        } else toast(`${E.name}: a runner is on the way.`);
+        if (narrow()) openPanel(null);
+        b.blur();
+      });
+      $('travel-picks-story').appendChild(b);
+    }
+
+    // ---------------------------------------------------------------- camera follow
+    // Settings → Game → Camera: while you move, the camera swings round behind you as you turn.
+    // Looking round yourself pauses it for a moment, and walking back toward the camera does not
+    // spin it round.
+    let lookedAt = -1e9;
+    function lookInput(dx, dy) {
+      rig.addLookInput(dx, dy);
+      if (dx || dy) lookedAt = performance.now();
+    }
+    function followCamera(dt) {
+      if (performance.now() - lookedAt < 900 || playerCombat.dead) return;
+      rig.followBehind(player.facingYaw, player.getHorizontalSpeed(), dt);      // sim.js CameraRig
+    }
+
+    // ---------------------------------------------------------------- save slots and the main menu
+    // Owner, 2026-10-17: "reset new game menu with 3 save slots, char selection there". The main menu
+    // opens when the Lab starts and from the ☰ button or Esc. A slot shows who plays it, their
+    // weapon, armour, coins and time played; Continue, New game (character creation, with your
+    // character shown live in the world) and Delete. The slot you play saves itself every 20 s,
+    // whenever the bag changes, and when the page is hidden or closed.
+    const menuEl = $('menu'), slotList = $('slot-list'), menuBack = $('menu-back');
+    const round2 = (v) => Math.round(v * 100) / 100;
+    function gameSnapshot() {
+      const p = player.position, look = playerActor.look;
+      return { look: { base: look.base, skin: look.skin || 0, name: look.name || '' }, inventory: inventory.save(),
+        levels: Object.assign({}, playerCombat.levels), difficulty: cw.difficulty,
+        pos: [round2(p.x), round2(p.y), round2(p.z)], yaw: round2(player.facingYaw), played: Math.round(played), world: pickups.state(),
+        quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
+        gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
+        story: story.save() };
+    }
+    function saveGame() {
+      if (mode !== 'play' || !activeSlot || playerCombat.dead) return false;
+      return saves.write(activeSlot, gameSnapshot());
+    }
+    window.addEventListener('pagehide', () => saveGame());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); if (typeof sound !== 'undefined') sound.hidden(document.hidden); });
+
+    // Chests and weapons in the land as a slot left them (loot bags are not kept).
+    function resetPickups(world) {
+      for (const v of pickupVisuals.values()) scene.remove(v.group);
+      pickupVisuals.clear();
+      pickups = new INV.Pickups(ALL_CHESTS, ENV.ground_items || []);
+      pickups.restore(world);
+      for (const p of pickups.items) {
+        const v = pickupVisual(p);
+        if (p.open && v.lid) { v.open = 1; v.lid.rotation.x = -1.75; v.ring.visible = false; }
+      }
+      inReach = null; reachTimer = 0;
+    }
+    // Put a game into the world: a slot's, or a fresh one (saves.js fresh()).
+    function applyGame(data) {
+      if (den.active) {                    // out of the cave first (a slot that is inside goes back in below)
+        den.leave();
+        handleCombatEvents();
+        setDenLook(false);
+        removeSealLook();                  // (round 14d: the raid's seal)
+        cw.respawnPoint = V.make(...S.PLAYER_START);
+      }
+      inventory = INV.Inventory.load(data.inventory);
+      inventory.events.length = 0;
+      questLog = QL.QuestLog.load(data.quests);
+      atlas = WD.Atlas.load(data.atlas);
+      refreshStones();
+      stopGather(); setBuild(false); closeCrate();
+      gather = BU.Nodes.load(data.gather);
+      builds = BU.Builds.load(data.builds);
+      refreshNodes(); rebuildPieces();
+      worldBosses.load(data.worldBosses);
+      for (const cmd of (story.load(data.story), story.update(0, { inDungeon: true }))) storyDo(cmd);    // (round 14: the scenes' people go)
+      voice.stop();
+      progress = PR.Progress.load(data.progress);
+      progress.events.length = 0;
+      // (round 21: the talent trees changed: an older game's points come back to spend)
+      if (progress.talents.migrated) setTimeout(() => toast('The talents have changed: two trees for your path, to level 60. Your points are back to spend (K).'), 2600);
+      closeDialog();
+      renderTracker();
+      if (playerCombat.dead) cw.revive(playerCombat);
+      if (playerCombat.target) playerCombat.disengage();
+      applyStats();
+      playerCombat.health = playerCombat.maxHealth;
+      for (const k of Object.keys(playerCombat.levels)) delete playerCombat.levels[k];
+      Object.assign(playerCombat.levels, data.levels || {});
+      // (round 21, owner: "make the default difficulty of normal no selection any more")
+      cw.setDifficulty(CD.difficulty_choice !== false && CD.difficulties[data.difficulty] ? data.difficulty : 'normal');
+      playerCombat.setWeapon(inventory.equipped.weapon || CD.start.weapon);
+      syncHeldWeapon();
+      inventory.cls = progress.talents.cls;              // (round 14b: the path, from the talents)
+      const look = data.look && MODEL.bases[data.look.base] ? data.look : { base: 'human_male', skin: 0, name: '' };
+      setLook(playerActor, { base: look.base, skin: look.skin || 0, name: (look.name || '').slice(0, 18), armour: inventory.look() });
+      wornKey = JSON.stringify(inventory.look());
+      resetPickups(data.world);
+      let at = Array.isArray(data.pos) && data.pos.length === 3 && data.pos.every(Number.isFinite) ? data.pos : S.PLAYER_START;
+      // a slot saved inside a dungeon goes back in (true: the Sandscar Den, from round 7)
+      const denId = data.den === true ? 'sandscar_den' : (typeof data.den === 'string' && DUNGEONS[data.den] ? data.den : null);
+      const inDungeon = DN.inside(V.make(at[0], at[1], at[2]));
+      if (inDungeon && DUNGEONS[inDungeon].mouth) at = DUNGEONS[inDungeon].mouth.out.slice();
+      teleport(at, typeof data.yaw === 'number' ? data.yaw : Math.PI);
+      bossActive = null;
+      played = data.played || 0;
+      autosaveIn = 20;
+      buffKey = '';
+      setShop(false);
+      syncWardrobe(); syncSheet(); syncBelt(); syncArsenal(); syncProgress();
+      if (!bagEl.hidden) renderBag();
+      cw.respawnPoint = landRespawn(player.position);
+      if (denId) enterDen(denId);          // saved inside a dungeon: back in (it fills afresh)
+    }
+
+    function slotCard(n, data) {
+      const el = document.createElement('article');
+      el.setAttribute('role', 'listitem');
+      const button = (label, cls, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = cls; b.textContent = label;
+        b.addEventListener('click', fn);
+        return b;
+      };
+      if (!data) {
+        el.className = 'slot empty';
+        el.innerHTML = `<span class="slot-n">${ROMAN[n]}</span><span class="slot-mark" aria-hidden="true">${ROMAN[n]}</span><p>Empty slot</p>`;
+        el.appendChild(button('New game', 'btn primary', () => startCreation(n)));
+        return el;
+      }
+      const base = MODEL.bases[data.look.base] ? data.look.base : 'human_male';
+      const inv = INV.Inventory.load(data.inventory);
+      const wid = inv.equipped.weapon && CD.items[inv.equipped.weapon] ? inv.equipped.weapon : CD.start.weapon;
+      const level = (data.levels || {})[wid] || 0;
+      const diff = CD.difficulty_choice === false ? '' : (CD.difficulties[data.difficulty] || CD.difficulties.normal).name;
+      el.className = 'slot used' + (n === activeSlot ? ' active' : '');
+      el.innerHTML = `<span class="slot-n">${ROMAN[n]}</span>
+        <img class="portrait slot-face" alt="" src="${portraitOf(MODEL.portraitFor[base])}">
+        <div class="slot-who"><b></b><span>Level ${PR.Progress.load(data.progress).level} ${MODEL.raceNames[MODEL.bases[base].race]}${diff ? ' · ' + diff : ''}${data.den ? ' · in the Den' : ''}</span></div>
+        <div class="slot-stats"><span class="w">${IC.itemIcon(wid)}${CD.items[wid].name} +${level}</span><span>Armour ${inv.armour()}</span><span class="coin">${inv.coins}</span></div>
+        <p class="slot-time">Played ${SV.playedText(data.played)} · saved ${SV.savedText(data.saved)}</p>
+        <div class="slot-actions"></div>`;
+      const who = data.look.name || 'Unnamed';
+      el.querySelector('.slot-who b').textContent = who;             // a name the player typed: never as HTML
+      const actions = el.querySelector('.slot-actions');
+      const ask = (question, yesLabel, yes) => {
+        actions.textContent = '';
+        actions.className = 'slot-confirm';
+        const q = document.createElement('span');
+        q.textContent = question;
+        const row = document.createElement('div');
+        row.className = 'slot-actions';
+        row.append(button(yesLabel, 'btn primary', yes), button('Keep it', 'btn', show));
+        actions.append(q, row);
+        row.firstChild.focus();
+      };
+      function show() {
+        actions.textContent = '';
+        actions.className = 'slot-actions';
+        actions.append(
+          button(n === activeSlot ? 'Back to it' : 'Continue', 'btn primary', () => (n === activeSlot && mode === 'play' ? openPanel(null) : continueSlot(n))),
+          button('New game', 'btn', () => ask(`Start a new game in slot ${ROMAN[n]}? ${who}'s game will be gone.`, 'Start over', () => startCreation(n))),
+          button('Delete', 'link-btn', () => ask(`Delete ${who}'s game in slot ${ROMAN[n]}?`, 'Delete', () => {
+            saves.remove(n);
+            if (n === activeSlot) activeSlot = 0;
+            renderMenu();
+          })));
+      }
+      show();
+      return el;
+    }
+    function renderMenu() {
+      slotList.textContent = '';
+      for (const { n, data } of saves.list()) slotList.appendChild(slotCard(n, data));
+      menuBack.hidden = !activeSlot;
+      // (round 21: the same slots on the menu card's Game page: continue, start a new game, delete)
+      const cardSlots = $('menu-slots');
+      cardSlots.textContent = '';
+      for (const { n, data } of saves.list()) cardSlots.appendChild(slotCard(n, data));
+    }
+    onPanelOpen.settings = () => { if (PANELS.settings.tab === 'saves') renderMenu(); };
+    function openMenu() {
+      if (mode === 'play') saveGame();
+      if (!$('path-pick').hidden) closePathPick();        // (round 20: from the path cards back to the menu)
+      endCreationView();
+      mode = 'title';
+      openPanel(null);
+      setShop(false);
+      wardrobeEl.classList.remove('creating');
+      app.classList.remove('creating');
+      app.classList.add('in-menu');
+      menuEl.hidden = false;
+      renderMenu();
+      freeMouse();
+      input.keys.clear();
+      const first = slotList.querySelector('.btn.primary');
+      if (first && !touchMode) first.focus({ preventScroll: true });
+    }
+    function closeMenu() {
+      menuEl.hidden = true;
+      app.classList.remove('in-menu');
+      mode = 'play';
+      rig.yaw = player.facingYaw + Math.PI;
+      if (!touchMode && firstVisit()) openPanel('settings', 'controls');      // first time here: the controls
+    }
+    menuBack.addEventListener('click', () => { if (activeSlot) closeMenu(); });
+    // (round 21: the menu button opens the menu on its Game page, or closes it whatever page it is on)
+    const toggleMenu = () => (openName === 'settings' ? openPanel(null) : openPanel('settings', 'saves'));
+    $('menu-btn').addEventListener('click', (e) => { toggleMenu(); e.currentTarget.blur(); });
+    function continueSlot(n) {
+      openPanel(null);                    // (round 21: from the menu card too)
+      if (n !== activeSlot) {
+        const data = saves.read(n);
+        if (!data) { renderMenu(); return; }
+        applyGame(data);
+        activeSlot = n;
+      }
+      saves.setLast(n);
+      closeMenu();
+      toast(`Welcome back, ${playerActor.look.name || 'traveller'}.`);
+    }
+
+    // Character creation: the Character card with its pickers, your character in front of the
+    // camera (moved aside so the card doesn't cover them), difficulty, then Begin.
+    let createDifficulty = 'normal', cameraKeep = null;
+    const createDiffButtons = {};
+    for (const [id, d] of Object.entries(CD.difficulties)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pick'; b.textContent = d.name;
+      b.addEventListener('click', () => { createDifficulty = id; syncCreateDifficulty(); b.blur(); });
+      $('create-difficulty').appendChild(b);
+      createDiffButtons[id] = b;
+    }
+    function syncCreateDifficulty() {
+      for (const [id, b] of Object.entries(createDiffButtons)) b.setAttribute('aria-pressed', String(id === createDifficulty));
+      $('create-difficulty-note').textContent = CD.difficulties[createDifficulty].text + ' You can change it later in Settings.';
+    }
+    function startCreation(n) {
+      if (mode === 'play') saveGame();
+      openPanel(null);                    // (round 21: from the menu card too)
+      activeSlot = 0;                     // what is in the world now belongs to no slot until you Begin
+      creatingSlot = n;
+      applyGame(SV.fresh({ base: playerActor.look.base, skin: playerActor.look.skin || 0, name: '' }));
+      createDifficulty = 'normal';
+      syncCreateDifficulty();
+      mode = 'create';
+      menuEl.hidden = true;
+      app.classList.add('in-menu', 'creating');
+      wardrobeEl.classList.add('creating');
+      $('wardrobe-title').textContent = 'New character';
+      $('create-note').textContent = `Slot ${ROMAN[n]}. Choose your people, looks and name; they stay for this game.`;
+      openPanel('wardrobe');
+      if (!cameraKeep) cameraKeep = { distance: rig.distance, height: rig.heightOffset, pitch: rig.pitch };
+      rig.distance = 3.3; rig.heightOffset = 1.12; rig.pitch = -5 * S.DEG;
+      rig.yaw = player.facingYaw;          // in front of you, looking at you
+      layoutCreateView();
+    }
+    // Move the picture so you stand beside the card instead of under it (wide screens).
+    function layoutCreateView() {
+      const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
+      if (mode === 'create' && w > 700) camera.setViewOffset(w, h, -Math.min(wardrobeEl.offsetWidth + 24, w * 0.5) / 2, 0, w, h);
+      else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+    }
+    function endCreationView() {
+      if (cameraKeep) { rig.distance = cameraKeep.distance; rig.heightOffset = cameraKeep.height; rig.pitch = cameraKeep.pitch; cameraKeep = null; }
+      if (camera.view && camera.view.enabled) camera.clearViewOffset();
+      $('wardrobe-title').textContent = 'Character';
+    }
+    // ---------------------------------------------------------------- round 20: choose your path, after your looks
+    // Owner, 2026-11-06: "once you select a new game slot, have the character creator, then ask the player what class he
+    // wants to be melee range or caster, have the character stand on a long graphic ... Have the character dressed in the
+    // best gear they can have in each class just till you chose". Three cards (talents_data.py CLASSES: Warrior, Ranger,
+    // Mage); your character stands on each in that path's `best` set and weapon, drawn by a second small renderer onto
+    // #pp-view, one scissored view per card. Choosing sets your path for good (the talents) and the weapon you start with.
+    const pathEl = $('path-pick'), ppCards = $('pp-cards'), ppBegin = $('pp-begin');
+    const PATHS = CD.talents.classes || {};
+    const PATH_LOOK = { melee: 'warrior', ranged: 'ranger', magic: 'mage' };
+    let pathPick = null, pathView = null, pathLook = false;          // (pathLook: the Lab tools' look at the cards, nothing chosen)
+    for (const [cid, P] of Object.entries(PATHS)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pp-card ' + (PATH_LOOK[cid] || ''); b.dataset.path = cid;
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = `<span class="pp-stage"></span><span class="pp-plate"><b>${P.name}</b><i>${P.role || ''}</i></span><span class="pp-text">${P.text}</span>`;
+      b.addEventListener('click', () => { choosePath(cid); });
+      ppCards.appendChild(b);
+    }
+    function choosePath(cid) {
+      pathPick = cid;
+      const P = PATHS[cid];
+      for (const c of ppCards.children) c.setAttribute('aria-pressed', String(c.dataset.path === cid));
+      ppCards.classList.add('picked');
+      ppBegin.disabled = false;
+      ppBegin.textContent = pathLook ? 'Close (Lab: a look only)' : `Set out as a ${P.name}`;
+      const best = P.best || {}, SET_WORD = { steel: 'steel plate', iron: 'iron mail', leather: 'leather', cloth: 'cloth robes' };
+      $('pp-note').textContent = `Shown in the best a ${P.name} can have: ${SET_WORD[best.set] || best.set} and a ${itemName(best.weapon || P.starter)}. ` +
+        `You start with a ${itemName(P.starter)} and earn the rest. The path is yours for good.`;
+    }
+    function openPathPick(look = false) {
+      pathLook = look;
+      openPanel(null);
+      pathEl.hidden = false;
+      pathPick = null;
+      for (const c of ppCards.children) c.setAttribute('aria-pressed', 'false');
+      ppCards.classList.remove('picked');
+      ppBegin.disabled = true;
+      ppBegin.textContent = 'Pick a path';
+      $('pp-note').textContent = 'Each path shown in the best it can wear. You start with its plain weapon and earn the rest.';
+      startPathView();
+      if (!touchMode) ppCards.firstChild.focus({ preventScroll: true });
+    }
+    function closePathPick() {
+      pathEl.hidden = true;
+      stopPathView();
+    }
+    function startPathView() {
+      stopPathView();
+      let r2;
+      try { r2 = new THREE.WebGLRenderer({ canvas: $('pp-view'), alpha: true, antialias: true }); } catch (e) { return; }      // (no second view: the cards alone)
+      r2.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      r2.outputEncoding = THREE.sRGBEncoding;
+      r2.toneMapping = THREE.ACESFilmicToneMapping;
+      r2.setClearColor(0x000000, 0);
+      const sc = new THREE.Scene();
+      sc.add(new THREE.HemisphereLight(srgb([1.0, 0.93, 0.82]), srgb([0.16, 0.24, 0.26]), 1.0));
+      const sun = new THREE.DirectionalLight(srgb([1.0, 0.95, 0.86]), 1.5);
+      sun.position.set(-2.5, 4, 5);
+      sc.add(sun);
+      const base = playerActor.look, figs = [];
+      const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
+      Object.entries(PATHS).forEach(([cid, P], k) => {
+        const best = P.best || { set: P.armour[P.armour.length - 1], weapon: P.starter };
+        const armour = {};
+        for (const sl of CD.armour_slots) if (CD.items[best.set + '_' + sl]) armour[sl] = best.set;
+        const vis = buildLook({ base: base.base, skin: base.skin || 0, overrides: base.overrides, armour });
+        setWeaponVisual(vis, best.weapon);
+        vis.root.position.set(k * 4, 0, 0);
+        sc.add(vis.root);
+        const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), shadowMat);
+        blob.rotation.x = -Math.PI / 2; blob.position.set(k * 4, 0.01, 0);
+        sc.add(blob);
+        const ch = new S.GameCharacter(Object.assign({}, player.def), [k * 4, 0, 0], new S.ScriptedController());
+        ch.onFloor = true;
+        const anim = new S.CharacterAnimator(ch, vis.joints, vis.hipsY);
+        const cam = new THREE.PerspectiveCamera(24, 0.7, 0.1, 50);
+        figs.push({ cid, vis, ch, anim, cam, x: k * 4, blob });
+      });
+      let last = performance.now();
+      const view = { r2, sc, figs, raf: 0 };
+      const draw = () => {
+        view.raf = requestAnimationFrame(draw);
+        const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
+        last = now;
+        const W = window.innerWidth, H = window.innerHeight;
+        if (r2.domElement.width !== Math.round(W * r2.getPixelRatio()) || r2.domElement.height !== Math.round(H * r2.getPixelRatio())) r2.setSize(W, H, false);
+        r2.setScissorTest(false);
+        r2.clear();
+        r2.setScissorTest(true);
+        for (const f of figs) {
+          const card = ppCards.querySelector(`[data-path="${f.cid}"] .pp-stage`);
+          if (!card) continue;
+          const rc = card.getBoundingClientRect();
+          if (rc.width < 4 || rc.height < 4) continue;
+          f.anim.process(dt);
+          const picked = pathPick === f.cid;
+          // (a slow turn to show the gear; the one picked turns to face you)
+          f.vis.visual.rotation.y = picked ? f.vis.visual.rotation.y * 0.9 : 0.42 * Math.sin(t * 0.55 + f.x);
+          const h = 2.15, aspect = rc.width / rc.height, dist = (h / 2) / Math.tan(f.cam.fov * Math.PI / 360) * Math.max(1, 0.62 / aspect);
+          f.cam.aspect = aspect;
+          f.cam.position.set(f.x, 1.02, dist);
+          f.cam.lookAt(f.x, 0.98, 0);
+          f.cam.updateProjectionMatrix();
+          const x = rc.left, y = H - rc.bottom;
+          r2.setViewport(x, y, rc.width, rc.height);
+          r2.setScissor(x, y, rc.width, rc.height);
+          r2.render(sc, f.cam);
+        }
+      };
+      draw();
+      pathView = view;
+    }
+    function stopPathView() {
+      if (!pathView) return;
+      cancelAnimationFrame(pathView.raf);
+      pathView.r2.dispose();
+      if (pathView.r2.forceContextLoss) pathView.r2.forceContextLoss();
+      pathView = null;
+    }
+    ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
+    $('pp-back').addEventListener('click', () => { closePathPick(); if (!pathLook) openPanel('wardrobe'); });
+    $('lab-path-cards').addEventListener('click', (e) => { e.currentTarget.blur(); openPathPick(true); toast('Lab: the path cards, as a new character sees them (nothing changes).'); });
+    $('lab-loading').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const el = $('loading');
+      el.hidden = false; el.classList.remove('gone');
+      setTimeout(() => { el.classList.add('gone'); setTimeout(() => { el.hidden = true; }, 650); }, 3500);
+    });
+
+    function beginGame() {
+      if (mode !== 'create') return;
+      openPathPick();
+    }
+    // (round 20: after the path is chosen) your path for good, its plain weapon in your hand, and off you go
+    function startGame(cid) {
+      if (mode !== 'create') return;
+      closePathPick();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // (the name box keeps no keys from the game)
+      const P = PATHS[cid];
+      progress.talents.cls = cid;
+      const old = inventory.equipped.weapon;
+      inventory.cls = cid;
+      if (P && old && !inventory.allowed(old)) {             // (a new character: the sword was only the stand-in)
+        inventory.holdWeapon(P.starter);
+        inventory.remove(old, 1);
+      }
+      inventory.cls = null;
+      syncClass(false);
+      afterInventory();
+      const name = (playerActor.look.name || '').trim() || 'Wanderer';
+      playerActor.look.name = name;
+      syncPlayerName();
+      cw.setDifficulty(createDifficulty);
+      syncArsenal();
+      endCreationView();
+      wardrobeEl.classList.remove('creating');
+      app.classList.remove('creating');
+      openPanel(null);
+      activeSlot = creatingSlot;
+      creatingSlot = 0;
+      played = 0;
+      teleport(S.PLAYER_START, Math.PI);
+      closeMenu();
+      saves.write(activeSlot, gameSnapshot());
+      saves.setLast(activeSlot);
+      toast(`${name} sets out as a ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+    }
+    function backFromCreation() {
+      creatingSlot = 0;
+      openMenu();
+    }
+    $('create-begin').addEventListener('click', beginGame);
+    $('create-back').addEventListener('click', backFromCreation);
+
+    // ---------------------------------------------------------------- keyboard
+    const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+      'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE', 'Tab', 'KeyF']);
+    window.addEventListener('keydown', (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (mode !== 'play') {             // main menu / character creation: only Esc does anything
+        if (e.code === 'Escape') { if (mode === 'create') backFromCreation(); else if (activeSlot) closeMenu(); }
+        return;
+      }
+      if (GAME_KEYS.has(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      if (buildKey(e.code)) { if (e.code === 'Enter') e.preventDefault(); return; }       // (round 16: the hammer is out)
+      input.keys.add(e.code);
+      if (e.code === 'Space') input.jumpQueued = true;
+      if (e.code === 'KeyQ' || e.code === 'KeyE') input.dashQueued = true;
+      // the menu: I bag, C character, O settings, L lab tools; H controls, V weapons, T tuning
+      if (e.code === 'KeyI') togglePanel('bag');
+      if (e.code === 'KeyC') togglePanel('wardrobe');
+      if (e.code === 'KeyO') togglePanel('settings', 'game');
+      if (e.code === 'KeyL') togglePanel('settings', 'weapons');
+      if (e.code === 'KeyH') togglePanel('settings', 'controls');
+      if (e.code === 'KeyV') togglePanel('settings', 'weapons');
+      if (e.code === 'KeyT') togglePanel('settings', 'tune');
+      if (e.code === 'KeyB') setBuild(true);                // round 16: build (with a Builder's Hammer); was "back to the start"
+      if (e.code === 'KeyF') useSpecial(0);              // (the old keys still work for the first two)
+      if (e.code === 'KeyR') useSpecial(1);
+      for (let k = 0; k < 4; k++) if (e.code === 'Digit' + (k + 1) || e.code === 'Numpad' + (k + 1)) useSpecial(k);      // (round 21: 1 to 4)
+      if (e.code === 'KeyK') togglePanel('talents');
+      if (e.code === 'Tab') nextTarget();
+      if (e.code === 'KeyX') clearTarget();
+      if (e.code === 'KeyG') interact();
+      if (e.code === 'Digit5' || e.code === 'Numpad5') drinkSlot(0);      // (round 21: the potions moved to 5 and 6)
+      if (e.code === 'Digit6' || e.code === 'Numpad6') drinkSlot(1);
+      if (e.code === 'KeyN') sound.toggle();
+      if (e.code === 'KeyM') setWorldMap(wmEl.hidden);
+      if (e.code === 'Escape') {
+        // (round 21: with nothing open, the menu card at the top left: your game, new game, settings)
+        if (!crateEl.hidden) closeCrate(); else if (!wmEl.hidden) setWorldMap(false); else if (!dialogEl.hidden) closeDialog(); else if (!shopEl.hidden) setShop(false); else if (openName) openPanel(null); else openPanel('settings', 'saves');
+      }
+    });
+    window.addEventListener('keyup', (e) => input.keys.delete(e.code));
+    window.addEventListener('blur', () => input.keys.clear());
+
+    // ---------------------------------------------------------------- mouse & touch on the view
+    const prompt = $('prompt');
+    const touchEl = $('touch');
+    onProgress = () => {
+      if (!PANELS.talents.el.hidden && mode === 'play') renderTalents();
+      abilityKey = '';
+      syncAbilityButtons();
+    };
+    onProgress();
+    const stickBase = $('stick-base');
+    const stickKnob = $('stick-knob');
+    let touchMode = false;
+    const pointers = new Map();   // pointerId -> {role, x, y}
+    let stickCenter = null;
+
+    function setTouchMode(on) {
+      if (touchMode === on) return;
+      touchMode = on;
+      app.classList.toggle('touch', on);
+      touchEl.hidden = !on;
+      $('keys-desktop').hidden = on;
+      $('keys-touch').hidden = !on;
+      prompt.hidden = true;
+      if (on && openName === 'settings') openPanel(null);
+      placeStickHint();
+    }
+    function stickRadius() { return stickBase.offsetWidth / 2 || 70; }
+    function placeStick(cx, cy, kx, ky) {
+      stickBase.style.left = cx + 'px'; stickBase.style.top = cy + 'px';
+      stickKnob.style.left = kx + 'px'; stickKnob.style.top = ky + 'px';
+    }
+    function placeStickHint() {
+      const w = app.clientWidth, h = app.clientHeight;
+      placeStick(w * 0.16, h * 0.72, w * 0.16, h * 0.72);
+      touchEl.classList.add('idle');
+    }
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.focus({ preventScroll: true });
+      const rect = app.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      if (mode !== 'play') {             // menu / creation: drag to turn the camera round your character
+        pointers.set(e.pointerId, { role: 'look', x, y, sensitivity: DRAG_SENSITIVITY });
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        return;
+      }
+      if (e.pointerType === 'mouse') {
+        if (document.pointerLockElement === canvas) {
+          if (e.button === 0 && building) buildHere();          // (round 16: with the hammer out, a click builds)
+          else if (e.button === 0 && !pickAt(app.clientWidth / 2, app.clientHeight / 2)) { /* nothing under the dot */ }
+          return;
+        }
+        if (e.button === 0 && !building) pickAt(x, y);
+        prompt.hidden = true;
+        try {
+          const request = canvas.requestPointerLock();
+          if (request && request.catch) request.catch(() => {});
+        } catch (err) { /* pointer lock unavailable: drag to look instead */ }
+        pointers.set(e.pointerId, { role: 'look', x, y, sensitivity: DRAG_SENSITIVITY });
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        return;
+      }
+      setTouchMode(true);
+      const usingStick = [...pointers.values()].some((p) => p.role === 'stick');
+      const usingLook = [...pointers.values()].some((p) => p.role === 'look');
+      if (x < rect.width * 0.45 && !usingStick) {
+        pointers.set(e.pointerId, { role: 'stick', x, y });
+        stickCenter = { x, y };
+        placeStick(x, y, x, y);
+        touchEl.classList.remove('idle');
+      } else if (!usingLook) {
+        pointers.set(e.pointerId, { role: 'look', x, y, sensitivity: TOUCH_SENSITIVITY, startX: x, startY: y, startT: performance.now() });
+      } else {
+        return;
+      }
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' && document.pointerLockElement === canvas) {
+        lookInput(e.movementX * MOUSE_SENSITIVITY, e.movementY * MOUSE_SENSITIVITY);
+        return;
+      }
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const rect = app.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      if (p.role === 'look') {
+        lookInput((x - p.x) * p.sensitivity, (y - p.y) * p.sensitivity);
+      } else if (p.role === 'stick') {
+        const r = stickRadius();
+        let dx = x - stickCenter.x, dy = y - stickCenter.y;
+        const d = Math.hypot(dx, dy);
+        if (d > r) {   // floating stick: drag the base along with the thumb
+          stickCenter = { x: x - dx / d * r, y: y - dy / d * r };
+          dx = x - stickCenter.x; dy = y - stickCenter.y;
+        }
+        input.touchMove = { x: dx / r, y: dy / r };
+        placeStick(stickCenter.x, stickCenter.y, x, y);
+      }
+      p.x = x; p.y = y;
+    });
+    function endPointer(e) {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      pointers.delete(e.pointerId);
+      // A short tap that didn't drag selects whatever is under the finger.
+      if (p.role === 'look' && p.startT !== undefined && e.type === 'pointerup' &&
+        performance.now() - p.startT < 300 && Math.hypot(p.x - p.startX, p.y - p.startY) < 14) {
+        pickAt(p.startX, p.startY);
+      }
+      if (p.role === 'stick') {
+        input.touchMove = { x: 0, y: 0 };
+        placeStickHint();
+      }
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    const crosshair = $('crosshair');
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === canvas) prompt.hidden = true;
+      crosshair.hidden = document.pointerLockElement !== canvas;
+    });
+    document.addEventListener('pointerlockerror', () => {
+      if (!touchMode) toast('Mouse lock is not available here. Hold the mouse button and drag to look.');
+    });
+
+    for (const btn of touchEl.querySelectorAll('.tbtn')) {
+      const action = btn.dataset.action;
+      const press = (down) => {
+        btn.classList.toggle('down', down);
+        if (action === 'jump') { input.touchJump = down; if (down) input.jumpQueued = true; }
+        if (action === 'dash' && down) input.dashQueued = true;
+        if (action === 'sprint') input.touchSprint = down;
+        if (action && action.startsWith('ab') && down) useSpecial(Number(action.slice(2)));           // (round 21: four in a line)
+        if (action === 'target' && down) nextTarget();
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        setTouchMode(true);
+        try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        press(true);
+      });
+      btn.addEventListener('pointerup', () => press(false));
+      btn.addEventListener('pointercancel', () => press(false));
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+
+    // ---------------------------------------------------------------- gamepad
+    function pollGamepad(dt) {
+      if (mode !== 'play') return;
+      let pads = [];
+      try { pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; } catch (e) { return; }
+      const pad = pads.find((p) => p && p.connected);
+      if (!pad) { input.padMove = { x: 0, y: 0 }; input.padJump = input.padSprint = false; return; }
+      const dz = (v) => (Math.abs(v || 0) < 0.2 ? 0 : v);
+      const pressed = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
+      input.padMove = { x: dz(pad.axes[0]), y: dz(pad.axes[1]) };
+      const lx = dz(pad.axes[2]), ly = dz(pad.axes[3]);
+      if (lx || ly) lookInput(lx * STICK_SPEED * dt, ly * STICK_SPEED * dt);
+      // A jump, B dash, X first ability, RT second ability, Y next target, LB/LT potion slots 1/2, Back
+      // the bag, Start the settings, D-pad down picks up and talks
+      // (round 21: four abilities: X, RT, d-pad left, d-pad right)
+      const jump = pressed(0), dash = pressed(1), back = pressed(8), special = pressed(2), cycle = pressed(3), special2 = pressed(7);
+      const special3 = pressed(14), special4 = pressed(15);
+      if (special3 && !input.padSpecial3) useSpecial(2);
+      if (special4 && !input.padSpecial4) useSpecial(3);
+      input.padSpecial3 = special3; input.padSpecial4 = special4;
+      const pot1 = pressed(4), pot2 = pressed(6), menu = pressed(9), use = pressed(13);
+      if (jump && !input.padJump) input.jumpQueued = true;
+      if (dash && !input.padDash) input.dashQueued = true;
+      if (back && !input.padBack) togglePanel('bag');
+      if (menu && !input.padMenu) toggleMenu();
+      if (special && !input.padSpecial) useSpecial(0);
+      if (special2 && !input.padSpecial2) useSpecial(1);
+      if (cycle && !input.padCycle) nextTarget();
+      if (pot1 && !input.padPot1) drinkSlot(0);
+      if (pot2 && !input.padPot2) drinkSlot(1);
+      if (use && !input.padUse) interact();
+      input.padJump = jump; input.padDash = dash; input.padBack = back; input.padSpecial = special; input.padSpecial2 = special2; input.padCycle = cycle;
+      input.padPot1 = pot1; input.padPot2 = pot2; input.padMenu = menu; input.padUse = use;
+      input.padSprint = pressed(5) || pressed(10);
+    }
+
+    // ---------------------------------------------------------------- layout
+    function resize() {
+      const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      // Keep roughly 70° of view across the narrow side when the phone is upright.
+      // Field of view from Settings across the wide side; an upright phone keeps it across the narrow side.
+      camera.fov = camera.aspect >= 1 ? settings.fov : Math.min(110, 2 * Math.atan(Math.tan(settings.fov / 2 * S.DEG) / camera.aspect) / S.DEG);
+      camera.updateProjectionMatrix();
+      layoutCreateView();
+      if (touchMode && ![...pointers.values()].some((p) => p.role === 'stick')) placeStickHint();
+    }
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(app);
+    window.addEventListener('resize', resize);
+    resize();
+
+    if (coarse) setTouchMode(true);
+    else prompt.hidden = false;
+
+    // A live session after the page is updated goes on in its slot; otherwise the main menu.
+    const resume = saved.mode === 'play' && saved.slot && saves.read(saved.slot);
+    if (resume) {
+      applyGame(resume);
+      activeSlot = saved.slot;
+      mode = 'play';
+      if (saved.pos) {
+        player.position = V.make(saved.pos[0], saved.pos[1], saved.pos[2]);
+        playerActor.prev = V.copy(player.position);
+        rig.setTarget(player);
+        rig.target = follow;
+      }
+      if (typeof saved.yaw === 'number') rig.yaw = saved.yaw;
+      if (typeof saved.pitch === 'number') rig.pitch = saved.pitch;
+    } else {
+      openMenu();
+    }
+    const hot = window.claude && window.claude.hot;
+    if (hot && hot.snapshot) {
+      hot.snapshot(() => {
+        saveGame();
+        return { tuning: currentTuning(), slot: activeSlot, mode, pos: [player.position.x, player.position.y, player.position.z], yaw: rig.yaw, pitch: rig.pitch };
+      });
+    }
+
+    // ---------------------------------------------------------------- main loop
+    const stateText = $('state-text'), stateDot = $('state-dot'), speedText = $('speed-text');
+    let last = performance.now(), accumulator = 0, hudTimer = 0, fpsFrames = 0, fpsTime = 0, fps = 0;
+    let firstFrame = true;
+    // For the browser smoke tests (and curious owners in the console): a read-only peek at the game.
+    window.RPGxLabState = { get player() { return player.position; }, get people() { return [...areaPeople.keys()]; },
+      get givers() { return Object.keys(questActors); }, get atlas() { return atlas.save(); }, get dungeon() { return den.id; } };
+
+    function handleEvents() {
+      for (const a of actors) {
+        for (const ev of a.ch.events) {
+          if (ev.indexOf('land:') === 0) a.anim.onLanded(parseFloat(ev.slice(5)));
+        }
+        a.ch.events.length = 0;
+      }
+      handleCombatEvents();
+    }
+
+    // Player health, target frame, special button and the arena banner.
+    const hpFill = $('hp-fill'), hpText = $('hp-text'), combatFlag = $('combat-flag');
+    const targetFrame = $('target-frame'), targetName = $('target-name'), targetState = $('target-state');
+    const targetFill = $('target-fill'), targetText = $('target-text'), targetExtra = $('target-extra');
+    const targetFace = $('target-face');
+    const banner = $('arena-banner');
+    const bossBar = $('boss-bar'), bossName = $('boss-name'), bossState = $('boss-state'), bossFill = $('boss-fill'), bossText = $('boss-text');
+    const bossPhase = $('boss-phase'), bossMark = $('boss-mark'), bossHintEl = $('boss-hint');
+    // 2026-10-26: a boss's phase, what it is doing and what to do (round 13: every boss fight, bossfight.js), a chief
+    // (dungeon.js chiefStatus) or Old Greyhorn (one phase).
+    function bossInfo(b) {
+      // round 13: every boss fight (bossfight.js): chiefs, beasts, world bosses, the raid
+      if (b.bossFight) {
+        const st = b.bossFight.status();
+        return { phase: st.phase, phases: st.phases, label: st.label, mechanic: st.mechanic, markAt: st.markAt, hint: st.phase > 1 ? st.hint : null };
+      }
+      const enraged = b.wild && b.wild.enraged;
+      return { phase: 0, label: b.stunLeft > 0 ? 'Stunned' : enraged ? 'Enraged' : 'Hostile', mechanic: b.stunLeft > 0 ? 'stunned' : null, markAt: null, hint: null };
+    }
+    const STATE_LABEL = { neutral: 'Neutral', hostile: 'Hostile', returning: 'Leaving' };
+    const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    function updateCombatHud() {
+      const pc = playerCombat;
+      hpFill.style.width = (pc.health / pc.maxHealth * 100) + '%';
+      hpText.textContent = `${Math.ceil(pc.health)} / ${pc.maxHealth}`;
+      const fighting = pc.inCombat();
+      combatFlag.textContent = pc.dead ? 'Defeated' : fighting ? 'In combat' : 'Out of combat';
+      combatFlag.className = 'tag' + (fighting || pc.dead ? ' fight' : '');
+      syncAbilityButtons();
+      for (let slot = 0; slot < abilButtons.length; slot++) {
+        const sp = pc.ability(slot), b = abilButtons[slot];
+        const cdShare = sp && sp.cooldown > 0 ? pc.abilityLeft[slot] / sp.cooldown : 0;
+        b.cd.style.setProperty('--cd', (cdShare * 100) + '%');
+        b.tcd.style.setProperty('--cd', (cdShare * 100) + '%');
+        b.btn.classList.toggle('ready', !!sp && cdShare <= 0);
+      }
+      const b = bossActive && !bossActive.dead ? bossActive : null;
+      bossBar.hidden = !b;
+      if (b) {
+        bossName.textContent = b.name;
+        const info = bossInfo(b);
+        const stateHtml = (info.mechanic ? IC.mechanic(info.mechanic) : '') + `<span>${info.label}</span>`;
+        if (bossState.innerHTML !== stateHtml) bossState.innerHTML = stateHtml;
+        bossState.className = 'tag hostile' + (info.mechanic ? ' mech-' + info.mechanic : '');
+        bossPhase.hidden = !info.phase;
+        const phaseHtml = IC.phase(info.phase, '', info.phases || 2) + `<span>Phase ${info.phase}</span>`;
+        if (info.phase && bossPhase.innerHTML !== phaseHtml) bossPhase.innerHTML = phaseHtml;
+        bossPhase.className = 'boss-phase' + (info.phase >= 2 ? ' two' : '') + (info.phase >= 3 ? ' three' : '');
+        bossMark.hidden = !info.markAt;
+        if (info.markAt) bossMark.style.left = (info.markAt * 100) + '%';
+        bossHintEl.hidden = !info.hint;
+        if (info.hint && bossHintEl.textContent !== info.hint) bossHintEl.textContent = info.hint;
+        bossFill.style.width = Math.max(0, b.health / b.maxHealth * 100) + '%';
+        bossText.textContent = `${Math.ceil(b.health)} / ${b.maxHealth}`;
+      }
+      const t = pc.target === b ? null : pc.target;     // the boss has his own bar
+      targetFrame.hidden = !t;
+      if (t) {
+        targetName.textContent = t.level ? `${t.name} · level ${t.level}` : t.name;
+        const lk = !t.wild && CD.enemies[t.id] && CD.enemies[t.id].look ? lookOf(t.id) : null;
+        const face = portraitOf(MODEL.portraitForNpc[t.id] || (lk ? MODEL.portraitFor[lk.base] : undefined));
+        if (targetFace.dataset.src !== face) { targetFace.dataset.src = face; targetFace.src = face; targetFace.hidden = !face; }
+        const label = t.isDummy ? 'Training' : (STATE_LABEL[t.state] || '');
+        targetState.textContent = label;
+        targetState.className = 'tag ' + (t.isDummy ? '' : t.state);
+        targetFrame.className = 'tframe' + (t.isDummy ? '' : ' ' + t.state) + (t.elite ? ' elite' : '');
+        targetFrame.title = t.isDummy ? t.name : `${t.name}: ${label}, ${Math.ceil(t.health)} / ${t.maxHealth}`;
+        targetFill.style.width = Math.max(0, t.health / t.maxHealth * 100) + '%';
+        targetText.textContent = t.isDummy ? 'Never falls' : `${Math.ceil(t.health)} / ${t.maxHealth}`;
+        targetExtra.textContent = t.isDummy ? dpsText(t) : (t.stunLeft > 0 ? 'Stunned' : '');
+      }
+      const st = arena.status();
+      let html = '';
+      const level = cw.difficulty !== 'normal' ? ` · ${cw.diff().name}` : '';
+      if (st.state === 'countdown') html = `<b>Arena${level}</b> Get ready… ${Math.ceil(st.timer)}`;
+      else if (st.state === 'wave') html = `<b>Wave ${st.wave}/${st.waves}</b> ${st.left} of ${st.total} left · ${clock(st.time)}${level}`;
+      else if (st.state === 'break') html = `<b>Wave ${st.wave} done</b> Next wave in ${Math.ceil(st.timer)}…`;
+      else if (st.state === 'cleared') html = `<b>Cleared</b> 10 of 10 in ${clock(st.time)} · walk out to reset`;
+      else if (st.state === 'failed') html = `<b>Defeated</b> ${st.total - st.left} of ${st.total} · walk out to reset`;
+      banner.hidden = !html;
+      if (html && banner.innerHTML !== html) banner.innerHTML = html;
+      layoutTopBars();
+    }
+    // The boss bar, the enemy frame and the arena banner stack down from the top centre; any of
+    // them that would overlap your own frame (top right; narrow screens) drops below it.
+    const meFrameEl = $('me-frame');
+    let topKey = '';
+    function layoutTopBars() {
+      const key = [app.clientWidth, app.clientHeight, bossBar.hidden, targetFrame.hidden, banner.hidden, banner.textContent.length > 40,
+        trackerEl.hidden, trackerEl.textContent].join();
+      if (key === topKey) return;
+      topKey = key;
+      const box = app.getBoundingClientRect(), me = meFrameEl.getBoundingClientRect();
+      let meLeft = me.left - box.left - 10, meBottom = me.bottom - box.top + 8;
+      // the quest tracker hangs under your frame: the bars keep clear of both
+      if (!trackerEl.hidden) {
+        trackerEl.style.top = (me.bottom - box.top + 6) + 'px';
+        const tr = trackerEl.getBoundingClientRect();
+        meBottom = Math.max(meBottom, tr.bottom - box.top + 8);
+        meLeft = Math.min(meLeft, tr.left - box.left - 10);
+      }
+      let y = 12;
+      for (const [el, least, gap] of [[bossBar, 12, 8], [targetFrame, 84, 10], [banner, 64, 10]]) {
+        if (el.hidden) continue;
+        el.style.top = '0px';
+        const r = el.getBoundingClientRect();
+        let top = Math.max(y, least);
+        if (r.right - box.left > meLeft && top < meBottom) top = meBottom;
+        el.style.top = top + 'px';
+        y = top + r.height + gap;
+      }
+    }
+
+    function updateHud(dt) {
+      fpsFrames++; fpsTime += dt;
+      if (fpsTime >= 0.5) { fps = Math.round(fpsFrames / fpsTime); fpsFrames = 0; fpsTime = 0; }
+      hudTimer -= dt;
+      if (hudTimer > 0) return;
+      hudTimer = 0.1;
+      stateText.textContent = player.state;
+      stateDot.style.background = `var(--s-${player.state})`;
+      speedText.textContent = player.getHorizontalSpeed().toFixed(1) + ' m/s';
+      if (openName === 'settings' && PANELS.settings.tab === 'tune') {
+        const p = player.position;
+        statRows.state.textContent = player.state;
+        statRows.speed.textContent = player.getHorizontalSpeed().toFixed(1) + ' m/s';
+        statRows.floor.textContent = player.onFloor ? 'yes' : 'no';
+        statRows.dash.textContent = player.getDashCooldownLeft().toFixed(2) + ' s';
+        statRows.pos.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
+        statRows.fps.textContent = fps + ' fps';
+        statRows.res.textContent = Math.round(PIXEL_STEPS[pixelLevel] / PIXEL_BASE * 100) + '% (adjusts itself)';
+        statRows.draws.textContent = drawInfo.calls;
+        statRows.tris.textContent = Math.round(drawInfo.triangles / 1000) + 'k';
+      }
+    }
+
+    let perfTime = 0, perfFrames = 0, smoothFor = 0, holdUntil = 0;
+    function adaptResolution(dt, t) {
+      perfTime += dt; perfFrames++;
+      if (perfTime < 2) return;
+      const rate = perfFrames / perfTime;
+      perfTime = 0; perfFrames = 0;
+      if (document.hidden) return;
+      if (rate < 42 && pixelLevel < PIXEL_STEPS.length - 1) {
+        pixelLevel++; smoothFor = 0; holdUntil = t + 20;
+      } else if (rate > 56) {
+        smoothFor += 2;
+        if (smoothFor < 8 || pixelLevel === 0 || t < holdUntil) return;
+        pixelLevel--; smoothFor = 0;
+      } else { smoothFor = 0; return; }
+      renderer.setPixelRatio(PIXEL_STEPS[pixelLevel]);
+      resize();
+    }
+    const drawInfo = { calls: 0, triangles: 0 };
+
+    // Round 14 (owner: "The Shardmother event in the sealed rift crashed for me"): an error in one frame
+    // no longer stops the game: the frame is still drawn, and the error is shown once (so it can be
+    // reported) and kept in the browser's console.
+    const frameErrors = new Set();
+    function questTick(dt) { questLog.tick(dt); }                 // (round 19: bounties come back)
+    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
+    // page's address: put the player somewhere, and read where things are.
+    if (/(^|[#&])test\b/.test(location.hash)) {
+      window.__rpgx = {
+        teleport: (x, z, yaw = 0) => teleport([x, (den.active ? DUNGEONS[den.id].origin[1] : world.groundY(x, z)) + 0.1, z], yaw),
+        local: (x, z, yaw = 0) => { const D = DUNGEONS[den.id]; if (D) teleport([D.origin[0] + x, D.origin[1] + 0.1, D.origin[2] + z], yaw); },
+        where: () => ({ x: player.position.x, z: player.position.z, den: den.active ? den.id : null, reach: inReach && inReach.kind }),
+        // (round 18: a quest's state, the things and people out for quests, the hit effects playing, the held weapon)
+        q18: (id) => {
+          const e = id && escorts.get(id);
+          return { stage: id ? questLog.stage(id) : null, following: id ? questLog.following(id) : false, count: id ? questLog.count(id) : 0,
+            things: questThings.size, escorts: [...escorts.keys()], escortAt: e ? [+e.actor.ch.position.x.toFixed(1), +e.actor.ch.position.z.toFixed(1)] : null,
+            flips: flip.live.length, flipMade: flip.made, fx: !!flip.mats, held: (inventory.legendary() || {}).name || null,
+            y: +player.position.y.toFixed(2), ground: +world.groundY(player.position.x, player.position.z).toFixed(2), coins: inventory.coins };
+        },
+        acceptQuest: (id) => { const ok = questLog.accept(id, inventory); afterQuest(); return ok; },
+        questDone: (id) => { questLog.state[id] = { stage: 'done', count: CD.quests[id].goal.count }; afterQuest(); },
+        // play a hit effect 2.2 m in front of you (slowed down, `life` s) to look at it
+        fxTest: (name, size = 1.6, life = 2.0, flat = false) => {
+          const f = player.getFacingDirection(), at = { x: player.position.x + f.x * 2.2, y: player.position.y + 1.2, z: player.position.z + f.z * 2.2 };
+          return !!flipbook(name, at, size, { life, flat, spin: flat ? -3 : 0, roll: 0.3 });
+        },
+        den, pickups,
+        // round 16: what you carry, built and gathered, and the build ghost (for the playthrough scripts)
+        crafts: () => ({ pieces: builds.pieces.map((p) => [p.type, p.x, +p.y.toFixed(2), p.z, p.rot, p.open, p.items ? p.items.length : null]),
+          wood: inventory.count('wood'), stone: inventory.count('stone'), copper: inventory.count('copper_ore'), iron: inventory.count('iron_ore'),
+          tools: BU.BD.tools.filter((t) => inventory.count(t)), taken: gather.left.size, gathering: gathering ? gathering.hits : null,
+          building: building ? { type: building.type, remove: building.remove, why: building.why, spot: building.spot ? [building.spot.x, +building.spot.y.toFixed(2), building.spot.z, building.spot.rot] : null } : null,
+          crate: !crateEl.hidden, coins: inventory.coins,
+          fight: { on: playerCombat.inCombat(), since: +(cw.time - playerCombat.lastFight).toFixed(1), time: +cw.time.toFixed(1), target: playerCombat.target && playerCombat.target.id,
+            foes: cw.combatants.filter((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat).map((o) => o.id) } }),
+        // round 17: the Frontier round you: pieces of ground built (and waiting), parts shown, the region, the ground
+        frontier: () => (fr ? { chunks: fr.chunks.size, queue: fr.queue.length, look: fr.look, parts: fr.parts.filter((pp) => pp.group && pp.group.visible).length,
+          region: (frontierRegion(player.position) || {}).name || null, y: +player.position.y.toFixed(2), ground: +world.groundY(player.position.x, player.position.z).toFixed(2),
+          creatures: cw.combatants.filter((o) => !o.dead && !o.isPlayer && Math.hypot(o.ch.position.x - player.position.x, o.ch.position.z - player.position.z) < 60).map((o) => o.id + ':' + (o.level || 0)),
+          signs: [...nodeVis.values()].filter((v) => v.sign && v.sign.visible).length, map: wmEl.hidden ? null : wmFrontier() ? 'frontier' : 'land',
+          // (round 17c: how many creatures are in the world now (the packs near you), node meshes made and drawn, the sky)
+          wild: wilds.present(), fighters: cw.combatants.filter((o) => !o.isPlayer && !o.dead).length,
+          nodeMeshes: [...nodeVis.values()].filter((v) => v.up).length, nodesDrawn: [...nodeVis.values()].filter((v) => v.up && (v.up.visible || v.down.visible)).length,
+          nodesCopied: [...nodeInst.values()].reduce((n, e) => n + e.mesh.count, 0),
+          smash: [...nodeVis.values()].filter((v) => v.smash).length, smashed: [...nodeVis.values()].filter((v) => v.smash && !gather.up(v.n.id)).length,
+          sky: skyIsPainted() ? 'painted' : 'plain', coins: inventory.coins } : null),
+        // round 20: the barrier you are in or by, the pillars standing, the shops' blue offers near you, the tracker, the chiefs near
+        r20: () => {
+          const p = player.position, b = frontier ? frontier.barrierAt(p.x, p.z) : null;
+          return { barrier: b ? { depth: +b.depth.toFixed(2), kind: frontier.barriers[b.b].kind } : null,
+            pillars: [...fr.chunks.values()].reduce((n, c) => n + c.blocks.filter((x) => x.r !== undefined).length, 0),
+            offers: [...shopBlue.entries()].map(([k, v]) => [k, v ? INV.idOf(v.x) + ':' + v.price : null]),
+            shop: shopTrader ? shopTrader.id : null, folded: trackerFolded, tracker: trackerEl.hidden ? null : trackerEl.querySelectorAll('[data-q]').length,
+            chiefs: cw.combatants.filter((o) => o.chief && !o.dead && Math.hypot(o.ch.position.x - p.x, o.ch.position.z - p.z) < 90).map((o) => o.name + ':' + o.maxHealth),
+            pos: [+p.x.toFixed(1), +p.z.toFixed(1)] };
+        },
+        // round 21: the four buttons, the foes about (a headquarters' and the Mossbacks' and the ranged beasts' states), your health
+        r21: () => {
+          const p = player.position, near = cw.combatants.filter((o) => !o.isPlayer && !o.dead && Math.hypot(o.ch.position.x - p.x, o.ch.position.z - p.z) < 60);
+          const by = {};
+          for (const o of near) { const k = (o.wild ? o.wild.species : o.id) + (o.chief ? '*' : '') + (o.hq ? '@hq' : ''); by[k] = by[k] || {}; by[k][o.state] = (by[k][o.state] || 0) + 1; }
+          return { buttons: [0, 1, 2, 3].map((k) => (playerCombat.ability(k) ? playerCombat.ability(k).name : null)), left: playerCombat.abilityLeft.map((v) => +v.toFixed(1)),
+            foes: by, shots: cw.projectiles.filter((q) => q.owner && q.owner.wild).map((q) => q.kind), hp: Math.round(playerCombat.health), max: playerCombat.maxHealth,
+            stunned: playerCombat.stunLeft > 0, guard: playerCombat.guardUntil > cw.time ? playerCombat.guardCut : 0, level: progress.level };
+        },
+        path: () => ({ cls: progress.talents.cls, inv: inventory.cls, weapon: inventory.equipped.weapon, held: playerCombat.weaponId, bag: inventory.bag.map((e) => e.id), mats: inventory.mats.map((e) => e.id), bagSize: inventory.bagSize(), bigBag: inventory.bigBag,
+          picker: !$('path-pick').hidden, view: !!pathView }),
+        openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },
+      };
+    }
+    // Round 14b (owner: "text gets stuck on screen, no more actions can be taken"): each part of a frame
+    // runs on its own, so a mistake in one (it was the loot glow) never stops the rest: you can still move,
+    // the camera follows and the screen is drawn. The first error of each part is kept in the console
+    // and said once on screen.
+    function reportOnce(part, err) {
+      const msg = (err && err.message) || String(err), key = part + ':' + msg;
+      if (frameErrors.has(key)) return;
+      frameErrors.add(key);
+      console.error(part, err);
+      noteProblem(part, msg, err && err.stack);
+      if (frameErrors.size <= 3) try { toast(`A small problem in the game (${part}). It goes on; Settings → Game → Problems has the details.`); } catch (e) { /* no toast */ }
+    }
+    function guard(part, fn) { try { fn(); } catch (err) { reportOnce(part, err); } }
+    // a loading screen never stays up for good (round 14b)
+    let travelSince = 0;
+    function travelWatch(now) {
+      if (!travelling) { travelSince = 0; return; }
+      if (!travelSince) travelSince = now;
+      if (now - travelSince > 9000) {
+        travelling = false; travelSince = 0;
+        travelEl.classList.add('done'); setTimeout(() => { travelEl.hidden = true; }, 380);
+        noteProblem('loading screen', 'it stayed up: taken down');
+      }
+    }
+    function frame(now) {
+      requestAnimationFrame(frame);
+      travelWatch(now);
+      try { frameBody(now); } catch (err) {
+        const msg = (err && err.message) || String(err);
+        if (!frameErrors.has(msg)) {
+          frameErrors.add(msg);
+          console.error(err);
+          noteProblem('frame', msg, err && err.stack);
+          try { toast(`Something went wrong (${msg.slice(0, 90)}). The game goes on: Settings → Game → Problems has the details.`); } catch (e) { /* no toast */ }
+        }
+        try { renderer.render(scene, camera); } catch (e) { /* nothing more to do */ }
+      }
+    }
+    function frameBody(now) {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      pollGamepad(dt);
+
+      // The world only moves while you play (the main menu and character creation pause it).
+      const playing = mode === 'play' && !travelling;      // (a loading screen stops the world too)
+      accumulator = playing ? accumulator + dt : 0;
+      if (playing) {
+        played += dt;
+        autosaveIn -= dt;
+        if (autosaveIn <= 0) { autosaveIn = 20; saveGame(); }
+      } else if (mode === 'title') {
+        rig.yaw += dt * 0.07;                        // a slow turn round your character behind the menu
+      }
+      let steps = 0;
+      while (accumulator >= STEP && steps < 5) {
+        for (const a of actors) a.prev = V.copy(a.ch.position);
+        for (const a of creatureActors) if (a.ch) a.prev = V.copy(a.ch.position);
+        world.step(STEP);
+        guard('pickups', () => pickups.update(cw.time, player.position));
+        if (den.active) guard('dungeon', () => den.update(STEP));
+        guard('events', handleEvents);
+        guard('dungeon events', handleDenEvents);
+        const fell = fellThrough();
+        if (fell) {
+          if (den.active) { const a = denArrival(); teleport([a.x, a.y, a.z], DUNGEONS[den.id].arrive.yaw, 'Back at the way in.'); }
+          else if (fell === 'ground') { player.position.y = groundUnder() + 0.3; player.velocity = V.make(); }
+          else respawn('You fell off the world. Back at the start.');
+        }
+        accumulator -= STEP;
+        steps++;
+      }
+      if (steps === 5) accumulator = 0;
+      const alpha = accumulator / STEP;
+
+      const camAt = rig.pivot;
+      for (const a of actors) guard('people', () => {
+        const p = a.prev, c = a.ch.position;
+        // (round 21: with foes almost everywhere, people far off are not drawn: 95 m, 75 on a phone)
+        if (a !== playerActor) {
+          const far = Math.hypot(c.x - camAt.x, c.z - camAt.z) > (coarse ? 75 : 95);
+          a.vis.root.visible = !far;
+          if (far) return;
+        }
+        // (round 13: a person boss leaping, `lift` m up: bossfight.js)
+        a.vis.root.position.set(p.x + (c.x - p.x) * alpha, p.y + (c.y - p.y) * alpha + ((a.combatant && a.combatant.lift) || 0), p.z + (c.z - p.z) * alpha);
+        a.vis.visual.rotation.y = a.ch.facingYaw;
+        if (a.vis.dummy) {
+          // Dummies wobble on their post when hit.
+          const k = a.combatant ? a.combatant.hitFlash / 0.25 : 0;
+          a.vis.joints.Hips.rotation.x = Math.sin(cw.time * 26) * 0.12 * k;
+          return;
+        }
+        a.anim.process(dt);
+        a.vis.model.rotation.y = a.anim.spin || 0;
+        // Vesh Sandscar's Sand Whirl: one fast turn (dungeon.js sets c.spin when it lands)
+        const spun = a.combatant && a.combatant.spin ? cw.time - a.combatant.spin : 9;
+        if (spun < 0.5) a.vis.model.rotation.y += (spun / 0.5) * Math.PI * 2;
+        a.vis.model.position.z = a.anim.lunge || 0;   // step-in of an attack (visual only)
+      });
+      guard('creatures', () => updateCreatures(alpha));
+      guard('shots', updateProjectiles);
+      guard('effects', () => updateEffects(dt));
+      guard('warnings', () => updateTelegraphs(dt));
+      player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed;     // Swiftwind Brew, Agility
+      const rp = playerActor.vis.root.position;
+      follow.position = V.make(rp.x, rp.y, rp.z);
+      if (settings.follow && playing) followCamera(dt);
+      const cam = rig.update(dt, world);
+      camera.position.set(cam.x, cam.y, cam.z);
+      camera.lookAt(rig.pivot.x, rig.pivot.y, rig.pivot.z);
+      if (shake > 0) {     // the ground shakes when Old Greyhorn stomps near you
+        camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
+        shake = Math.max(0, shake - dt * 0.9);
+      }
+      sky.position.copy(camera.position);
+      const t = now / 1000;
+      wind.time.value = t;
+      guard('plants', () => updateLod(t));
+      guard('air', () => { updateMotes(dt, t); updateFlies(t); updateClouds(t); });
+      guard('loot', () => updatePickupVisuals(dt, t));
+      for (const f of SAFE_UPDATES) guard(f.name, () => f(dt, t));
+      if (mode === 'play' && !den.active) guard('map', () => updateAtlas(dt));
+      guard('pick-up button', () => updateReach(dt));
+      if (mode === 'play') guard('gathering and building', () => { updateGathering(dt); updateNodeVisuals(dt, t); updatePieceVisuals(dt); updateBuild(); });
+      guard('wild sounds', handleWildEvents);
+      guard('sound', () => sound.update(t));
+      fireMaterial.color.setScalar(0.86 + 0.14 * Math.sin(t * 11.3) * Math.sin(t * 7.1 + 1.3));
+      glyphMaterial.color.setScalar(0.72 + 0.28 * (0.5 + 0.5 * Math.sin(t * 1.6)));
+      runeAwake.color.setRGB(...STONE_PORTAL.map((c) => c * (0.75 + 0.25 * Math.sin(t * 2.1))));      // (round 15c: waystones you touched)
+      sun.target.position.copy(rp);
+      sun.position.copy(rp).add(SUN_OFFSET);
+      guard('lights', () => updateDenLights(t, rp));
+      if (playing || mode === 'play') guard('minimap', () => updateMinimap(dt));
+
+      renderer.render(scene, camera);
+      drawInfo.calls = renderer.info.render.calls; drawInfo.triangles = renderer.info.render.triangles;
+      guard('resolution', () => adaptResolution(dt, t));
+      guard('hud', () => updateHud(dt));
+      guard('fight hud', updateCombatHud);
+      guard('potions', updateBuffs);
+      guard('name plates', updatePlates);
+      guard('numbers', () => updateFloats(dt));
+      guard('track mark', updateTrackMark);
+      if (!wmEl.hidden && (wmTimer -= dt) < 0) { wmTimer = 0.5; guard('world map', drawWorldMap); }
+      if (firstFrame) { firstFrame = false; $('loading').classList.add('gone'); setTimeout(() => { $('loading').hidden = true; }, 650); }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  const hot = window.claude && window.claude.hot;
+  // (round 20: the loading screen is drawn first, then the world is built behind it)
+  const later = (fn) => requestAnimationFrame(() => setTimeout(fn, 30));
+  if (hot && hot.ready) hot.ready((d) => later(() => start(d)));
+  else later(() => start((hot && hot.data) || {}));
+})();
