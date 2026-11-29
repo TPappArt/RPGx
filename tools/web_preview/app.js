@@ -4925,9 +4925,10 @@ varying vec3 vDetailPos;
         for (const [gid, a] of Object.entries(questActors)) {
           const m = questLog.marker(gid);
           if (!a || (m !== '!' && m !== '?')) continue;
+          const [ink, edge] = giverInk(gid);
           mark(a.ch.position.x, a.ch.position.z, (u, v) => {
-            ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(m, u, v - 9);
-            ctx.fillStyle = '#ffd36b'; ctx.fillText(m, u, v - 9);
+            ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(m, u, v - 9);
+            ctx.fillStyle = ink; ctx.fillText(m, u, v - 9);
           });
         }
         if (D.seal && !den.sealOpen()) {
@@ -4962,9 +4963,10 @@ varying vec3 vDetailPos;
           const far = Math.hypot(g.x - p.x, g.z - p.z);
           if (!m || m === '…') { if (questActors[gid]) dot(g.x, g.z, 4, '#ffe2b8'); continue; }
           if (far > 220) continue;                                // far off: the world map shows them
+          const [ink, edge] = giverInk(gid);
           mark(g.x, g.z, (u, v) => {
-            ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(m, u, v + 1);
-            ctx.fillStyle = '#ffd36b'; ctx.fillText(m, u, v + 1);
+            ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(m, u, v + 1);
+            ctx.fillStyle = ink; ctx.fillText(m, u, v + 1);
           });
         }
       }
@@ -4985,17 +4987,55 @@ varying vec3 vDetailPos;
     // goals; click a place (on the map or in the list) to track it. A tracked place shows on the
     // minimap's rim and as a marker in the world with its distance.
     const wmEl = $('worldmap'), wmCanvas = $('wm-canvas'), wmCtx = wmCanvas.getContext('2d'), wmList = $('wm-list');
+    // Round 22 (owner, 2026-11-29: "blue quest givers should be blue on the map"): a giver's ! on the maps in the colour it
+    // has over their head: gold for a quest, blue for a bounty (.qmark.bounty).
+    const giverInk = (gid) => (questLog.markerKind(gid) === 'bounty' ? ['#8fd8ff', '#0d2c40'] : ['#ffd36b', '#1a1208']);
     const KIND_NAMES = { town: 'Town', camp: 'Camp', ruin: 'Ruin', dungeon: 'Dungeon', lair: 'Lair', landmark: 'Landmark' };
     let wmHit = [];                                             // [{id, u, v}] for clicks
     // round 15c: opened from a waystone (`from`), the map is for travelling: the stones you have touched
     let wmFrom = null;
+    // Round 22 (owner, 2026-11-29: "shpuld be able to zoom in on the map"): zoom (wheel, pinch, + and -), drag to look round.
+    // wmZoom 1 shows the whole land; wmCx, wmCz: the middle of the view (null: the land's middle).
+    let wmZoom = 1, wmCx = null, wmCz = null, wmMoved = false, wmFresh = false;
+    const WM_ZOOM_MAX = 8;
+    const wmMapNow = () => (wmFrontier() ? frontierMap : landMap);
+    // the canvas drawn at its size on screen (sharp when zoomed, and a click lands where it looks)
+    function wmFit() {
+      const r = wmCanvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = Math.max(200, Math.round(r.width * dpr)), H = Math.max(160, Math.round(r.height * dpr));
+      if (wmCanvas.width !== W || wmCanvas.height !== H) { wmCanvas.width = W; wmCanvas.height = H; }
+    }
+    // the view: metres to canvas pixels (`k`), and both ways between a place and the canvas
+    function wmFrame(m) {
+      const W = wmCanvas.width, H = wmCanvas.height, mw = m.x1 - m.x0, mh = m.z1 - m.z0;
+      const k = Math.min(W / mw, H / mh) * wmZoom, hw = W / 2 / k, hh = H / 2 / k;
+      let cx = wmCx === null ? (m.x0 + m.x1) / 2 : wmCx, cz = wmCz === null ? (m.z0 + m.z1) / 2 : wmCz;
+      cx = mw / 2 > hw ? Math.min(m.x1 - hw, Math.max(m.x0 + hw, cx)) : (m.x0 + m.x1) / 2;       // (never past the land's edge)
+      cz = mh / 2 > hh ? Math.min(m.z1 - hh, Math.max(m.z0 + hh, cz)) : (m.z0 + m.z1) / 2;
+      wmCx = cx; wmCz = cz;
+      return { k, at: (x, z) => [(x - cx) * k + W / 2, (z - cz) * k + H / 2], to: (u, v) => [cx + (u - W / 2) / k, cz + (v - H / 2) / k] };
+    }
+    // zoom by `f` keeping the point under (u, v) where it is
+    function wmZoomAt(f, u, v) {
+      const m = wmMapNow(), [wx, wz] = wmFrame(m).to(u, v);
+      const z2 = Math.min(WM_ZOOM_MAX, Math.max(1, wmZoom * f));
+      if (Math.abs(z2 - wmZoom) < 1e-3) return;
+      wmZoom = z2;
+      const W = wmCanvas.width, H = wmCanvas.height, k2 = Math.min(W / (m.x1 - m.x0), H / (m.z1 - m.z0)) * wmZoom;
+      wmCx = wx - (u - W / 2) / k2; wmCz = wz - (v - H / 2) / k2;
+      drawWorldMap();
+    }
+    function wmZoomButtons() {
+      $('wm-zoom-in').disabled = wmZoom >= WM_ZOOM_MAX - 1e-3;
+      $('wm-zoom-out').disabled = wmZoom <= 1 + 1e-3;
+    }
     function setWorldMap(open, from = null) {
-      if (open && wmEl.hidden) wmView = null;               // (round 17: a fresh map shows where you are)
+      if (open && wmEl.hidden) { wmView = null; wmZoom = 1; wmCx = wmCz = null; wmFresh = true; }      // (round 17: a fresh map shows where you are; round 22: all of it)
       wmFrom = open ? from : null;
       wmEl.classList.toggle('travelling', !!wmFrom);
       $('wm-title').textContent = wmFrom ? 'Waystones' : 'The world';
       $('wm-hint').textContent = wmFrom ? 'Pick a waystone you have touched, on the map or in the list, to travel there. Touch more stones out in the land to travel to them too.'
-        : 'Click a place, on the map or in the list, to track it: a gold marker shows the way, on the minimap and in the world. Quests you take are tracked by themselves. Waystones: touch one (G) to travel.';
+        : 'Click a place, on the map or in the list, to track it: a gold marker shows the way. Drag to look round; the wheel or + and \u2212 zoom. Gold ! quests, blue ! bounties. Waystones: touch one (G) to travel.';
       if (open === !wmEl.hidden) { if (open) { drawWorldMap(); renderWorldList(); } return; }
       wmEl.hidden = !open;
       if (open) { openPanel(null); setShop(false); closeDialog(); drawWorldMap(); renderWorldList(); freeMouse(); }
@@ -5006,18 +5046,39 @@ varying vec3 vDetailPos;
       ctx.lineWidth = 2; ctx.strokeStyle = '#0d1d1e'; ctx.stroke();
     }
     function drawWorldMap() {
+      wmFit();
       const W2 = wmCanvas.width, H2 = wmCanvas.height, onFrontier = wmFrontier(), m = onFrontier ? frontierMap : landMap;
+      if (wmFresh) {               // (round 22: on a tall screen, an upright phone, the map opens filling it, round where you are)
+        wmFresh = false;
+        const mw = m.x1 - m.x0, mh = m.z1 - m.z0, cover = Math.max(W2 / mw, H2 / mh) / Math.min(W2 / mw, H2 / mh);
+        if (cover > 1.3 && !den.active) { wmZoom = Math.min(cover, 3); wmCx = player.position.x; wmCz = player.position.z; }
+      }
       const onMap = (x, z) => x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1;
       const sw = $('wm-switch');
       if (sw) { sw.hidden = !frontierMap || onlyFrontier(); sw.textContent = onFrontier ? 'Show the home lands' : 'Show the Frontier'; }
       // on a small screen the map is shrunk: draw names and marks bigger so they stay readable
       const fs = Math.min(2.4, Math.max(1, W2 / Math.max(1, wmCanvas.clientWidth || W2) * 0.85));
-      const sx = W2 / (m.x1 - m.x0), sz = H2 / (m.z1 - m.z0), k = Math.min(sx, sz);
-      const at = (x, z) => [(x - m.x0) * k, (z - m.z0) * k];
+      const F = wmFrame(m), k = F.k, at = F.at;
       const ctx = wmCtx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#0d2426'; ctx.fillRect(0, 0, W2, H2);
-      if (!m.canvas.width && !m.canvas.naturalWidth) { /* (the picture is still loading) */ } else ctx.drawImage(m.canvas, 0, 0, (m.x1 - m.x0) * k, (m.z1 - m.z0) * k);
+      const [iu, iv] = at(m.x0, m.z0);
+      ctx.imageSmoothingQuality = 'high';
+      if (!m.canvas.width && !m.canvas.naturalWidth) { /* (the picture is still loading) */ } else ctx.drawImage(m.canvas, iu, iv, (m.x1 - m.x0) * k, (m.z1 - m.z0) * k);
+      // round 22: zoomed in, the rivers and roads drawn sharp over the picture
+      if (onFrontier && wmZoom >= 1.8) {
+        const FR = CD.world.frontier || {}, line = (pts, w, col) => {
+          ctx.beginPath(); pts.forEach(([x, z], i) => { const [u, v] = at(x, z); if (i) ctx.lineTo(u, v); else ctx.moveTo(u, v); });
+          ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
+        };
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        for (const r of FR.rivers || []) line(r.points, Math.max(1.6 * fs, r.width * k), 'rgba(92, 170, 205, 0.9)');
+        for (const r of FR.roads || []) {
+          const pts = r.points || r, w = r.kind === 'trail' ? 2.4 : 4.2;
+          line(pts, Math.max((r.kind === 'trail' ? 1.6 : 2.6) * fs, w * k) + 2 * fs, 'rgba(40, 28, 14, 0.55)');
+          line(pts, Math.max((r.kind === 'trail' ? 1.6 : 2.6) * fs, w * k), r.kind === 'trail' ? 'rgba(214, 190, 142, 0.85)' : 'rgba(232, 206, 150, 0.95)');
+        }
+      }
       // areas you have not been to yet lie under a veil
       for (const a of onFrontier ? [] : WD.AREAS.filter((x) => x.kind !== 'continent')) {
         const [x0, x1, z0, z1] = a.rect, [u0, v0] = at(x0, z0), [u1, v1] = at(x1, z1);
@@ -5087,18 +5148,20 @@ varying vec3 vDetailPos;
       for (const gid of Object.keys(QUEST_GIVERS)) {
         const mk = questLog.marker(gid), g = giverAt(gid);
         if (!g || (mk !== '!' && mk !== '?') || !onMap(g.x, g.z)) continue;
-        const [u, v] = at(g.x, g.z);
-        ctx.lineWidth = 4; ctx.strokeStyle = '#1a1208'; ctx.strokeText(mk, u, v - 12 * fs); ctx.fillStyle = '#ffd36b'; ctx.fillText(mk, u, v - 12 * fs);
+        const [u, v] = at(g.x, g.z), [ink, edge] = giverInk(gid);
+        ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(mk, u, v - 12 * fs); ctx.fillStyle = ink; ctx.fillText(mk, u, v - 12 * fs);
       }
       const tt = trackTarget();
       if (tt && onMap(tt.x, tt.z)) { const [u, v] = at(tt.x, tt.z); drawDiamond(ctx, u, v, 9 * fs); }
-      if (onFrontier) {                                         // a scale bar: 500 m
-        const u0 = 14 * fs, v0 = (m.z1 - m.z0) * k - 16 * fs, len = 500 * k;
-        ctx.fillStyle = 'rgba(9, 20, 20, 0.75)'; ctx.fillRect(u0 - 6, v0 - 20 * fs, len + 12 + 40 * fs, 28 * fs);
+      if (onFrontier) {                                         // a scale bar (round 22: a round length that fits the zoom)
+        const metres = [50, 100, 250, 500, 1000].reduce((b, x) => (Math.abs(x * k - 120 * fs) < Math.abs(b * k - 120 * fs) ? x : b), 500);
+        const u0 = 14 * fs, v0 = Math.min(H2, (m.z1 - m.z0) * k + iv) - 16 * fs, len = metres * k;
+        ctx.fillStyle = 'rgba(9, 20, 20, 0.75)'; ctx.fillRect(u0 - 6, v0 - 20 * fs, len + 12 + 46 * fs, 28 * fs);
         ctx.fillStyle = '#f1e8d8'; ctx.fillRect(u0, v0 - 3 * fs, len, 4 * fs);
         ctx.font = `600 ${Math.round(12 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-        ctx.fillText('500 m', u0 + len + 6, v0 + 2 * fs);
+        ctx.fillText(metres >= 1000 ? '1 km' : metres + ' m', u0 + len + 6, v0 + 2 * fs);
       }
+      wmZoomButtons();
       // you
       const [pu, pv] = den.active || !onMap(player.position.x, player.position.z) ? [null, null] : at(player.position.x, player.position.z);
       if (pu !== null) {
@@ -5182,7 +5245,47 @@ varying vec3 vDetailPos;
       if (id && t) toast(`Tracking ${t.label}: follow the gold marker.`);
       saveGame();
     }
+    // round 22: drag to look round (one finger or the mouse), pinch or the wheel to zoom, the buttons
+    const wmUV = (e) => { const r = wmCanvas.getBoundingClientRect(); return [(e.clientX - r.left) * wmCanvas.width / r.width, (e.clientY - r.top) * wmCanvas.height / r.height]; };
+    const wmPtrs = new Map();
+    let wmStart = null, wmPinch = 0;
+    wmCanvas.addEventListener('wheel', (e) => { e.preventDefault(); const [u, v] = wmUV(e); wmZoomAt(Math.exp(-e.deltaY * 0.0016), u, v); }, { passive: false });
+    wmCanvas.addEventListener('pointerdown', (e) => {
+      try { wmCanvas.setPointerCapture(e.pointerId); } catch (err) { /* (an old browser) */ }
+      wmPtrs.set(e.pointerId, wmUV(e));
+      if (wmPtrs.size === 1) { wmStart = wmUV(e); wmMoved = false; }
+      if (wmPtrs.size === 2) { const [a, b] = [...wmPtrs.values()]; wmPinch = Math.hypot(a[0] - b[0], a[1] - b[1]); wmMoved = true; }
+    });
+    wmCanvas.addEventListener('pointermove', (e) => {
+      if (!wmPtrs.has(e.pointerId)) return;
+      const prev = wmPtrs.get(e.pointerId), cur = wmUV(e);
+      wmPtrs.set(e.pointerId, cur);
+      if (wmPtrs.size === 2) {
+        const [a, b] = [...wmPtrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (wmPinch > 0 && d > 0) wmZoomAt(d / wmPinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        wmPinch = d;
+        return;
+      }
+      if (!wmMoved && wmStart && Math.hypot(cur[0] - wmStart[0], cur[1] - wmStart[1]) < 8 * Math.min(2, window.devicePixelRatio || 1)) return;
+      wmMoved = true;
+      wmCanvas.classList.add('dragging');
+      const k = wmFrame(wmMapNow()).k;
+      wmCx -= (cur[0] - prev[0]) / k; wmCz -= (cur[1] - prev[1]) / k;
+      drawWorldMap();
+    });
+    const wmUp = (e) => { wmPtrs.delete(e.pointerId); if (wmPtrs.size < 2) wmPinch = 0; if (!wmPtrs.size) wmCanvas.classList.remove('dragging'); };
+    wmCanvas.addEventListener('pointerup', wmUp);
+    wmCanvas.addEventListener('pointercancel', wmUp);
+    const wmMid = () => [wmCanvas.width / 2, wmCanvas.height / 2];
+    $('wm-zoom-in').addEventListener('click', (e) => { wmZoomAt(1.6, ...wmMid()); e.currentTarget.blur(); });
+    $('wm-zoom-out').addEventListener('click', (e) => { wmZoomAt(1 / 1.6, ...wmMid()); e.currentTarget.blur(); });
+    $('wm-zoom-me').addEventListener('click', (e) => {
+      wmZoom = Math.max(wmZoom, 3.5); wmCx = player.position.x; wmCz = player.position.z;
+      drawWorldMap(); e.currentTarget.blur();
+    });
+    window.addEventListener('resize', () => { if (!wmEl.hidden) drawWorldMap(); });
     wmCanvas.addEventListener('click', (e) => {
+      if (wmMoved) { wmMoved = false; return; }                 // (that was a drag or a pinch, not a click)
       const r = wmCanvas.getBoundingClientRect(), u = (e.clientX - r.left) * wmCanvas.width / r.width, v = (e.clientY - r.top) * wmCanvas.height / r.height;
       let best = null, bestD = 18 * Math.max(1, wmCanvas.width / Math.max(1, r.width));
       for (const h of wmHit) { const d = Math.hypot(h.u - u, h.v - v); if (d < bestD) { best = h; bestD = d; } }
@@ -6963,6 +7066,8 @@ varying vec3 vDetailPos;
       if (e.code === 'Digit6' || e.code === 'Numpad6') drinkSlot(1);
       if (e.code === 'KeyN') sound.toggle();
       if (e.code === 'KeyM') setWorldMap(wmEl.hidden);
+      if (!wmEl.hidden && (e.code === 'Equal' || e.code === 'NumpadAdd')) wmZoomAt(1.6, wmCanvas.width / 2, wmCanvas.height / 2);      // (round 22)
+      if (!wmEl.hidden && (e.code === 'Minus' || e.code === 'NumpadSubtract')) wmZoomAt(1 / 1.6, wmCanvas.width / 2, wmCanvas.height / 2);
       if (e.code === 'Escape') {
         // (round 21: with nothing open, the menu card at the top left: your game, new game, settings)
         if (!crateEl.hidden) closeCrate(); else if (!wmEl.hidden) setWorldMap(false); else if (!dialogEl.hidden) closeDialog(); else if (!shopEl.hidden) setShop(false); else if (openName) openPanel(null); else openPanel('settings', 'saves');
@@ -7441,6 +7546,8 @@ varying vec3 vDetailPos;
         },
         path: () => ({ cls: progress.talents.cls, inv: inventory.cls, weapon: inventory.equipped.weapon, held: playerCombat.weaponId, bag: inventory.bag.map((e) => e.id), mats: inventory.mats.map((e) => e.id), bagSize: inventory.bagSize(), bigBag: inventory.bigBag,
           picker: !$('path-pick').hidden, view: !!pathView }),
+        // round 22: the world map's view
+        wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
         openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },
       };
     }
