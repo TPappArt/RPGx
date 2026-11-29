@@ -458,7 +458,9 @@
       const yy = flatBottom ? Math.max(y, -0.35) : y;
       return [cx + x * rx * k, cy + yy * ry * k, cz + z * rz * k];
     });
-    for (const [a, b, c] of ICO.f) tri(m, v[a], v[c], v[b], col, layer);
+    // (round 22, owner 2026-11-29: "some tree texture normals are inverted": the corners were taken the wrong way round,
+    // so every blob, the trees' crowns, the rocks and the ore, was drawn inside out)
+    for (const [a, b, c] of ICO.f) tri(m, v[a], v[b], v[c], col, layer);
   }
   function shift(m, dx, dy, dz, from = 0) {
     for (let i = from; i < m.p.length; i += 3) { m.p[i] += dx; m.p[i + 1] += dy; m.p[i + 2] += dz; }
@@ -520,8 +522,9 @@
       const col = P.look === 'stone' ? SLATE : SHINGLE, layer = P.look === 'stone' ? 'rock' : 'thatch', th = 0.14, o = 0.3;
       const yAt = (z) => (z + h) / G * RISE;
       const z0 = -h - o, z1 = h, x0 = -h - 0.06, x1 = h + 0.06;
-      hexa(m, [[x0, yAt(z0), z0], [x1, yAt(z0), z0], [x1, yAt(z1), z1], [x0, yAt(z1), z1],
-        [x0, yAt(z0) + th, z0], [x1, yAt(z0) + th, z0], [x1, yAt(z1) + th, z1], [x0, yAt(z1) + th, z1]].map(([x, y, z]) => [x, y, z]), col, layer);
+      // (round 22: corners in box()'s order; the other way round the slab was drawn inside out)
+      hexa(m, [[x0, yAt(z1), z1], [x1, yAt(z1), z1], [x1, yAt(z0), z0], [x0, yAt(z0), z0],
+        [x0, yAt(z1) + th, z1], [x1, yAt(z1) + th, z1], [x1, yAt(z0) + th, z0], [x0, yAt(z0) + th, z0]], col, layer);
       // battens across it (shingle rows / slate courses)
       for (let k = 1; k < 4; k++) {
         const z = z0 + (z1 - z0) * k / 4;

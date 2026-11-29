@@ -140,8 +140,9 @@
 
   // ------------------------------------------------------------- bandit camps out in the open
 
-  // (round 14b, owner: "slower respawn time but exists": a fallen bandit's place fills after RESPAWN s, was 180)
-  const NEAR = 90, FAR = 130, RESPAWN = 420, RESPAWN_AWAY = 50, WAKE = 11;
+  // (round 14b, owner: "slower respawn time but exists": a fallen bandit's place fills after RESPAWN s, was 180;
+  // round 22, owner 2026-11-29: "respawn faster a bit": 280 s, was 420)
+  const NEAR = 90, FAR = 130, RESPAWN = 280, RESPAWN_AWAY = 50, WAKE = 11;
 
   class Camps {
     constructor(cw, specs = W.camps || []) {
