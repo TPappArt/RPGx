@@ -14,6 +14,48 @@
   const SLOT_REGION = { helmet: 1, chest: 3, gloves: 4, legs: 5, boots: 6 };
   const HAIR = 2;
   const THICK = { helmet: 1.5, chest: 1.0, gloves: 0.8, legs: 0.9, boots: 1.3 };   // x set thickness
+
+  // Round 27c (owner: "the chracters some look janky"): the bands of colour (belts, hems, cuffs, sashes, mail rows, the
+  // strip down the front) were given whole triangles, so their edges ran in saw-teeth across the low-poly body. Now each
+  // triangle is cut where a band starts or ends (and at the strip's sides), so every band has a straight edge.
+  // u: heights (0 bottom of the region, 1 top); x: half-widths of a strip down the middle; side: where a sleeve starts.
+  function cutsFor(set, slot) {
+    const name = set.name.toLowerCase();
+    if (set.plain) {
+      if (slot === 'chest') return { u: [0.1, 0.8], x: [[0.012, 0.8, 1]] };
+      if (slot === 'legs') return { u: [0.9], x: [] };
+      if (slot === 'boots') return { u: [0.07, 0.84], x: [] };
+      return { u: [], x: [] };
+    }
+    switch (slot) {
+      case 'chest':
+        if (name === 'leather') return { u: [0.1, 0.78], x: [[0.022, 0, 1]], side: true };
+        if (name === 'cloth') return { u: [0.1, 0.38, 0.46], x: [[0.03, 0, 1]], side: true };
+        if (name === 'iron') return { u: [0.1, 0.46, 0.53], x: [], side: true };
+        return { u: [0.1, 0.6, 0.65], x: [[0.014, 0, 1]], side: true };
+      case 'gloves': return { u: [], x: [] };                    // (one colour: they slant along the arm; the rim at the cuff is the trim)
+      case 'legs': return { u: name === 'steel' ? [0.28, 0.38, 0.9] : [0.9], x: [] };
+      case 'boots': return { u: [0.07, 0.82], x: [] };
+      case 'helmet': return { u: name === 'leather' ? [0.85] : [], x: name === 'steel' ? [[0.014, 0, 1]] : [] };
+      default: return { u: [], x: [] };
+    }
+  }
+  // Split a polygon (corners {o: body position, s: shell position, k, w: skin}) by the plane o[axis] = val.
+  function splitPoly(poly, axis, val) {
+    const lo = [], hi = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const dp = p.o[axis] - val, dq = q.o[axis] - val;
+      if (dp <= 0) lo.push(p);
+      if (dp >= 0) hi.push(p);
+      if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) {
+        const t = dp / (dp - dq), near = t < 0.5 ? p : q;
+        const m = { o: p.o.map((v, k) => v + (q.o[k] - v) * t), s: p.s.map((v, k) => v + (q.s[k] - v) * t), k: near.k, w: near.w };
+        lo.push(m); hi.push(m);
+      }
+    }
+    return [lo.length >= 3 ? lo : null, hi.length >= 3 ? hi : null];
+  }
   const decoded = new Map();
 
   function b64bytes(s) {
@@ -65,7 +107,7 @@
     if (rim) return C.trim;
     // round 22: plain clothes under no armour: a linen tunic (belt, laced neck, a darker hem), wool trousers, leather boots
     if (set.plain) {
-      if (slot === 'chest') return u < 0.1 ? C.strap : (front && Math.abs(x) < 0.012 && u > 0.8 ? C.dark : (u < 0.2 ? C.trim : C.base));
+      if (slot === 'chest') return u < 0.1 ? C.strap : (front && Math.abs(x) < 0.012 && u > 0.8 ? C.dark : C.base);   // (round 27c: no hem band)
       if (slot === 'legs') return u > 0.9 ? C.strap : C.dark;
       if (slot === 'boots') return u < 0.07 || u > 0.84 ? C.trim : C.strap;
       return C.base;
@@ -75,24 +117,20 @@
         if (u < 0.1) return C.strap;                                      // belt line
         if (side) return name === 'steel' ? C.strap : C.dark;             // sleeves (steel: cloth)
         if (name === 'leather') return (front && Math.abs(x) < 0.022) ? C.strap : (u > 0.78 ? C.dark : C.base);
-        if (name === 'cloth') return u > 0.38 && u < 0.46 ? C.strap : (front && Math.abs(x) < 0.03 ? C.trim : (u > 0.8 ? C.dark : C.base));   // a robe: sash, trim down the front
-        if (name === 'iron') return hash(i) < 0.42 ? C.dark : C.base;    // mail: light and dark rings
+        if (name === 'cloth') return u > 0.38 && u < 0.46 ? C.strap : (front && Math.abs(x) < 0.03 ? C.trim : C.base);   // a robe: sash, trim down the front
+        if (name === 'iron') return u > 0.46 && u < 0.53 ? C.dark : C.base;    // mail with a dark band across (round 27c: was a random scatter of dark rings)
         if (front && Math.abs(x) < 0.014) return C.trim;                  // steel: ridge down the front
-        return (u > 0.3 && u < 0.35) || (u > 0.6 && u < 0.65) ? C.dark : C.base;
+        return u > 0.6 && u < 0.65 ? C.dark : C.base;                    // (round 27c: one plate seam, not two)
       case 'gloves':
-        if (u > 0.72) return name === 'steel' ? C.base : C.dark;          // cuff
-        if (name === 'steel' && u > 0.12 && u < 0.2) return C.dark;       // knuckle plate seam
-        return name === 'iron' && u > 0.35 ? C.dark : C.base;
+        return C.base;                                                   // (round 27c: bands measured upward ran askew along the arm)
       case 'legs':
         if (u > 0.9) return C.strap;                                      // waistband
-        if (name === 'iron') return hash(i) < 0.42 ? C.dark : C.base;
-        if (u > 0.28 && u < 0.38) return name === 'steel' ? C.trim : C.dark;   // knee
+        if (name === 'steel' && u > 0.28 && u < 0.38) return C.trim;     // knee (round 27c: steel only)
         return C.base;
       case 'boots':
         if (u < 0.07) return C.strap;                                     // sole
         if (u > 0.82) return name === 'leather' ? C.trim : C.dark;        // turned-down top / cuff
-        if (name === 'iron' && u > 0.45 && u < 0.55) return C.strap;      // strap across the shin
-        return front && u < 0.3 && name === 'steel' ? C.dark : C.base;
+        return C.base;                                                    // (round 27c: no shin strap or toe cap: fewer, cleaner bands)
       case 'helmet':
         if (name === 'leather' && u > 0.85) return C.dark;
         if (name === 'steel' && Math.abs(x) < 0.014 && front) return C.trim;
@@ -131,20 +169,41 @@
       }
       for (const f of tris) for (let k = 0; k < 3; k++) { cx += V[F[f * 3 + k] * 3 + 2]; n++; }
       const midZ = cx / Math.max(1, n);
-      const torsoHalf = slot === 'chest' ? chestHalfWidth(D, tris) : 0;
-      const off = (v) => [V[v * 3] + N[v * 3] * t, V[v * 3 + 1] + N[v * 3 + 1] * t, V[v * 3 + 2] + N[v * 3 + 2] * t];
+      const torsoHalf = slot === 'chest' ? chestHalfWidth(D) : 0;
+      // (round 27c) a helmet sits snug under the brow and at the nape: where the head's surface faces down, the shell
+      // stands off less (on the Brann's and Veyli's heavy brows it flared out into a mushroom's cap)
+      const tOf = (v) => (slot === 'helmet' && N[v * 3 + 1] < 0 ? t * Math.max(0.2, 1 + 1.6 * N[v * 3 + 1]) : t);
+      const off = (v) => { const tv = tOf(v); return [V[v * 3] + N[v * 3] * tv, V[v * 3 + 1] + N[v * 3 + 1] * tv, V[v * 3 + 2] + N[v * 3 + 2] * tv]; };
       const orig = (v) => [V[v * 3], V[v * 3 + 1], V[v * 3 + 2]];
       // the shell
       const edges = new Map();
+      const cuts = cutsFor(set, slot), span = Math.max(1e-3, hi - lo);
       for (const f of tris) {
         const vs = [F[f * 3], F[f * 3 + 1], F[f * 3 + 2]];
-        let cy = 0, cxx = 0, cz = 0;
-        for (const v of vs) { cy += V[v * 3 + 1] / 3; cxx += V[v * 3] / 3; cz += V[v * 3 + 2] / 3; }
-        const u = (cy - lo) / Math.max(1e-3, hi - lo);
-        const front = cz > midZ;
-        const side = slot === 'chest' && Math.abs(cxx) > torsoHalf;
-        const c = shade(facetColour(set, slot, [cxx, cy, cz], u, cxx, cz, front, side, f, false), f);
-        for (const v of vs) { const [k4, w4] = vertSkin(v); push(off(v), c, k4, w4); }
+        // (round 27c) the triangle cut at every band's edge, then each piece coloured by where it lies
+        let pieces = [vs.map((v) => { const [k4, w4] = vertSkin(v); return { o: orig(v), s: off(v), k: k4, w: w4 }; })];
+        const mid = (pc, k) => pc.reduce((a, c) => a + c.o[k], 0) / pc.length;
+        const strip = (pc, w) => { const [a, rest] = splitPoly(pc, 0, -w), out = a ? [a] : []; if (rest) out.push(...splitPoly(rest, 0, w).filter(Boolean)); return out; };
+        // the sleeves first (they slant: bands across them would run askew), then the bands across the body only,
+        // then the strip down the front
+        if (cuts.side) pieces = pieces.flatMap((pc) => strip(pc, torsoHalf));
+        const body = (pc) => !cuts.side || Math.abs(mid(pc, 0)) < torsoHalf;
+        for (const u of cuts.u) pieces = pieces.flatMap((pc) => (body(pc) ? splitPoly(pc, 1, lo + u * span).filter(Boolean) : [pc]));
+        for (const [w, u0, u1] of cuts.x) {
+          pieces = pieces.flatMap((pc) => {
+            const uc = (mid(pc, 1) - lo) / span;
+            return uc < u0 || uc > u1 || mid(pc, 2) <= midZ || !body(pc) ? [pc] : strip(pc, w);
+          });
+        }
+        for (const pc of pieces) {
+          let cy = 0, cxx = 0, cz = 0;
+          for (const q of pc) { cy += q.o[1] / pc.length; cxx += q.o[0] / pc.length; cz += q.o[2] / pc.length; }
+          const u = (cy - lo) / span;
+          const front = cz > midZ;
+          const side = slot === 'chest' && Math.abs(cxx) > torsoHalf;
+          const c = shade(facetColour(set, slot, [cxx, cy, cz], u, cxx, cz, front, side, f, false), f);
+          for (let k = 1; k < pc.length - 1; k++) for (const q of [pc[0], pc[k], pc[k + 1]]) push(q.s, c, q.k, q.w);
+        }
         for (let e = 0; e < 3; e++) {
           const a = vs[e], b = vs[(e + 1) % 3];
           const key = a < b ? a + ',' + b : b + ',' + a;
@@ -168,7 +227,7 @@
     return { hide, tris: pos.length / 9, pos: new Float32Array(pos), col: new Float32Array(col), sk: new Uint16Array(sk), sw: new Float32Array(sw.map((x) => x / 255)) };
   }
 
-  function chestHalfWidth(D, tris) {
+  function chestHalfWidth(D) {
     // torso half width at chest height: the widest |x| of chest triangles near the middle that
     // are not arm triangles is hard to tell apart here, so use the Spine joint and shoulder spread
     const sl = D.J.ShoulderL, sr = D.J.ShoulderR;
@@ -227,7 +286,10 @@
     };
     if (slot === 'chest') {
       // belt with a buckle at the bottom of the shell
-      const ring = ringPoints(D, lo + 0.01, 0.025, (x) => Math.abs(x) < Math.abs(J.HipL[0]) * 2.2);
+      // (round 27c: round the waist only: the arms hang beside it at that height, and counting them made the belt a
+      // hoop out past the hands on the slimmer bodies)
+      const waist = chestHalfWidth(D) * 0.92;
+      const ring = ringPoints(D, lo + 0.01, 0.025, (x) => Math.abs(x) < Math.min(waist, Math.abs(J.HipL[0]) * 2.2));
       const y0 = lo - 0.012 * s, y1 = lo + 0.045 * s;
       band(ring, y0, y1, t + 0.01, setId === 'steel' ? C.strap : (setId === 'iron' ? C.strap : C.dark), 'Hips');
       const fz = ring.cz + ring.rz + t + 0.016;

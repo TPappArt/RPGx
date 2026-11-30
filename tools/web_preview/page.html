@@ -1542,6 +1542,15 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         <button class="pick" type="button" id="lab-quest-title" title="The big title when a quest is done (round 27)">Quest complete title</button>
         <button class="pick" type="button" id="lab-path-cards" title="The path cards a new character sees after the looks (a look only: nothing changes)">The path cards</button>
       </div>
+      <h3>Character looks (round 27c)</h3>
+      <div class="chips">
+        <select id="lab-wear-base" title="Which body to try it on (your own body stays in your save)"><option value="">Your own body</option></select>
+        <select id="lab-wear-set" title="A whole armour set to try on">
+          <option value="cloth">Cloth</option><option value="leather">Leather</option><option value="iron">Iron</option><option value="steel">Steel</option>
+          <option value="">Your own gear</option>
+        </select>
+        <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
+      </div>
       <h3>Natural barriers (round 20): land you cannot walk into</h3>
       <div class="chips">
         <select id="bar-pick" title="A kind of barrier">

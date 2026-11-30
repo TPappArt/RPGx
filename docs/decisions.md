@@ -6,6 +6,23 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — Hair moved clear of the scalp in the model data; armour cut along its colour bands; a second finger's tap pressed by the page itself (Lab round 27c)
+- **Why:** owner (2026-11-30, 18:43 and 22:49): "the chracters some look janky, clothes scale wrong, hair comes through
+  hats. Can we do an update design pass for this too. also still pressing a healt pot or other stuff in the ui while
+  walking forward still doesnt work".
+- **Decided:**
+  - The ten bodies' hair is fixed in the data once (`content/looks27.js`, original kept in `content/.orig/`), not
+    pushed out each time a character is drawn: it costs nothing while playing.
+  - Armour is cut along its colour bands so they are straight, at about 35% more triangles for a full set (worst about
+    4,100; the test allows 4,300). To keep that down there are fewer bands (no tunic hem, no cloth collar, one steel seam,
+    knee bands on steel only, plain gloves) and no bands on sleeves.
+  - The belt goes round the waist only.
+  - On touch screens the page presses a button itself when a second finger taps it (phones send no click then), and drops
+    the phone's own click if one follows, so nothing happens twice. The stick and the target-clear button are left out.
+- **Alternatives considered:** smoothing the helmet's shape (it made wide gold rims); bands as a texture (the low-poly
+  look has no textures on clothes); shrinking the hair on every draw; making the potion slots react to "pointerdown"
+  (that would fire at the start of a scroll or drag, and only for those buttons, not the menu or the bag).
+
 ## 2026-11-30 — A proposed name and logo (Wakelands), one gilt look for the interface, the fonts inside the page, an Android app of the Lab (Lab round 27)
 - **Why:** owner (2026-11-30): "ok ui pass. rejig stuff to look more high end. loading screen needs to be a nice map and
   animqtion,we need a game name and a logo. ispired from new games wow combined with mu qnd gta?. also give me an apk for

@@ -4042,6 +4042,38 @@ varying vec3 vDetailPos;
       e.preventDefault(); e.stopPropagation();
       clearTarget();
     });
+    // Round 27c (owner: "still pressing a healt pot or other stuff in the ui while walking forward still doesnt work"):
+    // the same for every button: a phone sends no click for a tap while another finger is down (the move stick), so a
+    // tap on a button that begins while another finger is down is turned into that button's click when the finger
+    // lifts (if it did not slide off). Should the phone send its own click after all, that one is dropped (no double).
+    {
+      const touchesDown = new Set();
+      let tap = null, madeAt = 0, madeOn = null;
+      const TAPPABLE = 'button, [role="button"], a[href], summary, input[type="checkbox"], input[type="radio"], .minimap';
+      document.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse') return;
+        const others = touchesDown.size;
+        touchesDown.add(e.pointerId);
+        if (!others) return;
+        const el = e.target && e.target.closest ? e.target.closest(TAPPABLE) : null;
+        if (!el || el.disabled || el.closest('#touch') || el.id === 'target-clear') return;      // (those act on pointerdown already)
+        tap = { id: e.pointerId, el, x: e.clientX, y: e.clientY };
+      }, true);
+      const lift = (e) => {
+        touchesDown.delete(e.pointerId);
+        if (!tap || tap.id !== e.pointerId) return;
+        const t = tap; tap = null;
+        if (e.type !== 'pointerup' || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 26) return;
+        madeAt = performance.now(); madeOn = t.el;
+        t.el.click();
+      };
+      document.addEventListener('pointerup', lift, true);
+      document.addEventListener('pointercancel', lift, true);
+      document.addEventListener('click', (e) => {
+        if (!e.isTrusted || !madeOn || performance.now() - madeAt > 700) return;
+        if (e.target === madeOn || madeOn.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); madeOn = null; }
+      }, true);
+    }
 
 
     // ---------------------------------------------------------------- floating text, health plates, effects
@@ -7236,9 +7268,10 @@ varying vec3 vDetailPos;
     // whenever the bag changes, and when the page is hidden or closed.
     const menuEl = $('menu'), slotList = $('slot-list'), menuBack = $('menu-back');
     const round2 = (v) => Math.round(v * 100) / 100;
+    let labReal = null;                    // (27c) your own body while the Lab's "Try it on" shows another one
     function gameSnapshot() {
-      const p = player.position, look = playerActor.look;
-      return { look: { base: look.base, skin: look.skin || 0, name: look.name || '' }, inventory: inventory.save(),
+      const p = player.position, look = playerActor.look, own = labReal || look;
+      return { look: { base: own.base, skin: own.skin || 0, name: look.name || '' }, inventory: inventory.save(),
         levels: Object.assign({}, playerCombat.levels), difficulty: cw.difficulty,
         pos: [round2(p.x), round2(p.y), round2(p.z)], yaw: round2(player.facingYaw), played: Math.round(played), world: pickups.state(),
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
@@ -7266,6 +7299,7 @@ varying vec3 vDetailPos;
     }
     // Put a game into the world: a slot's, or a fresh one (saves.js fresh()).
     function applyGame(data) {
+      labReal = null;
       if (den.active) {                    // out of the cave first (a slot that is inside goes back in below)
         den.leave();
         handleCombatEvents();
@@ -7607,6 +7641,22 @@ varying vec3 vDetailPos;
     }
     ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
     $('pp-back').addEventListener('click', () => { closePathPick(); if (!pathLook) openPanel('wardrobe'); });
+    // (27c) a whole armour set on your character, a look only: to check belts, bands and hair under helmets on every body
+    for (const [id, b] of Object.entries(MODEL.bases)) {
+      const o = document.createElement('option'); o.value = id; o.textContent = `${MODEL.raceNames[b.race]}, ${b.gender}`;
+      $('lab-wear-base').appendChild(o);
+    }
+    $('lab-wear').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const set = $('lab-wear-set').value, base = $('lab-wear-base').value;
+      if (base && !labReal) labReal = { base: playerActor.look.base, skin: playerActor.look.skin || 0 };
+      const body = base ? { base, skin: 0 } : (labReal || {});
+      if (!base) labReal = null;
+      const armour = set ? Object.fromEntries(['helmet', 'chest', 'gloves', 'legs', 'boots'].map((k) => [k, set])) : inventory.look();
+      setLook(playerActor, Object.assign({}, playerActor.look, body, { armour }));
+      const who = base ? $('lab-wear-base').selectedOptions[0].textContent : 'you';
+      toast(set ? `Lab: the whole ${set} set on ${who}, a look only (your own gear comes back when you change gear, or with "Your own gear").` : `Lab: your own gear on ${who}.`);
+    });
     $('lab-path-cards').addEventListener('click', (e) => { e.currentTarget.blur(); openPathPick(true); toast('Lab: the path cards, as a new character sees them (nothing changes).'); });
     $('lab-loading').addEventListener('click', (e) => {
       e.currentTarget.blur();
@@ -8277,6 +8327,11 @@ varying vec3 vDetailPos;
           people: [...areaPeople.keys()].filter((k) => k.startsWith('st26_') || k.startsWith('anc26_') || k.startsWith('cap26_')), toast: $('toast').textContent,
           shake: +shake.toFixed(3), tremorLeft: +tremorLeft.toFixed(2), log: gameLog.slice(-6).map((e) => e.kind + ': ' + e.text),
           marks: [...document.querySelectorAll('.qmark.story')].length, stage: STY.stageOf(mainDone()), done: mainDone().size }),
+        // round 27c: dress the player as any body in any armour (for a sheet of looks), seen from the front
+        dress: (base, wear, skin = 0) => { setLook(playerActor, { base, skin, name: '', armour: wear || {} }); rig.yaw = player.facingYaw; return { body: playerActor.vis.bodyTris, gear: playerActor.vis.gearTris }; },
+        savedLook: () => gameSnapshot().look,   // (27c: the save keeps your own body while the Lab shows another)
+        hurt: (n) => { playerCombat.health = Math.max(1, playerCombat.health - n); return Math.round(playerCombat.health); },   // (27c: a potion to drink)
+        view: (turn = 0) => { rig.yaw = player.facingYaw + turn; return true; },
         // round 27: the big titles, as the page shows them
         banner: (kind) => { if (kind === 'quest') questBanner(CD.quests.story_19); else zoneBanner('The Drowned Coast', 'Levels 26 to 33', WD.AREAS.find((a) => a.id === 'drowned_coast').blurb); return true; },
         storyStep: (id) => { $('story-pick').value = id; $('story-go').click(); return questLog.stage(id); },

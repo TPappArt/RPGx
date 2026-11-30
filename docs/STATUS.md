@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-11-30 by claude (round 27)
+**Last updated:** 2026-11-30 by claude (round 27c)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -175,6 +175,10 @@ this"
 - **Android app:** `tools/android/build_apk.py` makes Wakelands-Lab.apk (the offline page in a full-screen WebView; back
   is Esc; saves on the phone; builds install over each other).
 - `art/` (logo, icon, map makers), `fonts/`; browser check `check_round27.py`.
+- **27c (after the owner played it):** no hair through helmets or the head (the ten bodies' hair moved clear of the scalp
+  by `content/looks27.js`); the belt round the waist, not round the arms; straight armour bands (the armour is cut along
+  them); a second finger's tap on a button (a potion, your face, the menu) works while the other walks on the stick. The
+  app is version 29. Lab: Menu → Travel → Character looks (any body in any armour set, a look only).
 
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
@@ -186,13 +190,16 @@ this"
 - `python3 tools/web_preview/check_page.py` (and `--phone`, `--upright`) plays it in a real browser and reports errors and
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
-  `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`. Tests in
+  `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`. Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
 - `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
   and a bug sweep through most of the game.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →
+   Character looks on a few bodies (belts, bands, hair under helmets).
 0. Owner playtest of round 27: the loading screen and start menu, the new frames and titles, and the APK on the phone.
    Is "Wakelands" the name? (The logo is a script: a new name is quick.)
 0. Owner playtest of round 26: Lab → Travel → The main story → step 16 (the Caretaker), then play on or start at 21, 26

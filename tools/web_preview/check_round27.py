@@ -79,6 +79,16 @@ async def run():
         q = await page.evaluate("({ on: !document.getElementById('quest-banner').hidden, name: document.getElementById('qb-name').textContent })")
         check(q['on'] and q['name'] == 'The Beacon', f"finishing a quest shows Quest complete with its name ({q})")
         await page.screenshot(path=str(OUT / 'quest.png'))
+        # (27c) the Lab's "Try it on": a whole armour set as a look
+        own = await page.evaluate("window.__rpgx.savedLook().base")
+        w = await page.evaluate("""(() => { document.getElementById('lab-wear-base').value = 'brann_female'; document.getElementById('lab-wear-set').value = 'steel';
+          document.getElementById('lab-wear').click(); return document.getElementById('toast').textContent; })()""")
+        check('steel set on Brann, female' in w, f"Lab: Try it on puts a whole armour set on another body ({w[:50]})")
+        saved = await page.evaluate("window.__rpgx.savedLook().base")
+        check(saved == own and own != 'brann_female', f"... a look only: the save keeps your own body ({own}, saved {saved})")
+        await page.evaluate("(() => { document.getElementById('lab-wear-base').value = ''; document.getElementById('lab-wear-set').value = ''; document.getElementById('lab-wear').click(); })()")
+        back = await page.evaluate("document.getElementById('toast').textContent")
+        check('own gear on you' in back, f"... and back to your own body and gear ({back[:40]})")
         check(not errs, f'no page errors on a computer ({errs[:2]})')
         await ctx.close()
         for name, args in [('phone', {'viewport': {'width': 844, 'height': 390}, 'device_scale_factor': 2, 'is_mobile': True, 'has_touch': True}),
@@ -89,6 +99,31 @@ async def run():
             await page.goto('file://' + str(PAGE) + '#test'); await page.wait_for_timeout(3200)
             await newgame(page, True)
             await page.evaluate("(() => { const d = document.getElementById('dialog'); if (!d.hidden) d.querySelector('[data-close=dialog]').click(); })()")
+            # (round 27c) walking on the stick with one finger, a second finger taps a potion, then your face (the bag)
+            cdp = await page.context.new_cdp_session(page)
+            vw, vh = await page.evaluate("[innerWidth, innerHeight]")
+            stick = {'x': vw * 0.18, 'y': vh * 0.78}
+            async def two_finger_tap(sel):
+                box = await page.evaluate(f"(() => {{ const r = document.querySelector('{sel}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': stick['x'], 'y': stick['y'], 'id': 1}]})
+                for k in range(6):
+                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': stick['x'], 'y': stick['y'] - 5 * k, 'id': 1}]})
+                    await page.wait_for_timeout(40)
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': stick['x'], 'y': stick['y'] - 25, 'id': 1}, {'x': box[0], 'y': box[1], 'id': 2}]})
+                await page.wait_for_timeout(80)
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': [{'x': stick['x'], 'y': stick['y'] - 25, 'id': 1}]})
+                await page.wait_for_timeout(200)
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+                await page.wait_for_timeout(300)
+            await page.evaluate("window.__rpgx.hurt(60)")
+            before = await page.evaluate("document.querySelector('#pslot-0 .n').textContent")
+            await two_finger_tap('#pslot-0')
+            after = await page.evaluate("document.querySelector('#pslot-0 .n').textContent")
+            check(before and after and int(after) == int(before) - 1, f"{name}: walking with one finger, a second finger's tap drinks a potion ({before} -> {after})")
+            await two_finger_tap('.me-face')
+            bag = await page.evaluate("!document.getElementById('bag').hidden")
+            check(bag, f"{name}: ... and a tap on your face opens the bag")
+            await page.evaluate("(() => { if (!document.getElementById('bag').hidden) document.querySelector('.me-face').click(); })()"); await page.wait_for_timeout(300)
             await page.evaluate("window.__rpgx.banner('zone')"); await page.wait_for_timeout(1400)
             box = await page.evaluate("""(() => { const r = document.getElementById('zone-name').getBoundingClientRect(), t = document.getElementById('quest-tracker').getBoundingClientRect();
               return { l: r.left, r: r.right, top: r.top, w: innerWidth, overTracker: !document.getElementById('quest-tracker').hidden && r.top < t.bottom && r.bottom > t.top && r.right > t.left }; })()""")
