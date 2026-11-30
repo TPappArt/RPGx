@@ -267,7 +267,9 @@
       const c = this.beast, ch = c.ch, cw = this.cw, s = this.spec, w = c.wild || {};
       const p = cw.player, alive = p && !p.dead;
       const r = this.room.spec.r, centre = this.room.centre;
-      const pd = alive ? flatDist(p.ch.position, centre) : Infinity;
+      // (round 25: a boss up on a floor (`high`) does not see you on the floors below)
+      const level = !this.room.spec.high || (alive && Math.abs(p.ch.position.y - centre.y) < 2.6);
+      const pd = alive && level ? flatDist(p.ch.position, centre) : Infinity;
       w.t = (w.t || 0) + dt;
       this.moodT += dt;
       // a flyer hangs in the air a little when it isn't up high or diving (`hover` m)
@@ -283,7 +285,7 @@
       }
       // you left (out of the room, out of its reach, not fighting its helpers out there) or fell:
       // it goes back to its place and heals
-      const near = alive && C.edgeDist(ch, p.ch) <= c.attack().reach + 0.6;
+      const near = alive && level && C.edgeDist(ch, p.ch) <= c.attack().reach + 0.6;
       const helpersBusy = this.broodAlive().some((b) => cw.time - b.exchangeAt < 2);
       this.away = c.state === 'hostile' && pd > r + AWAY_OUT && !near && !helpersBusy && !c.hidden && this.mood !== 'aloft' ? this.away + dt : 0;
       if (this.started && (this.away > AWAY_RESET || !alive)) { this._reset(); return; }
@@ -821,6 +823,7 @@
 
     // The floor's height at (x, z): the land's (a world boss: the host knows it) or the dungeon's.
     _floorY(x, z) {
+      if (this.room.spec.high) return this.room.centre.y;                 // (round 25: its floor, up in a keep)
       if (this.host.groundY) return this.host.groundY(x, z);
       return ((this.host.spec && this.host.spec.origin) || [0, 0, 0])[1];
     }
@@ -966,10 +969,19 @@
       cw.events.push({ type: 'boss', what: 'reset', who: c, line: this.spec.lines.reset });
     }
 
-    _goHome() {
+    _goHome(dt) {
       const c = this.beast, ch = c.ch, w = c.wild;
+      // (round 25: a boss up on a floor that came down off it (or can't find its way back) is back in its place after a moment)
+      if (this.room.spec.high) {
+        this.homeT = (this.homeT || 0) + (dt || 1 / 60);
+        if (Math.abs(ch.position.y - c.home.y) > 1.5 || this.homeT > 8) {
+          ch.position.x = c.home.x; ch.position.y = c.home.y + 0.05; ch.position.z = c.home.z;
+          if (ch.velocity) { ch.velocity.x = 0; ch.velocity.y = 0; ch.velocity.z = 0; }
+        }
+      }
       const to = V.make(c.home.x - ch.position.x, 0, c.home.z - ch.position.z);
       if (Math.hypot(to.x, to.z) < 0.8) {
+        this.homeT = 0;
         c.state = 'neutral';
         c.health = c.maxHealth;
         ch.setMoveInput(V.make(), false);

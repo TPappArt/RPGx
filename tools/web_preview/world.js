@@ -234,7 +234,9 @@
         const lv = spec.level || B.BOSSES[spec.base || spec.id].level;
         const host = { cw, spec: { origin: [0, 0, 0], levels: [lv - 4, lv] },
           groundY: (x, z) => cw.world.groundY(x, z) };
-        const room = { spec: { r: spec.r, pillars: [], kind: 'clearing' }, centre: V.make(spec.pos[0], spec.pos[1], spec.pos[2]), index: -1, members: [] };
+        // (round 25: `high`: it stands up on a floor (a castle keep's top), so it only sees you, and its helpers only come,
+        // on that floor)
+        const room = { spec: { r: spec.r, pillars: [], kind: 'clearing', high: !!spec.high }, centre: V.make(spec.pos[0], spec.pos[1], spec.pos[2]), index: -1, members: [] };
         return { spec, host, room, fight: null, downAt: 0 };
       });
       this.events = [];                 // {type: 'world_boss', what: 'down', id, line}

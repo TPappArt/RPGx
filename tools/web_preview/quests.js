@@ -28,6 +28,16 @@
   const GIVERS = DATA.quest_givers || {};
   const STAGES = ['offered', 'active', 'ready', 'done'];
 
+  // (round 25: who gives which quests, and who each is handed in to, worked out once: questOf() runs for every giver in
+  // sight every frame, and there are hundreds of quests)
+  const BY_GIVER = new Map(), BY_HANDIN = new Map();
+  for (const id of Object.keys(QUESTS)) {
+    const g = QUESTS[id].giver, h = QUESTS[id].turn_in || g;
+    if (!BY_GIVER.has(g)) BY_GIVER.set(g, []);
+    BY_GIVER.get(g).push(id);
+    if (!BY_HANDIN.has(h)) BY_HANDIN.set(h, []);
+    BY_HANDIN.get(h).push(id);
+  }
   // What a fallen fighter counts as: a creature's species, or an enemy's id.
   const kindOf = (c) => (c.wild ? c.wild.species : c.id);
 
@@ -63,20 +73,19 @@
     // The quest a giver talks about: one to hand in to them, else one on offer (the main story's
     // first), else one you are on (the story's first), else the last one done.
     questOf(giver) {
-      const ids = Object.keys(QUESTS);
-      const mine = ids.filter((q) => QUESTS[q].giver === giver);
+      const mine = BY_GIVER.get(giver) || [];
       const main = (q) => !!QUESTS[q].main, own = (q) => !QUESTS[q].repeat;
       const offered = mine.filter((q) => this.stage(q) === 'offered' && this.open(q));
       const active = mine.filter((q) => this.stage(q) === 'active');
       // (round 19: their own work before their bounties, which are always there)
-      return ids.find((q) => this.stage(q) === 'ready' && QuestLog.handInTo(q) === giver) ||
+      return (BY_HANDIN.get(giver) || []).find((q) => this.stage(q) === 'ready') ||
         offered.find(main) || offered.find(own) || active.find(main) || active.find(own) || offered[0] || active[0] ||
         mine.filter((q) => this.stage(q) === 'done').pop() ||
         mine.find((q) => QUESTS[q].repeat && this.stage(q) === 'offered') || null;      // (round 24: a bounty or the arena resting)
     }
     // (round 19) everything else this giver has on offer now, besides `but` (the dialog lists them)
     alsoOffered(giver, but) {
-      return Object.keys(QUESTS).filter((q) => QUESTS[q].giver === giver && q !== but && this.stage(q) === 'offered' && this.open(q));
+      return (BY_GIVER.get(giver) || []).filter((q) => q !== but && this.stage(q) === 'offered' && this.open(q));
     }
     // (round 19) 'bounty' when the ! over a giver is for a bounty (drawn in another colour)
     markerKind(giver) {

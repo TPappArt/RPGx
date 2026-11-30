@@ -6,6 +6,28 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — Climbable castle keeps; a mountain opening of teaching quests; a battery saver for phones (Lab round 25)
+- **Why:** owner (2026-11-30): "make castles accessible 2 3 storues chest inside defended by a boss add story elements
+  that start the story. your first quest is up a mountain after an accident. you slowly learn from quests the state of
+  the world. the first quests teach you basics" and the target's X on a phone; then "the phone gets very hot do an
+  optimisation check and test. Also do a bug test and fix."
+- **Decided:**
+  - Each castle's keep is a walkable tower of three levels (ground, first floor, open top) with stone stairs along the
+    walls; its lord is always on the top (no longer only while the second step is under way) and keeps a chest locked
+    until it falls (the chest rolls blue armour for your path when opened; it refills like other chests).
+  - A new game starts by an overturned wagon at the foot of the hill east of the dig camp; the carter's four quests each
+    teach one thing and tell a little of the frontier, then hand over to Teren Vosk and the main story. Teren's first
+    quest stays open to everyone (old saves are not sent back to the mountain). The opening's people, places and lines
+    are **proposed lore**; nobody in them knows anything of the Formless or the Worldbound.
+  - The wreck stands where the slope levels out and the beacon on the shoulder above (36 m up): levelling ground on the
+    slope itself would have made the climb above it too steep to walk.
+  - Power setting: phones start on Battery saver (30 frames a second, fewer pixels, no edge smoothing, smaller shadows);
+    computers on Smooth (60, not more on fast screens); Most for no cap.
+- **Alternatives considered:** a roofed top floor for the lord (the camera and a boss fight are cramped under a roof); a
+  ladder or hatch (a stair works for every body and every control); starting the game in the dig camp with the wagon
+  as a side quest (the owner asked for the first quest up a mountain); lowering the frame rate on every device (a
+  computer stays smooth by default).
+
 ## 2026-11-30 — Limited potion stock, town-only retraining, 12 waystones, the arena as a quest, castles, dungeon looks (Lab round 24)
 - **Why:** owner (2026-11-30): "too many potions. sellers sell 2 with a recharge timer. drop lesd health pot by 30%." and
   "talents can only be retrained in a town. too many waystones evertywhere. make vilages a bit better, more detail. make

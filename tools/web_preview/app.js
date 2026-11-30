@@ -92,17 +92,27 @@
 
     // ---------------------------------------------------------------- renderer & scene
     let renderer;
+    // Round 25 (owner, 2026-11-30: "the phone gets very hot"): how hard the game works the device. A phone starts on the
+    // battery saver: 30 frames a second, fewer pixels, no smoothing of edges, a smaller shadow map. Smooth: 60 frames a
+    // second (the computer's default; no more than that, even on a 120 or 144 Hz screen). Most: as many as the screen
+    // shows. Settings → Game → Power. (Smoothing edges only changes when the game next opens.)
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const POWER = {
+      saver: { fps: 30, pixel: coarse ? 1.15 : 1.25, shadow: 1024, name: 'Battery saver', text: '30 frames a second, fewer pixels: cooler and longer on battery.' },
+      smooth: { fps: 60, pixel: coarse ? 1.5 : 2, shadow: coarse ? 1024 : 2048, name: 'Smooth', text: '60 frames a second.' },
+      most: { fps: 0, pixel: coarse ? 1.75 : 2, shadow: 2048, name: 'Most', text: 'As many frames as the screen shows, full detail: the hottest.' },
+    };
+    let power = POWER[settings.power] ? settings.power : (coarse ? 'saver' : 'smooth');
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: !(coarse && power === 'saver'), powerPreference: coarse ? 'default' : 'high-performance' });
     } catch (e) {
       $('loading-status').textContent = 'This browser could not start WebGL, so the 3D view is unavailable.';
       return;
     }
-    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     // Adaptive resolution: when the frame rate stays low the view draws fewer pixels (down to 72%),
     // and goes back up when it has been smooth for a while (adaptResolution, in frame()).
-    const PIXEL_BASE = Math.min(window.devicePixelRatio || 1, coarse ? 1.75 : 2);
-    const PIXEL_STEPS = [1, 0.85, 0.72].map((k) => PIXEL_BASE * k);
+    let PIXEL_BASE = Math.min(window.devicePixelRatio || 1, POWER[power].pixel);
+    let PIXEL_STEPS = [1, 0.85, 0.72].map((k) => PIXEL_BASE * k);
     let pixelLevel = 0;
     renderer.setPixelRatio(PIXEL_STEPS[0]);
     renderer.shadowMap.enabled = true;
@@ -162,7 +172,7 @@
     // Lower than the Godot sun (about 38 degrees up), from the same side.
     const SUN_OFFSET = new THREE.Vector3(12.65, 17.0, 18.0);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+    sun.shadow.mapSize.set(POWER[power].shadow, POWER[power].shadow);
     Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 80 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
@@ -473,6 +483,12 @@ varying vec3 vDetailPos;
       }
       merged.clear();
     }
+    // Round 25 (the phone gets hot): things that never move (the land's pieces, the parts, the areas) have their place
+    // worked out once, not again every frame for each of the scene's two thousand objects.
+    function freeze(o) {
+      o.updateMatrixWorld(true);
+      o.traverse((c) => { c.matrixAutoUpdate = false; c.matrixWorldNeedsUpdate = false; });
+    }
     function reachOf(positions) {
       let reach = 0;
       for (let i = 0; i < positions.length; i += 3) reach = Math.max(reach, Math.hypot(positions[i], positions[i + 1], positions[i + 2]));
@@ -624,6 +640,14 @@ varying vec3 vDetailPos;
         const spec = { pos: [o[0] + d[i] / 100, o[1] + d[i + 1] / 100, o[2] + d[i + 2] / 100], size: [d[i + 3] / 100, d[i + 4] / 100, d[i + 5] / 100] };
         if (d[i + 6]) spec.rot = [0, d[i + 6] / 100, 0];
         if (!d[i + 7]) spec.cam = false;
+        out.push(spec);
+      }
+      // (round 25) tilted boxes (a castle keep's stone stairs): `t`, nine numbers each, the pitch (degrees x100) before the turn
+      const t = c.t ? int16Of(c.t) : [];
+      for (let i = 0; i < t.length; i += 9) {
+        const spec = { pos: [o[0] + t[i] / 100, o[1] + t[i + 1] / 100, o[2] + t[i + 2] / 100], size: [t[i + 3] / 100, t[i + 4] / 100, t[i + 5] / 100],
+          rot: [t[i + 6] / 100, t[i + 7] / 100, 0] };
+        if (!t[i + 8]) spec.cam = false;
         out.push(spec);
       }
       return out;
@@ -839,12 +863,16 @@ varying vec3 vDetailPos;
     }
     const wearsArmour = (look) => !!(look.armour && Object.keys(look.armour).some((k) => look.armour[k]));
     // look = {base: 'keth_female', skin: 0, overrides?: {underwear: [r, g, b]}, armour?: {slot: set}}
+    // Round 25 (the phone gets hot): a person or a creature out of sight (hidden past its drawing range) is not worked
+    // through every frame: three.js would still place each of its joints (over a thousand pieces for the creatures alone).
+    function skipWhenHidden(force) { if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force); }
     function buildLook(look) {
       look = withPlainClothes(look);
       const b = MODEL.bases[look.base];
       const arm = wearsArmour(look) ? armourGeometry(look.base, look.armour) : null;
       const root = new THREE.Group(), visual = new THREE.Group(), model = new THREE.Group();
       root.name = "look";
+      root.updateMatrixWorld = skipWhenHidden;
       root.add(visual);
       visual.add(model);
       const bones = [], joints = {};
@@ -943,6 +971,7 @@ varying vec3 vDetailPos;
       const sp = CREATURES.species[sid];
       const root = new THREE.Group(), visual = new THREE.Group();
       root.name = 'creature';
+      root.updateMatrixWorld = skipWhenHidden;
       visual.rotation.order = 'YXZ';
       root.add(visual);
       const bones = [], byName = {}, bind = {};
@@ -1120,6 +1149,7 @@ varying vec3 vDetailPos;
         }
       }
       g2.putImageData(img, 0, 0);
+      freeze(group);
       fr.chunks.set(key, { i, j, x0: c.x0, z0: c.z0, group, props, blocks, mini });
       fr.propsDirty = true;
     }
@@ -1229,6 +1259,7 @@ varying vec3 vDetailPos;
         placeInstances(geo, reach, set, materialOf(id, tpl), !!tpl.shadow, !tpl.glow, null, group, null);
       }
       scene.add(group);
+      freeze(group);
       pp.group = group;
     }
     // In the Frontier: a longer view (the fog further out) and no far hills of the home land.
@@ -1777,12 +1808,15 @@ varying vec3 vDetailPos;
     function makeQuestThing(qid) {
       const sp = WD.questSpot(qid), y = world.groundY(sp.pos[0], sp.pos[2]);
       const g = new THREE.Group();
-      const shape = shapeOf('sack');
-      const m = new THREE.Mesh(shape.geo, envMaterial);
-      m.scale.setScalar(0.9);
-      m.rotation.y = sp.yaw || 0;
-      m.castShadow = true;
-      g.add(m);
+      const look = CD.quests[qid].goal.shape;                   // (round 25: 'none': the thing is part of the land, a glow only)
+      if (look !== 'none') {
+        const shape = shapeOf(look || 'sack');
+        const m = new THREE.Mesh(shape.geo, envMaterial);
+        m.scale.setScalar(0.9);
+        m.rotation.y = sp.yaw || 0;
+        m.castShadow = true;
+        g.add(m);
+      }
       const halo = glowSprite([1.0, 0.85, 0.45], 1.4);
       halo.position.y = 0.6;
       g.add(halo);
@@ -1790,13 +1824,60 @@ varying vec3 vDetailPos;
       scene.add(g);
       return { group: g, x: sp.pos[0], z: sp.pos[2] };
     }
+    // Round 25: the fire on a beacon you lit (a find quest with `lit`): flames over its spot and a warm glow
+    const questFires = new Map();
+    let smokeMap = null;
+    function updateQuestFires(dt) {
+      for (const g of questFires.values()) {
+        for (const sp of g.userData.puffs || []) {
+          const t = sp.userData.t = (sp.userData.t + dt / 9) % 1;        // each puff takes 9 s from the fire to gone
+          sp.position.set(t * 2.6, 2.2 + t * 15, t * 0.8);              // (drifting a little with the wind)
+          const size = 1.6 + t * 6;
+          sp.scale.set(size, size, 1);
+          sp.material.opacity = 0.55 * Math.min(1, t * 6) * (1 - t);
+        }
+      }
+    }
+    function makeQuestFire(sp, fire) {
+      const g = new THREE.Group(), y = world.groundY(sp.pos[0], sp.pos[2]);
+      const { geo } = shapeOf('flame');
+      for (const [dx, dz, s] of [[0, 0, 2.2], [0.35, 0.2, 1.5], [-0.3, -0.25, 1.6]]) {
+        const m = new THREE.Mesh(geo, fireMaterial);
+        m.position.set(dx, 0.85, dz); m.scale.setScalar(s); m.rotation.y = s * 2;
+        g.add(m);
+      }
+      const halo = glowSprite([1.0, 0.6, 0.25], 4.5);
+      halo.position.y = 2.0;
+      g.add(halo);
+      // and smoke: soft grey puffs that rise, grow and thin out (updateQuestFires)
+      if (!smokeMap) {
+        const c = document.createElement('canvas'); c.width = c.height = 64;
+        const x = c.getContext('2d'), grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grad.addColorStop(0, 'rgba(255,255,255,0.9)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.45)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        x.fillStyle = grad; x.fillRect(0, 0, 64, 64);
+        smokeMap = new THREE.CanvasTexture(c);
+      }
+      g.userData.puffs = [];
+      for (let k = 0; k < 7; k++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeMap, color: srgb([0.42, 0.4, 0.38]), transparent: true, depthWrite: false, opacity: 0.5 }));
+        sp.userData.t = k / 7;
+        g.add(sp);
+        g.userData.puffs.push(sp);
+      }
+      // (`fire` [x, z]: where the logs are, when the spot is where you stand to light them)
+      const f = fire || [sp.pos[0], sp.pos[2]];
+      g.position.set(f[0], fire ? world.groundY(f[0], f[1]) : y, f[1]);
+      scene.add(g);
+      return g;
+    }
     function findIt(qid) {
       const q = CD.quests[qid], v = questThings.get(qid);
       if (v) { scene.remove(v.group); questThings.delete(qid); }
       questLog.onFind(qid);
       sound.coin();
       afterQuest();
-      toast(`You found ${q.goal.item}. Take it back to ${QUEST_GIVERS[q.giver].name}.`);
+      toast(q.goal.found || `You found ${q.goal.item}. Take it back to ${QUEST_GIVERS[q.giver].name}.`);
+      if (q.goal.lit) questSpotsAt = 0;                         // (round 25: the beacon burns from now on)
     }
     function addEscort(qid, at) {
       const q = CD.quests[qid], who = q.goal.person, sp = WD.questSpot(qid);
@@ -1864,7 +1945,7 @@ varying vec3 vDetailPos;
             afterQuest();
           }
         } else if (questLog.stage(qid) === 'ready') {
-          const g = giverAt(q.giver);
+          const g = giverAt(QL.QuestLog.handInTo(qid));            // (round 25: whoever it is handed in to)
           e.goal = g ? { x: g.x + 1.6, z: g.z + 1.2, stop: 1.0 } : null;
         }
       }
@@ -1878,6 +1959,11 @@ varying vec3 vDetailPos;
         if (!sp) continue;
         const d = Math.hypot(sp.pos[0] - p.x, sp.pos[2] - p.z);
         if (g.kind === 'find') {
+          if (g.lit) {                                            // (round 25: a fire you lit stays burning)
+            const burn = (st === 'ready' || st === 'done') && !den.active && d < 260;
+            if (burn && !questFires.has(qid)) questFires.set(qid, makeQuestFire(sp, g.fire));
+            if (!burn && questFires.has(qid)) { scene.remove(questFires.get(qid)); questFires.delete(qid); }
+          }
           const want = st === 'active' && !den.active && d < THING_NEAR;
           if (want && !questThings.has(qid)) questThings.set(qid, makeQuestThing(qid));
           if (!want && questThings.has(qid)) { scene.remove(questThings.get(qid).group); questThings.delete(qid); }
@@ -1891,7 +1977,7 @@ varying vec3 vDetailPos;
         } else if (st === 'active' && following) {               // (a loaded game: they are with you)
           if (!e && !den.active) addEscort(qid, [p.x - 2, p.y, p.z - 2]);
         } else if (st === 'ready') {                              // home: by whoever sent you, while you are near
-          const giv = giverAt(q.giver), dg = giv ? Math.hypot(giv.x - p.x, giv.z - p.z) : 1e9;
+          const giv = giverAt(QL.QuestLog.handInTo(qid)), dg = giv ? Math.hypot(giv.x - p.x, giv.z - p.z) : 1e9;
           if (!e && giv && dg < PERSON_NEAR && !den.active) addEscort(qid, [giv.x + 1.6, 0, giv.z + 1.2]);
           else if (e && dg > PERSON_NEAR + 30) removeEscort(qid);
         } else if (e) removeEscort(qid);
@@ -3002,11 +3088,11 @@ varying vec3 vDetailPos;
           inReach.kind === 'exit' ? inReach.exit.text :
           inReach.kind === 'stone' ? (atlas.knowsStone(inReach.stone.id) ? `Travel<small>${inReach.stone.name}</small>` : `Touch the waystone<small>${inReach.stone.name}</small>`) :
           inReach.kind === 'gathering' ? `Stop<small>${nodeVerb(gathering.n)}: ${gathering.hits} / ${BU.NODES[gathering.n.type].hits}</small>` :
-          inReach.kind === 'qfind' ? `Pick up<small>${CD.quests[inReach.qid].goal.item}</small>` :
+          inReach.kind === 'qfind' ? `${CD.quests[inReach.qid].goal.verb || 'Pick up'}<small>${CD.quests[inReach.qid].goal.item}</small>` :
           inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
           inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : 'Open the crate') :
-          inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : 'Open the chest') : pickupLabel(inReach);
+          inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : guardOf(inReach) ? `Locked<small>${guardOf(inReach)} has the key</small>` : 'Open the chest') : pickupLabel(inReach);
         if (html !== interactHtml) { interactHtml = html; interactText.innerHTML = html; }
       }
     }
@@ -3049,8 +3135,16 @@ varying vec3 vDetailPos;
       if (got.coins) parts.push(got.coins + ' coins');
       return parts.join(', ');
     }
+    // Round 25: a chest kept by a boss (a castle keep's, on its top) is locked while that boss stands: its name, or null.
+    function guardOf(p) {
+      if (!p || !p.guard) return null;
+      const s = worldBosses.at(p.guard);
+      if (!s || (s.downAt && cw.time < s.downAt + worldBosses.respawn)) return null;
+      return (CD.bosses[s.spec.base || s.spec.id] || {}).name || 'Its keeper';
+    }
     function interact() {
       if (!inReach) { gatherHint(); return; }
+      if (inReach.kind === 'chest' && guardOf(inReach)) { toast(`The chest is locked. ${guardOf(inReach)} has the key: bring them down first.`); return; }
       if (inReach.kind === 'trader') { shopTab = 'buy'; shopTrader = inReach.trader; setShop(true); return; }
       if (inReach.kind === 'quest') { openDialog(inReach.giver); return; }
       if (inReach.kind === 'cave') { enterDen(inReach.dungeon); return; }
@@ -3093,6 +3187,7 @@ varying vec3 vDetailPos;
       if (g.kind === 'talk') return `Talk to ${QUEST_GIVERS[g.giver] ? QUEST_GIVERS[g.giver].name : g.giver}.`;
       if (g.kind === 'arena') return `Clear the arena: ${CD.arena.waves.length} waves, ${CD.arena.waves.reduce((n, w) => n + w.length, 0)} fighters at your level.`;
       // (round 18) find something, bring someone home, bring things
+      if (g.kind === 'find' && g.verb) return `${g.verb} ${g.item}, then go back to ${QUEST_GIVERS[q.giver] ? QUEST_GIVERS[q.giver].name.split(' ')[0] : 'whoever sent you'}.`;   // (round 25)
       if (g.kind === 'find') return `Find ${g.item} and bring it back.`;
       if (g.kind === 'escort') return `Find ${g.person.name} and bring them to ${WD.place(g.to) ? WD.place(g.to).name : 'safety'}.`;
       if (g.kind === 'bring') return `Bring ${g.count} ${itemName(g.item).toLowerCase()} (you have ${Math.min(inventory.count(g.item), 999)}).`;
@@ -3100,6 +3195,9 @@ varying vec3 vDetailPos;
       return `Defeat ${g.count} ${speciesName(g.species)}${g.count > 1 ? 's' : ''}.`;
     }
     // `say`: which line ('accepted', 'done' ...; else the quest's stage); `only`: talk about this quest.
+    // Round 25: a how-to line for a keyboard or a touch screen ({keys, touch}), in the dialog and as a longer toast.
+    const tipText = (t) => (touchMode ? t.touch : t.keys) || t.keys || '';
+    function tipToast(t) { toast(tipText(t)); }
     function openDialog(giver, say, only) {
       const g = QUEST_GIVERS[giver], id = only || questLog.questOf(giver);
       if (!g) return;
@@ -3127,6 +3225,8 @@ varying vec3 vDetailPos;
         const chain = q.repeat ? `<small>Bounty · on offer again a while after you hand it in${questLog.times(id) ? ` · done ${questLog.times(id)}×` : ''}</small>` :
           q.line_name ? `<small>${q.main ? 'Main story · ' : ''}${q.line_name} · ${q.step} of ${q.of}</small>` : '';
         dialogQuest.innerHTML = `<b>${q.name}</b>${chain}<span>${goal}</span><span class="reward">Reward: ${reward}</span>`;
+        // (round 25: the first quests teach the basics: how, for a keyboard or a touch screen)
+        if (q.tip && (key === 'accepted' || key === 'active')) dialogQuest.insertAdjacentHTML('beforeend', `<span class="tip">${tipText(q.tip)}</span>`);
       }
       dialogActions.textContent = '';
       const button = (label, primary, fn) => {
@@ -3139,7 +3239,10 @@ varying vec3 vDetailPos;
       const B = q ? q.buttons : { bye: 'Goodbye' };
       let first = null;
       if (stage === 'offered') {
-        first = button(B.accept, true, () => { questLog.accept(id, inventory); atlas.track('quest:' + id); afterQuest(); openDialog(giver, 'accepted', id); });
+        first = button(B.accept, true, () => {
+          questLog.accept(id, inventory); atlas.track('quest:' + id); afterQuest(); openDialog(giver, 'accepted', id);
+          if (q.tip) tipToast(q.tip);
+        });
         if (key === 'offer') button(B.decline, false, () => { questLog.decline(id); afterQuest(); openDialog(giver, 'declined'); });
         else button(B.bye, false, closeDialog);
       } else if (stage === 'ready' && key === 'ready' && handsIn) {
@@ -3156,8 +3259,10 @@ varying vec3 vDetailPos;
           afterQuest();
           afterProgress();
           // the story goes straight on: the next step, if this person gives it (else their goodbye)
-          const next = questLog.nextMain(id);
-          if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered') openDialog(giver, null, next);
+          // (round 25: a line that is not the main story goes on to its own next step too; `then`: the step after it)
+          const next = questLog.nextMain(id) || q.then || Object.keys(CD.quests).find((n) => CD.quests[n].line === q.line && (CD.quests[n].requires || []).includes(id));
+          if (q.tip_done) setTimeout(() => tipToast(q.tip_done), 1400);
+          if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered' && questLog.open(next)) openDialog(giver, null, next);
           else openDialog(giver, 'done', id);
         });
       } else {
@@ -3301,6 +3406,9 @@ varying vec3 vDetailPos;
       hollow: nearPlace('greyhorn_hollow', 34, 'Greyhorn\'s Hollow is just ahead. A line on the ground means a charge, a ring a stomp.'),
       cave: { pos: DUNGEONS.sandscar_den.mouth.out.slice(), yaw: Math.PI, label: `The way into the ${DUNGEONS.sandscar_den.name}: walk up to the dark and press G.` },
     };
+    // round 25: where a new game opens (the wagon on its side), and the door of a castle keep
+    if (CD.opening) PLACES.wreck = { pos: CD.opening.start.slice(), yaw: CD.opening.yaw, label: 'The wagon on its side: where a new game opens. Oswin Tarry has the first quest.' };
+    { const k = WD.place('c24_thornwatch'); if (k && k.door) PLACES.keep = { pos: [k.door[0], 0, k.door[1]], yaw: k.door[2], label: 'Thornwatch Keep: in by the door, up the two stairs; the lord and the locked chest are on the top.' }; }
     // Round 8: each area's way in (just past its pass) and each dungeon's mouth
     for (const a of WD.AREAS) {
       PLACES['area:' + a.id] = { pos: [a.entry[0], 0, a.entry[1]], yaw: Math.atan2(a.centre[0] - a.entry[0], a.centre[1] - a.entry[1]),
@@ -3696,6 +3804,38 @@ varying vec3 vDetailPos;
       toast(settings.follow ? 'The camera now swings round behind you as you turn.' : 'The camera stays where you point it.');
     });
     syncCameraSettings();
+    // Round 25: Settings → Game → Power (POWER, by the renderer): the frame rate, the pixels, the shadow map.
+    const powerButtons = {};
+    function syncPower() {
+      for (const [id, b] of Object.entries(powerButtons)) b.setAttribute('aria-pressed', String(id === power));
+      $('power-note').textContent = POWER[power].text + (coarse ? ' A phone starts on the battery saver.' : '');
+    }
+    function setPower(id) {
+      if (!POWER[id] || id === power) return;
+      const edges = coarse && (id === 'saver') !== (power === 'saver');
+      power = id;
+      settings.power = id;
+      saves.storeSettings(settings);
+      PIXEL_BASE = Math.min(window.devicePixelRatio || 1, POWER[power].pixel);
+      PIXEL_STEPS = [1, 0.85, 0.72].map((k) => PIXEL_BASE * k);
+      pixelLevel = 0; smoothFor = 0; perfTime = 0; perfFrames = 0;
+      renderer.setPixelRatio(PIXEL_STEPS[0]);
+      resize();
+      if (sun.shadow.mapSize.x !== POWER[power].shadow) {
+        sun.shadow.mapSize.set(POWER[power].shadow, POWER[power].shadow);
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      }
+      syncPower();
+      toast(`Power: ${POWER[power].name}. ${POWER[power].text}${edges ? ' Smoothing of edges changes the next time the game opens.' : ''}`);
+    }
+    for (const [id, P] of Object.entries(POWER)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pick'; b.textContent = P.name;
+      b.addEventListener('click', () => { setPower(id); b.blur(); });
+      $('power-picks').appendChild(b);
+      powerButtons[id] = b;
+    }
+    syncPower();
     // Settings holds the Lab tools too for now (owner, round 6): Weapons, Travel, Tune.
     onPanelOpen.settings = () => { syncArsenal(); syncCameraSettings(); syncSliders(); };
     $('weapon-chip').addEventListener('click', () => { togglePanel('bag'); $('weapon-chip').blur(); });
@@ -3724,6 +3864,13 @@ varying vec3 vDetailPos;
       return false;
     }
     $('target-clear').addEventListener('click', () => { clearTarget(); $('target-clear').blur(); });
+    // round 24b (owner: "On the phone, the cancel target cant be closed by taping whilst walking so second finger doesnt
+    // register"): a phone sends no click while another finger is down (on the move stick), but it does send pointerdown
+    $('target-clear').addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      e.preventDefault(); e.stopPropagation();
+      clearTarget();
+    });
 
 
     // ---------------------------------------------------------------- floating text, health plates, effects
@@ -4733,6 +4880,8 @@ varying vec3 vDetailPos;
     // Where you get up again after a fall out in the land: the start in the home land, an area's
     // way in (the pass) out in the areas.
     function landRespawn(pos) {
+      const o = openingRespawn(pos);                               // (round 25: on the hill, by the wagon, while the opening is under way)
+      if (o) return o;
       const a = pos && WD.areaAt(pos.x, pos.z);
       if (a) {                                                     // round 17b: the nearest waystone you touched
         const st = WD.STONES.filter((x) => x.area === a.id && atlas.knowsStone(x.id))
@@ -4860,7 +5009,9 @@ varying vec3 vDetailPos;
           toast(ev.line || 'The world boss falls.');
           sound.quest(true);
           const qs = worldBosses.at(ev.id);
-          if (qs && qs.spec.quest) { questLog.onSlay(ev.id); afterQuest(); continue; }       // (round 23: a quest's boss: it stays down)
+          // (round 25: any world boss counts for a quest that wants it slain: a castle's lord is always there now)
+          questLog.onSlay(ev.id); afterQuest();
+          if (qs && qs.spec.quest) continue;                       // (round 23: a quest's boss: it stays down)
           const mins = Math.round(worldBosses.respawn / 60);
           setTimeout(() => note(`Its loot lies where it fell. It will be back in about ${mins} minutes.`), 2600);
         }
@@ -7009,12 +7160,14 @@ varying vec3 vDetailPos;
       const first = slotList.querySelector('.btn.primary');
       if (first && !touchMode) first.focus({ preventScroll: true });
     }
+    let openingNext = false;              // (round 25: a new game is about to open with the opening's words)
     function closeMenu() {
       menuEl.hidden = true;
       app.classList.remove('in-menu');
       mode = 'play';
       rig.yaw = player.facingYaw + Math.PI;
-      if (!touchMode && firstVisit()) openPanel('settings', 'controls');      // first time here: the controls
+      // first time here: the controls (round 25: not over the opening of a new game: its quests teach them)
+      if (!touchMode && firstVisit() && !(CD.opening && !$('opening').hidden) && !openingNext) openPanel('settings', 'controls');
     }
     menuBack.addEventListener('click', () => { if (activeSlot) closeMenu(); });
     // (round 21: the menu button opens the menu on its Game page, or closes it whatever page it is on)
@@ -7240,11 +7393,49 @@ varying vec3 vDetailPos;
       activeSlot = creatingSlot;
       creatingSlot = 0;
       played = 0;
-      teleport(S.PLAYER_START, Math.PI);
+      // (round 25: a new game opens on the hill by the wagon on its side, CD.opening; else at the dig camp as before)
+      const O = CD.opening;
+      teleport(O ? O.start : S.PLAYER_START, O ? O.yaw : Math.PI);
+      if (O) cw.respawnPoint = V.make(...O.respawn);
+      openingNext = !!O;
       closeMenu();
+      openingNext = false;
       saves.write(activeSlot, gameSnapshot());
       saves.setLast(activeSlot);
-      toast(`${name} sets out as a ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+      if (O) showOpening(O, () => {
+        toast(`${name} the ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+        setTimeout(() => { if (questActors[O.giver] && questLog.stage(O.first) === 'offered') openDialog(O.giver, null, O.first); }, 900);
+      });
+      else toast(`${name} sets out as a ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+    }
+    // Round 25: the words a new game opens with (CD.opening), a line at a time, then "Get up".
+    function showOpening(O, done) {
+      const el = $('opening'), lines = $('opening-lines'), go = $('opening-go');
+      $('opening-title').textContent = O.title;
+      lines.textContent = '';
+      const ps = O.lines.map((t) => { const p = document.createElement('p'); p.textContent = t; lines.appendChild(p); return p; });
+      go.textContent = O.button || 'Begin';
+      go.classList.remove('on');
+      el.hidden = false;
+      freeMouse();
+      const timers = ps.map((p, i) => setTimeout(() => p.classList.add('on'), 400 + i * 1900));
+      timers.push(setTimeout(() => { go.classList.add('on'); if (!touchMode) go.focus({ preventScroll: true }); }, 400 + ps.length * 1900));
+      const finish = () => {
+        timers.forEach(clearTimeout);
+        el.hidden = true;
+        go.removeEventListener('click', finish);
+        if (done) done();
+      };
+      go.addEventListener('click', finish);
+      // a tap or a key before the end shows all the lines at once
+      el.onpointerdown = (e) => { if (e.target === go) return; ps.forEach((p) => p.classList.add('on')); go.classList.add('on'); };
+    }
+    // Round 25: while the opening is under way and you are near the wagon, you get up there again after a fall.
+    function openingRespawn(pos) {
+      const O = CD.opening;
+      if (!O || !pos || den.active || questLog.stage(O.until) === 'done') return null;
+      if (Math.hypot(pos.x - O.respawn[0], pos.z - O.respawn[2]) > (O.near || 160)) return null;
+      return V.make(...O.respawn);
     }
     function backFromCreation() {
       creatingSlot = 0;
@@ -7484,8 +7675,10 @@ varying vec3 vDetailPos;
     }
 
     // ---------------------------------------------------------------- layout
+    let appW = 0, appH = 0;              // (round 25: the view's size, kept here so nothing asks the page for it every frame)
     function resize() {
       const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
+      appW = w; appH = h;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       // Keep roughly 70° of view across the narrow side when the phone is upright.
@@ -7635,7 +7828,7 @@ varying vec3 vDetailPos;
     const meFrameEl = $('me-frame');
     let topKey = '';
     function layoutTopBars() {
-      const key = [app.clientWidth, app.clientHeight, bossBar.hidden, targetFrame.hidden, banner.hidden, banner.textContent.length > 40,
+      const key = [appW, appH, bossBar.hidden, targetFrame.hidden, banner.hidden, banner.textContent.length > 40,
         trackerEl.hidden, trackerEl.textContent].join();
       if (key === topKey) return;
       topKey = key;
@@ -7690,9 +7883,10 @@ varying vec3 vDetailPos;
       const rate = perfFrames / perfTime;
       perfTime = 0; perfFrames = 0;
       if (document.hidden) return;
-      if (rate < 42 && pixelLevel < PIXEL_STEPS.length - 1) {
+      const want = POWER[power].fps || 60;                  // (round 25: against the frame rate asked for)
+      if (rate < want * 0.7 && pixelLevel < PIXEL_STEPS.length - 1) {
         pixelLevel++; smoothFor = 0; holdUntil = t + 20;
-      } else if (rate > 56) {
+      } else if (rate > want * 0.93) {
         smoothFor += 2;
         if (smoothFor < 8 || pixelLevel === 0 || t < holdUntil) return;
         pixelLevel--; smoothFor = 0;
@@ -7707,7 +7901,7 @@ varying vec3 vDetailPos;
     // reported) and kept in the browser's console.
     const frameErrors = new Set();
     function questTick(dt) { questLog.tick(dt); }                 // (round 19: bounties come back)
-    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, updateQuestFires, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -7742,6 +7936,14 @@ varying vec3 vDetailPos;
           fight: { on: playerCombat.inCombat(), since: +(cw.time - playerCombat.lastFight).toFixed(1), time: +cw.time.toFixed(1), target: playerCombat.target && playerCombat.target.id,
             foes: cw.combatants.filter((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat).map((o) => o.id) } }),
         // round 17: the Frontier round you: pieces of ground built (and waiting), parts shown, the region, the ground
+        // (round 25) what is in the scene: objects, how many have their place worked out every frame, meshes, visible meshes
+        scene: () => {
+          let n = 0, auto = 0, meshes = 0, vis = 0; const tops = {};
+          scene.traverse((o) => { n++; if (o.matrixAutoUpdate) auto++; if (o.isMesh || o.isSprite || o.isPoints) { meshes++; if (o.visible) vis++; } });
+          for (const c of scene.children) { let k = 0; c.traverse(() => { k++; }); const key = (c.name || c.type) + (c.visible ? '' : ' (hidden)'); tops[key] = (tops[key] || 0) + k; }
+          return { n, auto, meshes, vis, tops };
+        },
+        perf: () => ({ power, fps: POWER[power].fps, pixel: renderer.getPixelRatio(), shadow: sun.shadow.mapSize.x, level: pixelLevel }),
         frontier: () => (fr ? { chunks: fr.chunks.size, queue: fr.queue.length, look: fr.look, parts: fr.parts.filter((pp) => pp.group && pp.group.visible).length,
           region: (frontierRegion(player.position) || {}).name || null, y: +player.position.y.toFixed(2), ground: +world.groundY(player.position.x, player.position.z).toFixed(2),
           creatures: cw.combatants.filter((o) => !o.dead && !o.isPlayer && Math.hypot(o.ch.position.x - player.position.x, o.ch.position.z - player.position.z) < 60).map((o) => o.id + ':' + (o.level || 0)),
@@ -7792,6 +7994,18 @@ varying vec3 vDetailPos;
         q23: (id) => ({ stage: questLog.stage(id), open: questLog.open(id), path: questLog.path, level: questLog.level, marker: CD.quests[id] ? questLog.marker(CD.quests[id].giver) : null }),
         qbosses: () => worldBosses.spots.filter((s) => s.spec.quest).map((s) => [s.spec.id, !!s.fight, s.fight && s.fight.boss ? Math.round(s.fight.boss.maxHealth) : 0, s.fight && s.fight.boss ? s.fight.boss.name : null]),
         setLevel: (n) => { progress.level = n; afterInventory(); },
+        // round 25: what is in reach and its label, your target, the castle lords up on their keeps, the opening's state
+        r25: () => {
+          const lords = worldBosses.spots.filter((sp) => sp.spec.high).map((sp) => ({ id: sp.spec.id, up: !!(sp.fight && sp.fight.boss && !sp.fight.boss.dead),
+            y: sp.fight && sp.fight.boss ? +sp.fight.boss.ch.position.y.toFixed(2) : null, state: sp.fight && sp.fight.boss ? sp.fight.boss.state : null }));
+          return { reach: inReach ? inReach.kind : null, label: interactText.textContent, target: playerCombat.target ? (playerCombat.target.name || playerCombat.target.id) : null,
+            toast: $('toast').textContent, lords, respawn: cw.respawnPoint ? [Math.round(cw.respawnPoint.x), Math.round(cw.respawnPoint.z)] : null, fires: questFires.size,
+            opening: !$('opening').hidden, dialog: !dialogEl.hidden, dialogText: $('dialog-text').textContent, tip: (dialogQuest.querySelector('.tip') || {}).textContent || null,
+            coins: inventory.coins, bag: inventory.bag.map((e) => e.id) };
+        },
+        interact: () => interact(),
+        target: () => { nextTarget(); return playerCombat.target ? (playerCombat.target.name || playerCombat.target.id) : null; },
+        killLord: (id) => { const sp = worldBosses.at(id); if (sp && sp.fight && sp.fight.boss && !sp.fight.boss.dead) { cw.kill(sp.fight.boss, playerCombat); return true; } return false; },
         // round 22: the world map's view
         wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
         shopStock: (tid, id) => ({ left: shopStock.left(tid, id), next: shopStock.nextIn(tid, id), saved: shopStock.save() }),
@@ -7824,8 +8038,15 @@ varying vec3 vDetailPos;
         noteProblem('loading screen', 'it stayed up: taken down');
       }
     }
+    let lastDrawn = -1e9;
     function frame(now) {
       requestAnimationFrame(frame);
+      // (round 25) no more frames than the power setting asks for: a frame that comes too soon is skipped (3 ms of
+      // slack, so 30 a second on a 60 Hz screen is every other one, not now and then two in a row)
+      // (behind the menu, or with the world map over the view, 30 frames are plenty, whatever the setting)
+      const cap = mode !== 'play' || !wmEl.hidden ? Math.min(POWER[power].fps || 60, 30) : POWER[power].fps;
+      if (cap && now - lastDrawn < 1000 / cap - 3) return;
+      lastDrawn = now;
       travelWatch(now);
       questLog.path = inventory.cls; questLog.level = progress.level;          // (round 23: path and level quest lines)
       try { frameBody(now); } catch (err) {

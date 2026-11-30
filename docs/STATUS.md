@@ -33,7 +33,7 @@ The Lab is one page you play in a browser (computer or phone). As of round 21b (
   weaponsmaster, toolseller), smith upgrades, potions.
 - **Quests:** chains per town, bounties, a main story thread; a seven-step line for each path ending in an epic weapon
   (round 23); six unique characters with lines ending in bosses of their own; seven castles to take back and the arena
-  as a repeatable quest (round 24).
+  as a repeatable quest (round 24); an opening line of four teaching quests on the mountain (round 25).
 - **Gathering and building:** trees, rocks and ore veins; walls, doors, roofs, crates; tools in the starting bag.
 - **Saves:** three save slots in the browser, one menu at the top left.
 
@@ -103,6 +103,36 @@ and feel. too monotonous".
 - Content scripts `content/round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js` (safe to run again; order in the
   session note). Tests: `tests/potions.js` (13), `tests/tower_walk.js` (11).
 
+## Round 25 (2026-11-30): castle keeps, the opening on the mountain, the phone's heat, a bug sweep
+Owner (2026-11-30): "make castles accessible 2 3 storues chest inside defended by a boss add story elements that start the
+story. your first quest is up a mountain after an accident. you slowly learn from quests the state of the world. the
+first quests teach you basics. On the phone, the cancel target cant be closed by taping whilst walking so second finger
+doesnt register. Make the close bigger for it too" and "the phone gets very hot do an optimisation check and test. Also
+do a bug test and fix."
+- **Castle keeps** (all seven): a 14 m stone keep you walk into: stores on the ground floor, the garrison's room on the
+  first floor (4.2 m), and an open top behind battlements (8.4 m), up two stone stairs along the walls. The castle's
+  lord now always waits on the top, beside a chest that stays locked while the lord stands (blue armour for your path,
+  coins, a draught). The castellan's second step counts the lord's fall.
+- **The opening:** a new game starts at the foot of the hill east of the dig camp, by a wagon that rolled off the high
+  road when the ground shook. Oswin Tarry, the carter, gives four short quests: climb to the beacon and light it
+  (moving, camera, the marker); drive off three thornhounds (fighting); fetch his strongbox's ledger and keep the coat
+  (chests, the bag, wearing gear); find his niece Pell and take her down to the dig camp, to Teren Vosk (the map, the
+  waystone), who then offers the main story. Each step says a little about the frontier (the dig, the Ancients' relics,
+  the Sandscars, bolder hounds, the tremors). Proposed lore.
+- **Phone:** the target's X is a 34 px button (with a wider touch area) and works with a second finger while the first
+  holds the stick.
+- **Heat and battery:** Menu → Options → Power. Phones start on Battery saver (30 frames a second, about half the pixels,
+  no edge smoothing, a smaller shadow map); Smooth is 60 (a computer's default, no more even on a 120/144 Hz screen); Most
+  is as many as the screen shows. Behind the menu and under the world map, 30. Also: quest markers no longer search every
+  quest every frame, the page is no longer asked for its size every frame, and hidden people and creatures and the
+  never-moving land are not re-placed every frame (about 970 objects a frame instead of about 2,270 at Millford).
+- **Bug sweep:** a scripted play-through on a computer and a phone (the opening, panels, menu pages, power, shop, arena, a
+  fight, a castle, a town, two dungeons, a save): no page errors, no logged problems. Fixed on the way: a castle lord's
+  fall did not count for the castellan's quest once the lord was always out; escorts walked back to the giver, not to the
+  person the quest is handed in to.
+- Content scripts `content/castles24.js` (now with the keep from `content/keep25.js`) and `content/opening25.js`; tests
+  `tests/keep_walk.js` (35), `tests/opening.js` (19); browser checks `check_round25.py` and `sweep_check.py`.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -110,13 +140,18 @@ and feel. too monotonous".
 - `python3 tools/web_preview/build.py --offline` puts the page together into `tools/web_preview/build/`.
 - `python3 tools/web_preview/check_page.py` (and `--phone`, `--upright`) plays it in a real browser and reports errors and
   draw calls. Run both before publishing.
-- Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); tests in
-  `tools/web_preview/tests/` (`node tools/web_preview/tests/tower_walk.js`).
+- Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
+  `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`. Tests in
+  `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
+- `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
+  and a bug sweep through most of the game.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of round 24 (2026-11-30): buy potions until sold out; talents in the wilds vs a town; the waystones on
-   the map; Brask Ironvoice and the arena; Millford, Stillwater, Dry Wells; Thornwatch Keep (Hollow Vale); two dungeons.
+0. Owner playtest of round 25 (2026-11-30): a new game (the opening, Oswin's four quests, down to Teren); a castle keep
+   (Lab → Travel → "A castle keep"): up the stairs, the lord, the locked chest; on the phone, the X with a second finger
+   while walking, and whether it still gets hot on Battery saver (Menu → Options → Power).
+1. If the phone is still warm: fewer triangles on a phone (about 440,000 a frame at the start, shadows included).
 1. Possible next for dungeons: new room plans (side rooms, loops, levels), not only new looks.
 2. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
 3. When the owner asks: rebuild the Godot game from the Lab.

@@ -588,7 +588,7 @@
     for (const e of t.items) {
       if (random() >= e.chance) continue;
       if (e.legendary_of) { const it = legendaryItem(e.legendary_of[Math.floor(random() * e.legendary_of.length) % e.legendary_of.length]); if (it) out.items.push(it); continue; }
-      if (e.set) { out.items.push(gear(randomPiece(setFor(e.set, opts.cls, random), random), e)); continue; }
+      if (e.set) { const set = setFor(e.set, opts.cls, random); out.items.push(gear(e.slot ? set + '_' + e.slot : randomPiece(set, random), e)); continue; }   // (round 25: `slot`, one piece)
       if (e.weapon_of) { const ws = weaponsFor(e.weapon_of, opts.cls); out.items.push(gear(ws[Math.floor(random() * ws.length) % ws.length], e)); continue; }
       const [a, b] = e.count || [1, 1];
       const n = a + Math.floor(random() * (b - a + 1));
@@ -634,8 +634,11 @@
       for (const c of chests) {
         const spec = DATA.chests[c.id];
         if (!spec) continue;
+        // (round 25: a chest with a loot `table` rolls it for your path the first time it is opened, and again each time it
+        // fills; `guard`: the world boss that keeps it locked while it stands, the page asks)
         this.items.push({ id: this._next++, kind: 'chest', chestId: c.id, pos: { x: c.pos[0], y: c.pos[1], z: c.pos[2] },
-          yaw: c.yaw || 0, coins: spec.coins, items: spec.items.map(copyItem), open: false });
+          yaw: c.yaw || 0, coins: spec.coins, items: spec.items.map(copyItem), open: false,
+          table: spec.table || null, rolled: false, guard: c.guard || null });
       }
       // weapons lying in the land: picked up like a loot bag, but they never vanish
       this.groundIds = [];
@@ -655,7 +658,7 @@
       for (const p of this.items) {
         if (p.kind !== 'chest' || !p.chestId) continue;             // (a golden chest is not saved)
         const spec = DATA.chests[p.chestId];
-        if (p.open || p.coins !== spec.coins || p.items.length !== spec.items.length) out.chests[p.chestId] = { open: p.open, coins: p.coins, items: p.items.map(copyItem) };
+        if (p.open || p.rolled || p.coins !== spec.coins || p.items.length !== spec.items.length) out.chests[p.chestId] = { open: p.open, coins: p.coins, items: p.items.map(copyItem), ...(p.rolled ? { rolled: true } : {}) };
         // round 14b: how long until it fills again (seconds of play)
         if (p.open && p.openedAt != null && this._time != null) out.chests[p.chestId].refill = Math.max(0, Math.round(p.openedAt + (DATA.chest_respawn || 0) - this._time));
       }
@@ -672,6 +675,7 @@
         if (p.open && typeof c.refill === 'number') p.refillLeft = c.refill;       // (round 14b: picked up by the first update)
         p.coins = Math.max(0, Number(c.coins) || 0);
         p.items = (c.items || []).filter((x) => ITEMS[idOf(x)]).map(copyItem);
+        if (p.table) p.rolled = !!c.rolled || p.open;
       }
       const taken = new Set(state.ground || []);
       this.items = this.items.filter((p) => p.kind !== 'ground' || !taken.has(p.groundId));
@@ -719,6 +723,10 @@
     // Take what fits into `inv`. A bag disappears once empty; a chest stays, open.
     take(p, inv) {
       if (!p || p.open) return { coins: 0, items: [], left: 0 };
+      if (p.table && !p.rolled) {
+        const r = rollLoot(p.table, Math.random, { cls: inv.cls });
+        p.coins += r.coins; p.items = p.items.concat(r.items); p.rolled = true;
+      }
       const got = { coins: p.coins, items: [] };
       inv.coins += p.coins;
       p.coins = 0;
@@ -747,7 +755,7 @@
         if (time - p.openedAt >= wait && (!pos || Math.hypot(pos.x - p.pos.x, pos.z - p.pos.z) > CHEST_AWAY)) {
           const spec = DATA.chests[p.chestId];
           p.open = false; p.openedAt = null;
-          p.coins = spec.coins; p.items = spec.items.map(copyItem);
+          p.coins = spec.coins; p.items = spec.items.map(copyItem); p.rolled = false;
           this.events.push({ type: 'refill', pickup: p });
         }
       }

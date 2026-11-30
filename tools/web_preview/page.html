@@ -375,6 +375,12 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .tframe.elite #target-name { color: #ffbf3a; }
 .tframe .x { width: 15px; height: 15px; flex: none; border-radius: 4px; border: 0; background: rgba(0, 0, 0, 0.4); color: var(--text); font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }
 .tframe .x:focus-visible { outline: 2px solid var(--brass); }
+/* round 24b: on a phone the drop-target button is big enough for a thumb, and takes a second finger (app.js) */
+#app.touch .tframe { width: 168px; }
+#app.touch .tframe .x { position: relative; width: 34px; height: 34px; border-radius: 8px; font-size: 22px; background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25); touch-action: none; }
+#app.touch .tframe .x::after { content: ''; position: absolute; inset: -8px; }
+#app.touch .target-head { gap: 6px; }
 .target-extra { font: 500 9px/1.3 var(--mono); color: var(--text); margin-top: 2px; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }
 .target-extra:empty { display: none; }
 .banner {
@@ -797,6 +803,20 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .dialog-quest b { font: 400 15px/1.2 var(--display); color: #ffe2b8; letter-spacing: 0.04em; }
 .dialog-quest .reward { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text); }
 .dialog-quest .reward .ico { width: 24px; height: 24px; }
+/* round 25: how-to lines on the first quests */
+.dialog-quest .tip { margin-top: 2px; padding: 6px 8px; border-left: 3px solid var(--xp); background: rgba(99, 199, 214, 0.08); color: var(--text); border-radius: 0 6px 6px 0; }
+/* round 25: the words a new game opens with, over the land before you get up */
+.opening { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 24px 16px;
+  background: radial-gradient(ellipse at 50% 60%, rgba(8, 20, 21, 0.55), rgba(5, 12, 13, 0.92)); }
+.opening[hidden] { display: none; }
+.opening .card { max-width: 34em; display: grid; gap: 14px; text-align: left; }
+.opening h2 { margin: 0 0 4px; font: 400 clamp(26px, 5vw, 38px)/1.1 var(--display); color: var(--brass); letter-spacing: 0.05em; }
+.opening p { margin: 0; font: 400 clamp(16px, 2.3vw, 19px)/1.55 Georgia, "Times New Roman", serif; color: var(--text); opacity: 0; transform: translateY(4px);
+  transition: opacity 1.1s ease, transform 1.1s ease; }
+.opening p.on { opacity: 1; transform: none; }
+.opening .btn { justify-self: start; margin-top: 6px; opacity: 0; transition: opacity 0.8s ease; }
+.opening .btn.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .opening p, .opening .btn { transition: none; } }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 #app.touch .dialog { bottom: 12px; }
 #app.in-menu .dialog, #app.in-menu .quest-tracker, #app.in-menu .npc-tag, #app.in-menu #loot-pop { display: none !important; }
@@ -1126,6 +1146,9 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <div class="slider"><label for="opt-fov">Field of view</label><output id="opt-fov-o" for="opt-fov"></output>
         <input type="range" id="opt-fov" min="50" max="100" step="1"></div>
       <label class="toggle"><input type="checkbox" id="opt-follow"> Camera follows you: it swings round behind you as you turn while moving (looking round yourself pauses it for a moment)</label>
+      <h3>Power</h3>
+      <div class="chips" id="power-picks" role="group" aria-label="Power"></div>
+      <p class="dnote" id="power-note"></p>
       <h3>Problems</h3>
       <p class="dnote" id="problems-note">None so far. If something goes wrong, it is listed here: copy it and send it along with what you were doing.</p>
       <ol class="problems" id="problems-list"></ol>
@@ -1222,6 +1245,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <section data-pane="travel" hidden>
       <div class="chips">
         <button class="pick" type="button" data-go="start">Start</button>
+        <button class="pick" type="button" data-go="wreck">The opening (wagon)</button>
+        <button class="pick" type="button" data-go="keep">A castle keep</button>
         <button class="pick" type="button" data-go="trader">Trader</button>
         <button class="pick" type="button" data-go="quest">Teren (quest)</button>
         <button class="pick" type="button" data-go="yard">Training yard</button>
@@ -1474,6 +1499,10 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   <section class="quest-tracker" id="quest-tracker" hidden aria-label="Quests" aria-live="polite"></section>
 
   <!-- talking to someone (quests) -->
+  <section class="opening" id="opening" hidden aria-label="The story begins">
+    <div class="card"><h2 id="opening-title"></h2><div id="opening-lines" style="display:grid;gap:12px"></div>
+      <button type="button" class="btn primary" id="opening-go"></button></div>
+  </section>
   <section class="dialog" id="dialog" hidden aria-label="Conversation">
     <button class="x-close" type="button" data-close="dialog" aria-label="End the conversation" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <img class="portrait dialog-face" id="dialog-face" alt="">

@@ -72,6 +72,17 @@ async def run(mode):
             await click("#pp-cards [data-path=melee]")
             await click("#pp-begin")
         await page.wait_for_timeout(2500)
+        # (round 25) a new game opens with a few lines over the land, then the carter's first quest
+        if await page.is_visible("#opening"):
+            await page.wait_for_timeout(5200)
+            await page.screenshot(path=str(SHOTS / f"{mode}_opening.png"))
+            await click("#opening-go")
+            await page.wait_for_timeout(1800)
+            if await page.is_visible("#dialog"):
+                await page.screenshot(path=str(SHOTS / f"{mode}_oswin.png"))
+                await page.evaluate("document.querySelector('#dialog-actions .btn:not(.primary)') && document.querySelector('#dialog-actions .btn:not(.primary)').click()")
+                await page.wait_for_timeout(400)
+                await page.keyboard.press("Escape")
         if await page.is_visible("#settings"):
             await click("#menu-btn")
 

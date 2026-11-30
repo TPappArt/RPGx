@@ -14,7 +14,7 @@
   const MIGRATED_KEY = 'rpgx-lab-slots-v1';
   const SETTINGS_KEY = 'rpgx-lab-settings';
   const LEGACY = { look: 'rpgx-movement-lab-look', inventory: 'rpgx-lab-inventory', combat: 'rpgx-lab-combat' };
-  const SETTINGS_DEFAULTS = { fov: 70, follow: false, autoApproach: true, autoTarget: true };
+  const SETTINGS_DEFAULTS = { fov: 70, follow: false, autoApproach: true, autoTarget: true, power: '' };   // (round 25: power '' = the device's own default)
   const FOV_RANGE = [50, 100];
 
   function browserStorage() {
