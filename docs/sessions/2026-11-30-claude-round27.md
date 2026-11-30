@@ -56,6 +56,12 @@ this"
 4. On the phone: install Wakelands-Lab.apk (allow installs from your browser or files app when Android asks), play a few
    minutes; press back (the menu opens and closes); switch away and back; check it is cooler on Battery saver.
 
+## Fix after the owner's first try (18:22, "apk doesnt install")
+- The first APK had its resources table (resources.arsc) packed; Android 11 and newer refuse that for an app that targets
+  them ("App not installed"). Now it is stored unpacked on a 4-byte boundary (`app/apktool.yml` doNotCompress), and
+  `build_apk.py` stops with a message if that ever comes back. Checked with aapt2 (package, Android 7 to 14, the screen)
+  and the signer's verify (v2 and v3 signatures, aligned).
+
 ## Known issues / not done yet
 - The name and the logo are proposals; the logo is made by a script, so a new name is a quick change.
 - The app shows the Lab page (with the Lab's tools); a store build would hide them and need a real signing key.

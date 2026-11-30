@@ -18,5 +18,7 @@ resourcesAreCompressed: false
 sharedLibrary: false
 sparseResources: false
 doNotCompress:
+- resources.arsc
+- arsc
 - png
 - webp

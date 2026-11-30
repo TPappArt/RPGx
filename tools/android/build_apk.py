@@ -19,6 +19,19 @@ OUT = HERE / 'build'
 ICONS = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
 
 
+def check_installable(apk):
+    # Android 11 and newer refuse an app that targets them (ours: 34) if its resources.arsc is packed, or not on a
+    # 4-byte boundary ("App not installed"): the first build of round 27 had it packed. Stop here if that comes back.
+    import struct, zipfile
+    with zipfile.ZipFile(apk) as z, open(apk, 'rb') as f:
+        i = z.getinfo('resources.arsc')
+        f.seek(i.header_offset)
+        h = f.read(30)
+        start = i.header_offset + 30 + sum(struct.unpack('<HH', h[26:30]))
+        if i.compress_type != 0 or start % 4:
+            sys.exit(f'resources.arsc must be stored unpacked on a 4-byte boundary (packed: {i.compress_type != 0}, at {start})')
+
+
 def main():
     page = WEB / 'build' / 'RPGx_Lab_offline.html'
     if not page.exists():
@@ -40,6 +53,7 @@ def main():
         signed = pathlib.Path(tmp) / 'signed'
         subprocess.run(['java', '-jar', str(TOOLS / 'uber-apk-signer.jar'), '--apks', str(unsigned), '--out', str(signed)], check=True)
         apk = next(signed.glob('*.apk'))
+        check_installable(apk)
         dst = OUT / 'Wakelands-Lab.apk'
         shutil.copy(apk, dst)
         print(dst, dst.stat().st_size // 1024, 'KB')
