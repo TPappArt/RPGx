@@ -16,6 +16,8 @@
 // 'escort': someone waits at a spot; talk to them and they follow you; bring them to a place.
 // Round 19 (owner, 2026-11-02: "make secondary quests be available in every town"): a quest with `repeat` (s) is a
 // bounty: handed in, it is on offer again `repeat` seconds of play later (tick()).
+// Round 24: the arena is a quest (goal 'arena'), on offer again a while after you hand it in (`repeat`); its reward grows
+// with your level (`reward.per_level`).
 // The log is kept in the save slot (save()/load()).
 // No rendering here: run `node tools/web_preview/test_quests.js`.
 (function (root) {
@@ -69,7 +71,8 @@
       // (round 19: their own work before their bounties, which are always there)
       return ids.find((q) => this.stage(q) === 'ready' && QuestLog.handInTo(q) === giver) ||
         offered.find(main) || offered.find(own) || active.find(main) || active.find(own) || offered[0] || active[0] ||
-        mine.filter((q) => this.stage(q) === 'done').pop() || null;
+        mine.filter((q) => this.stage(q) === 'done').pop() ||
+        mine.find((q) => QUESTS[q].repeat && this.stage(q) === 'offered') || null;      // (round 24: a bounty or the arena resting)
     }
     // (round 19) everything else this giver has on offer now, besides `but` (the dialog lists them)
     alsoOffered(giver, but) {
@@ -86,6 +89,7 @@
       if (!id) return '';
       const st = this.stage(id);
       if (st === 'ready' && QuestLog.handInTo(id) !== giver) return '';
+      if (st === 'offered' && !this.open(id)) return '';                  // (round 24: resting, not on offer yet)
       return { offered: '!', active: '…', ready: '?', done: '' }[st];
     }
 
@@ -206,8 +210,9 @@
       if (!(inv.fits ? inv.fits(q.reward.items) : inv.bag.length + q.reward.items.length <= DATA.bag_size)) return 'full';   // (round 21b: each in its own bag)
       if (q.goal.kind === 'bring') inv.remove(q.goal.item, q.goal.count);        // (round 18: what you brought is theirs now)
       for (const item of this.rewardItems(id, inv)) inv.add(item, 1);
-      inv.coins += q.reward.coins || 0;
-      if (progress && q.reward.xp) progress.gain(q.reward.xp);
+      const R = this.reward(id);
+      inv.coins += R.coins;
+      if (progress && R.xp) progress.gain(R.xp);
       if (q.repeat) {                                   // (round 19: a bounty: on offer again in a while)
         this.state[id] = { stage: 'offered', count: 0, wait: q.repeat, times: this.times(id) + 1 };
         this.events.push({ type: 'quest', what: 'done', id });
@@ -217,6 +222,18 @@
       this.events.push({ type: 'quest', what: 'done', id });
       return 'ok';
     }
+
+    // Round 24: the coins and experience a quest pays now; a reward with `per_level` grows with your level (the arena).
+    reward(id) {
+      const r = QUESTS[id].reward || {}, k = r.per_level || null, L = this.level || 1;
+      return { coins: Math.round((r.coins || 0) + (k ? (k.coins || 0) * L : 0)), xp: Math.round((r.xp || 0) + (k ? (k.xp || 0) * L : 0)) };
+    }
+    // Round 24 (owner: "make the arena a quest with a cooldown"): the arena's last wave fell.
+    onArena() {
+      for (const [id, q] of Object.entries(QUESTS)) if (this.stage(id) === 'active' && q.goal.kind === 'arena') this._step(id, q);
+    }
+    // Seconds until a bounty (or the arena) is on offer again (0: it is).
+    waitOf(id) { return (this.state[id] && this.state[id].wait) || 0; }
 
     // What the giver says at a stage ('offer', 'accepted', 'active', 'ready', 'full', 'done', …).
     say(id, key) {

@@ -520,6 +520,10 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .sp-btn.locked .sp-name { font-weight: 600; text-transform: none; letter-spacing: 0; }
 /* talents (2026-10-26) */
 .tal-points { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
+/* round 24: retraining only in a town */
+.tal-reset-row { align-items: center; }
+.tal-reset-row small { color: var(--muted); font-size: 13px; line-height: 1.3; flex: 1 1 12em; }
+#tal-reset:disabled { opacity: 0.5; cursor: not-allowed; }
 .tal-points b { color: var(--brass); font-family: var(--mono); }
 .tal-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; counter-reset: tier; }
 .tal { display: grid; grid-template-columns: 42px 1fr; gap: 2px 10px; align-items: start; width: 100%; text-align: left; padding: 8px 10px;
@@ -1380,7 +1384,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <p class="dnote" id="tal-blurb"></p>
     <ol class="tal-list" id="tal-list"></ol>
     <p class="dnote">A point every 2 levels. Learn a tree from the top down: a talent opens once the one above it is full. Each tree gives three abilities and, at the bottom, its ultimate. Your four buttons (1 to 4) hold your abilities in the order you learn them; the ultimate is always the fourth. Mix both trees and you get abilities from both, but no ultimate.</p>
-    <div class="row"><button class="btn" id="tal-reset" type="button">Take back all points</button></div>
+    <div class="row tal-reset-row"><button class="btn" id="tal-reset" type="button">Take back all points</button><small id="tal-reset-note"></small></div>
   </aside>
 
   <aside class="card" id="bag" aria-label="Bag" hidden>

@@ -1264,6 +1264,11 @@
       this.enemies = [];
       this.defeated = 0;
       this.total = spec.waves.reduce((n, w) => n + w.length, 0);
+      // Round 24 (owner: "make the arena a quest with a cooldown"): the page says when the gate is open (the arena
+      // master's quest is under way) and at what level the fighters come (yours)
+      this.allow = null;       // () => true when you may fight
+      this.levelOf = null;     // () => the fighters' level
+      this._toldClosed = false;
       cw.encounters.push(this);
     }
 
@@ -1284,6 +1289,11 @@
       const inside = !p.dead && this.inside(p.ch.position);
       switch (this.state) {
         case 'idle':
+          if (inside && this.allow && !this.allow()) {
+            if (!this._toldClosed) { this._toldClosed = true; this.cw.events.push({ type: 'arena', state: 'closed' }); }
+            break;
+          }
+          if (!inside) this._toldClosed = false;
           if (inside) {
             this.state = 'countdown';
             this.timer = this.spec.countdown;
@@ -1381,7 +1391,8 @@
       const points = this.spec.spawn_points;
       ids.forEach((id, i) => {
         const pt = points[(i + index) % points.length];
-        const c = this.cw.spawn(id, pt, { despawn: true, encounter: this, hostileTo: this.cw.player, yaw: (this.spec.facing || 0) * DEG });
+        const level = this.levelOf ? this.levelOf() : 0;
+        const c = this.cw.spawn(id, pt, { despawn: true, encounter: this, hostileTo: this.cw.player, yaw: (this.spec.facing || 0) * DEG, level: level || undefined });
         this.enemies.push(c);
       });
       this.cw.events.push({ type: 'arena', state: 'wave', wave: index + 1 });

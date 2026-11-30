@@ -1457,6 +1457,13 @@ varying vec3 vDetailPos;
     // (2026-10-26: no bandit camp by the dig camp any more; the watchtower stands there. The
     // EnemyCamp code stays for the tests and the Godot port.)
     const arena = new C.ArenaChallenge(cw);
+    // Round 24 (owner: "make the arena a quest with a cooldown"): the gate opens while the arena master's challenge is
+    // under way; the fighters come at your level
+    const ARENA_QUEST = 'arena_challenge';
+    if (CD.quests[ARENA_QUEST]) {
+      arena.allow = () => questLog.stage(ARENA_QUEST) === 'active';
+      arena.levelOf = () => progress.level;
+    }
     // The dungeons (dungeon.js): their bandits only exist while you are inside one. `den` is the one
     // you are in (den.id; den.active), whichever it is.
     const den = new DN.Dungeon(cw);
@@ -2316,14 +2323,33 @@ varying vec3 vDetailPos;
       const trees = progress.talents.cls ? TL.treesOf(progress.talents.cls) : null;
       if (trees && !PANELS.talents.seen) { PANELS.talents.tab = trees.reduce((a, b) => (progress.talents.spentIn(b) > progress.talents.spentIn(a) ? b : a)); PANELS.talents.seen = true; }
       renderTalents();
+      renderTalReset();
     };
+    // Round 24 (owner, 2026-11-30: "talents can only be retrained in a town"): in a town or a settled camp (or the dig
+    // camp), not out in the wilds or in a dungeon.
+    function townHere() {
+      if (den.active) return null;
+      const p = player.position;
+      if (p.x > -30 && p.x < 30 && p.z > -30 && p.z < 30) return 'the dig camp';
+      const here = WD.placeAt(p.x, p.z, 10);
+      return here && here.settled ? here.name : null;
+    }
+    function renderTalReset() {
+      const town = townHere(), b = $('tal-reset'), spent = progress.talents.spent();
+      b.disabled = !town || !spent;
+      $('tal-reset-note').textContent = town ? (spent ? `You are in ${town}: you can take your points back here.` : '') :
+        'Talents can be retrained only in a town.';
+    }
+    setInterval(() => { if (!PANELS.talents.el.hidden) renderTalReset(); }, 1000);
     $('tal-reset').addEventListener('click', () => {
       if (!progress.talents.spent()) return;
+      if (!townHere()) { toast('Talents can be retrained only in a town.'); return; }
       progress.talents.reset();
       playerCombat.abilityLeft = [0, 0, 0, 0];
       toast('Every talent point is back: spend them again.');
       afterProgress();
       renderTalents();
+      renderTalReset();
       $('tal-reset').blur();
     });
 
@@ -3065,6 +3091,7 @@ varying vec3 vDetailPos;
         return D ? `Clear ${D.name}: get past ${CD.enemies[D.chief].name} and down to the bottom.` : g.label;
       }
       if (g.kind === 'talk') return `Talk to ${QUEST_GIVERS[g.giver] ? QUEST_GIVERS[g.giver].name : g.giver}.`;
+      if (g.kind === 'arena') return `Clear the arena: ${CD.arena.waves.length} waves, ${CD.arena.waves.reduce((n, w) => n + w.length, 0)} fighters at your level.`;
       // (round 18) find something, bring someone home, bring things
       if (g.kind === 'find') return `Find ${g.item} and bring it back.`;
       if (g.kind === 'escort') return `Find ${g.person.name} and bring them to ${WD.place(g.to) ? WD.place(g.to).name : 'safety'}.`;
@@ -3089,14 +3116,14 @@ varying vec3 vDetailPos;
       if (id && q && q.main && (CD.story.voiced_keys || []).includes(key)) voice.speak(giver, questLog.say(id, key), g.look.base); else voice.stop();
       dialogQuest.innerHTML = '';
       const handsIn = id && QL.QuestLog.handInTo(id) === giver;          // a "talk" step is handed in to someone else
-      if (q && waiting) dialogQuest.innerHTML = `<b>${q.name}</b><small>Bounty · done ${questLog.times(id)} time${questLog.times(id) === 1 ? '' : 's'}</small><span>On offer again in about ${Math.max(1, Math.ceil(questLog.state[id].wait / 60))} minutes.</span>`;
+      if (q && waiting) dialogQuest.innerHTML = `<b>${q.name}</b><small>${q.goal.kind === 'arena' ? 'The arena' : 'Bounty'} · done ${questLog.times(id)} time${questLog.times(id) === 1 ? '' : 's'}</small><span>On offer again in about ${Math.max(1, Math.ceil(questLog.state[id].wait / 60))} minutes.</span>`;
       if (q && stage !== 'done') {
         const where = q.where ? ' ' + q.where + '.' : WD.questSpot(id) ? ' ' + WD.questSpot(id).near : '';      // (round 18: its spot)
         const goal = stage === 'offered' ? `${goalText(q)}${where}` :
           stage === 'ready' && !handsIn ? `${goalText(q)}${where} The marker shows the way.` :
           stage === 'ready' ? 'Done: collect your reward.' : q.goal.count > 1 ? `${q.goal.label}: ${questLog.count(id)} / ${q.goal.count}` : q.goal.label;
         const reward = questLog.rewardItems(id, inventory).map((x) => `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}${INV.modOf(x) && (INV.modOf(x).r !== 'grey' || INV.modOf(x).u) ? ' (' + INV.statText(INV.statsOf(x)) + ')' : ''}</span>`).join('') +
-          (q.reward.coins ? `<span class="coin">${q.reward.coins}</span>` : '') + (q.reward.xp ? `<span>${q.reward.xp} experience</span>` : '');
+          (questLog.reward(id).coins ? `<span class="coin">${questLog.reward(id).coins}</span>` : '') + (questLog.reward(id).xp ? `<span>${questLog.reward(id).xp} experience</span>` : '');
         const chain = q.repeat ? `<small>Bounty · on offer again a while after you hand it in${questLog.times(id) ? ` · done ${questLog.times(id)}×` : ''}</small>` :
           q.line_name ? `<small>${q.main ? 'Main story · ' : ''}${q.line_name} · ${q.step} of ${q.of}</small>` : '';
         dialogQuest.innerHTML = `<b>${q.name}</b>${chain}<span>${goal}</span><span class="reward">Reward: ${reward}</span>`;
@@ -3121,9 +3148,10 @@ varying vec3 vDetailPos;
           if (r === 'full') { openDialog(giver, 'full'); return; }
           if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }        // (round 18: you sold what you were to bring)
           if (q.goal.kind === 'escort') escortHome(id);
-          lootPop({ items: questLog.rewardItems(id, inventory), coins: q.reward.coins || 0 }, q.name);
-          if (q.reward.coins) sound.coin();
-          if (q.reward.xp) floatText(player.position, `+${q.reward.xp} XP`, 'xp', 2.5);
+          const paid = questLog.reward(id);
+          lootPop({ items: questLog.rewardItems(id, inventory), coins: paid.coins }, q.name);
+          if (paid.coins) sound.coin();
+          if (paid.xp) floatText(player.position, `+${paid.xp} XP`, 'xp', 2.5);
           afterInventory();
           afterQuest();
           afterProgress();
@@ -3265,7 +3293,7 @@ varying vec3 vDetailPos;
       start: { pos: S.PLAYER_START, yaw: Math.PI, label: 'Back at the start' },
       yard: { pos: [20, 0.2, 17.5], yaw: 0, label: 'Training yard: attack a dummy and watch the numbers' },
       camp: { pos: [-12.5, 0.2, 10.5], yaw: Math.atan2(-10.5, 9), label: 'The watchtower: in by its door and up the stair inside, or up the ramp round it' },
-      arena: { pos: [27, 0.2, 0], yaw: Math.PI / 2, label: 'Arena gate: walk through to start the fight' },
+      arena: { pos: [27, 0.2, 0], yaw: Math.PI / 2, label: 'Arena gate: take the challenge from the arena master, then walk through' },
       ruins: { pos: [8.5, 0.2, -15], yaw: -2.49, label: 'Ruins of the Ancients, half dug out' },
       trader: { pos: [-6.5, 0.2, 4.6], yaw: -Math.PI / 2, label: `${TRADER.name}, ${TRADER.title}: walk up and press G` },
       quest: { pos: [-3, 0.2, -1.8], yaw: Math.PI, label: 'Teren Vosk, the camp scout, has work for you: press G' },
@@ -4337,7 +4365,11 @@ varying vec3 vDetailPos;
           case 'weapon': if (e.who === playerCombat) setWeaponVisual(playerActor.vis, playerCombat.weaponId); break;
           case 'arena':
             if (e.state === 'countdown') toast('Arena: get ready!');
-            else if (e.state === 'cleared') toast('Arena cleared! Walk out through the gate to reset it.');
+            else if (e.state === 'closed') toast(questLog.waitOf(ARENA_QUEST) > 0 ? `The sand is resting: the arena opens again in about ${Math.max(1, Math.ceil(questLog.waitOf(ARENA_QUEST) / 60))} minutes.` : `The arena is closed. ${QUEST_GIVERS[CD.quests[ARENA_QUEST].giver].name}, by the gate, opens it for a challenge.`);
+            else if (e.state === 'cleared') {
+              questLog.onArena(); afterQuest();
+              toast(`Arena cleared! Go back to ${QUEST_GIVERS[CD.quests[ARENA_QUEST].giver].name} by the gate for your purse.`);
+            }
             else if (e.state === 'failed') toast('Defeated in the arena. Walk out through the gate to reset it.');
             break;
           default: break;

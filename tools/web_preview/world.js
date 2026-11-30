@@ -314,6 +314,7 @@
       return p ? { x: p.pos[0], z: p.pos[1], label: p.name } : null;
     }
     // (round 23) a quest's own boss: where it waits
+    if (goal.kind === 'arena') return { x: 40, z: 0, label: 'The arena' };     // (round 24: the arena, east of the dig camp)
     if (goal.kind === 'slay') {
       const b = (W.world_bosses || []).find((x) => x.id === goal.boss);
       return b ? { x: b.pos[0], z: b.pos[2], label: goal.label } : null;
