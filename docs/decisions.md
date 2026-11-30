@@ -6,6 +6,31 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — Path quest lines, unique characters, new bands and beasts, a hollow watchtower (Lab round 23)
+- **Why:** owner (2026-11-30): "add an npc that gives a special quest for each class, different npc for each, ranger a
+  ranger, mage the priest etc the quest reward is an epic weapon. quest needs to be long followup. make it somewhat hard.
+  create unique characters throughout the map that have special quests or need to be defeated like a boss after a quest.
+  Add more enemy varriety. make building materials cost half the price", "make the tower in the city be accesible through
+  the door too. maybe make it bigger", and (02:54) level marks on foes with a skull 10 levels up, the item details beside
+  the bag, easier taking down of built things.
+- **Decided:**
+  - One line per path (Warrior, Ranger, Mage), seven steps, levels 12 to 30, open from level 10 to that path only; a
+    second person in another town at step six; a boss of its own at the end; the reward an epic (purple) named weapon with
+    its own hit effect. Quests gain `path` and `min_level`; a new goal `slay` (a named boss).
+  - Unique characters: six people out in the land, two-step lines, a boss each. Quest bosses are world-boss spots that only
+    come out while their quest is under way, so they do not stand in the way of others.
+  - New foes are made from existing ones (bands from Mirewater, Slagborn and Sandscar; beasts from Thornhound, Mossback and
+    Craghorn) with new names, colours, sizes and strength, and put into about half the camps and packs of their regions.
+  - The dig camp's watchtower (the "tower in the city": a door was painted on it, its ramp went round the outside) is 1.5x
+    bigger and hollow, with a stair inside. Its shape and boxes are made by `content/tower23.js` from the old shape.
+  - `sim.js`: in each collision pass, floors first, then walls (floors of several boxes pushed you sideways at their seams).
+  - A level mark is a coloured chip; 10+ levels above you, a skull. Building costs halved, rounded up.
+  - New content is written by scripts in `tools/web_preview/content/` that can be run again (the lost generators are not
+    rebuilt; these are small and specific).
+- **Alternatives considered:** brand-new models for the new foes (needs the lost model generator); a ladder in the tower
+  (a stair is walkable by every body and needs no new controls); a separate tower in a town (the owner's "door too" fits
+  the dig camp's tower, which already had its outside ramp).
+
 ## 2026-11-30 — Plain clothes under no armour; respawns a third quicker; shadows only near you (Lab round 22)
 - **Why:** owner (2026-11-29): "respawn mobs that died after a while. if already implemented respawn faster a bit. do a
   general art direction pass se whsts missing optimise update details".

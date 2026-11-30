@@ -27,10 +27,12 @@ The Lab is one page you play in a browser (computer or phone). As of round 21b (
   telegraphed moves, dungeons with chiefs and beasts, world bosses, a raid (the Sealed Rift).
 - **Talents to level 60:** two trees a path (damage and survival), ultimates; levels and three stats.
 - **Foes:** 101 territories run from headquarters (a chief, a ring of ranged foes, a ring of melee foes, cover), packs nearly
-  everywhere, bandit holds, wildlife; foes come back after a while.
+  everywhere, bandit holds, wildlife; foes come back after a while. Round 23: three more bands (Wreckers, Poachers,
+  Deserters) and three more beasts (Ashhound, Bogback, Duskhorn); a level chip on every foe, a skull 10+ levels up.
 - **Gear:** a bag and a materials bag, armour sets (cloth, leather, iron, steel), rarities, named weapons, shops (armourer,
   weaponsmaster, toolseller), smith upgrades, potions.
-- **Quests:** chains per town, bounties, a main story thread.
+- **Quests:** chains per town, bounties, a main story thread; a seven-step line for each path ending in an epic weapon
+  (round 23); six unique characters with lines ending in bosses of their own.
 - **Gathering and building:** trees, rocks and ore veins; walls, doors, roofs, crates; tools in the starting bag.
 - **Saves:** three save slots in the browser, one menu at the top left.
 
@@ -56,6 +58,29 @@ implemented respawn faster a bit. do a general art direction pass se whsts missi
 - Not done, for later (see the session note): cooler distance colour, the map picture's baked-in names, shorelines and
   road edges, the ranged beasts' own models, fewer small separate meshes (draw calls).
 
+## Round 23 (2026-11-30): level chips, the bag, building, path quests, unique characters, new foes, the watchtower
+Owner (2026-11-30, two messages): level marks on foes with a skull 10 levels up; item details beside the bag, not over it;
+a bigger portrait; easier taking down of built things (roofs); building at half cost; the tower enterable by its door and
+bigger; a long, hard quest line for each path from its own person (a ranger for rangers, the priest for mages) with an
+epic weapon; unique characters with special quests or bosses; more kinds of foe.
+- **Level chips** by every foe's name, the target and boss bars (grey, green, yellow, orange, red by how hard); a skull
+  when a foe is 10+ levels above you.
+- **The bag** has its details column always beside the slots. **Portrait** 86 px (48 on phones).
+- **Building:** taking down aims at the piece in front of you within 7 m; Tab / "Next" steps through the pieces in reach;
+  costs halved (a wall 2 wood or 3 stone).
+- **Path quest lines** (from level 10, for that path only), seven steps up to a boss at level 30, an epic weapon at the end:
+  Warrior *The Unbroken Line* (Varro Hale, Stillwater; Oathkeeper), Ranger *The Long Watch* (Ysa Thornfeather, Reedhaven;
+  Longwatch), Mage *The Lamp Unshuttered* (Brother Aldric Venn, Silt Landing; Dawnspire).
+- **Six unique characters** across the land (levels 6 to 52), each with a short line ending in a boss that only comes out
+  while the quest is under way; epic armour rewards.
+- **New foes:** Wreckers, Poachers, Deserters in 62 camps; Ashhounds, Bogbacks, Duskhorns in 64 packs.
+- **The watchtower** at the dig camp: 1.5x bigger and hollow; in by the door, up a stair round the inside wall, out through
+  a hatch onto the lookout; the ramp outside is still there.
+- **Physics:** floors are resolved before walls, so floors made of several boxes no longer push you sideways.
+- Content scripts: `tools/web_preview/content/round23.js` (quests, people, foes) and `content/tower23.js` (the tower);
+  both safe to run again. First rebuilt Lab test: `tools/web_preview/tests/tower_walk.js` (11 checks, pass).
+- Names and stories of round 23 are proposed lore (session note).
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -63,11 +88,14 @@ implemented respawn faster a bit. do a general art direction pass se whsts missi
 - `python3 tools/web_preview/build.py --offline` puts the page together into `tools/web_preview/build/`.
 - `python3 tools/web_preview/check_page.py` (and `--phone`, `--upright`) plays it in a real browser and reports errors and
   draw calls. Run both before publishing.
+- Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); tests in
+  `tools/web_preview/tests/` (`node tools/web_preview/tests/tower_walk.js`).
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of round 22 (2026-11-30): open the world map on a phone held upright: the close button top right;
-   pinch to zoom, drag, the target button. Blue ! bounties on the map. Fell a tree near a town: its crown is lit right.
-   A new character wears plain clothes. Kill a pack, walk 50 m off and come back after 3-4 minutes.
+0. Owner playtest of round 23 (2026-11-30): a level chip by a foe's name (a skull far north-east); the bag's details
+   column; take down a built roof (Tab / "Next"); walk in by the watchtower's door, up the stair, out on the lookout; a
+   level 10+ character: the path's master in Stillwater, Reedhaven or Silt Landing has a gold !; Wenna Crook by the old
+   hill near the dig camp.
 1. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
 2. When the owner asks: rebuild the Godot game from the Lab.
