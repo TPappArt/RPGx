@@ -2284,7 +2284,7 @@ varying vec3 vDetailPos;
       const el = $('zone-banner');
       $('zone-name').textContent = name; $('zone-sub').textContent = sub || ''; $('zone-line').textContent = line || '';
       el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
-      clearTimeout(zoneTimer); zoneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('on'); }, 4700);
+      clearTimeout(zoneTimer); zoneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('on'); }, 5500);
       logEvent('place', `${name}: ${sub || ''}`);
     }
     function questBanner(q) {
@@ -2543,9 +2543,9 @@ varying vec3 vDetailPos;
       if (!m) return '';
       const up = m.u ? `Better made: +${m.u}` : '';
       // (round 14: a +1 / +2 piece's stats are higher: INV.statsOf)
-      if (m.r === 'grey') return `<span class="rar">${up} · ${INV.statText(INV.statsOf(x))}</span><br>`;
+      if (m.r === 'grey') return `<span class="rar">${up} · ${INV.statText(INV.statsOf(x))}</span>`;
       const named = m.leg && INV.isNamed(m.leg) ? 'Named ' : '';           // (round 18: a named weapon)
-      return `<span class="rar r-${m.r}">${named}${CD.progression.rarities[m.r].name} · ${INV.statText(INV.statsOf(x))}${up ? ' · ' + up : ''}</span><br>`;
+      return `<span class="rar r-${m.r}">${named}${CD.progression.rarities[m.r].name} · ${INV.statText(INV.statsOf(x))}${up ? ' · ' + up : ''}</span>`;
     }
     // Weapon numbers (round 9: "we need a way to see stats on weapons"): per hit, how often, per
     // second, reach, the special; compared with the weapon in your hand. Your stats count as they
@@ -2575,9 +2575,9 @@ varying vec3 vDetailPos;
         <dt>Speed</dt><dd>every ${s.every.toFixed(2)} s</dd>
         <dt>Per second</dt><dd><b>${wnum(s.dps)}</b></dd>
         <dt>Reach</dt><dd>${s.kind === 'melee' ? wnum(s.reach) + ' m (close)' : wnum(s.reach) + ' m (ranged)'}</dd>
-        <dt>Upgrade</dt><dd>${s.level ? '+' + s.level : 'none'} · ${scales}</dd>
-        ${abilitiesLine(id)}
-      </dl>${compare}`;
+        <dt>Upgrade</dt><dd>${s.level ? '+' + s.level : 'none'}</dd>
+        <dt>Grows</dt><dd>${scales.replace('Grows with ', 'with ')}</dd>
+      </dl>${compare}${abilitiesLine(id)}`;
     }
     // The talent abilities a weapon gets (2026-10-26: they replace the weapon's own special; round 21: four buttons).
     function abilitiesLine(id) {
@@ -2586,27 +2586,35 @@ varying vec3 vDetailPos;
       const a = [0, 1, 2, 3].map((slot) => progress.talents.preview(slot, id)).filter(Boolean);
       if (!a.length) return '';
       const parts = a.map((p) => `${IC.abilityIcon(p.id)}<b>${p.name}</b>${p.learned ? '' : ' <i>(not learned)</i>'}`);
-      return `<dt>Abilities</dt><dd>${CD.talents.classes[cls].name} talents: ${parts.join(' · ')}</dd>`;
+      return `<p class="abil">${CD.talents.classes[cls].name} abilities: ${parts.join(' · ')}</p>`;
     }
     // `where`: 'bag' (the default), 'held', 'buy' (at a trader) or 'sell'.
+    // (round 28a, owner: "the text box on the side of the 8nventory is hard to read with long text. maybe make it smallr
+    // text?"): in parts, not one run of text: the name and its rarity, the numbers, what it is (smaller), and the price and
+    // what a click does in a small line at the foot
     function itemText(x, where = 'bag') {
       const id = INV.idOf(x), it = CD.items[id];
-      const head = `<b class="${rarityCls(x)}">${itemName(x)}</b><br>${rarityLine(x)}`;
+      const head = `<b class="${rarityCls(x)}">${itemName(x)}</b>${rarityLine(x)}`;
       const m = INV.modOf(x), legend = m && m.leg ? `<p class="legend">${CD.legendary[m.leg].text}</p>` : '';
-      const money = (where === 'buy' ? ` Costs ${INV.priceOf(id)} coins.` : ` The trader pays ${INV.sellPrice(x)} coins.`) +
+      const money = (where === 'buy' ? `Costs ${INV.priceOf(id)} coins.` : `The trader pays ${INV.sellPrice(x)} coins.`) +
         (inventory.allowed(id) ? '' : ` Not for a ${CD.talents.classes[inventory.cls].name}.`);       // (round 14b: paths)
-      if (it.kind === 'armour') return `${head}${CD.slot_names[it.slot]} · armour ${Math.round(it.armour * (1 + INV.UP.armour * INV.upOf(x)))}.${money} ${it.text}`;
+      const desc = (t) => (t ? `<p class="desc">${t}</p>` : '');
+      const foot = (...bits) => `<p class="foot">${bits.filter(Boolean).join(' ')}</p>`;
+      if (it.kind === 'armour') {
+        return `${head}<dl class="wstats"><dt>Slot</dt><dd>${CD.slot_names[it.slot]}</dd><dt>Armour</dt><dd><b>${Math.round(it.armour * (1 + INV.UP.armour * INV.upOf(x)))}</b></dd></dl>` +
+          desc(it.text) + foot(money);
+      }
       if (it.kind === 'weapon') {
         const held = where === 'held';
-        const hint = where === 'held' ? ' In your hand.' : where === 'bag' ? (touchMode ? ' Tap it again to take it up.' : ' Click to take it up.') : '';
-        return `${head}${legend}${weaponCard(x, held)}${CD.weapons[id].description}${money}${hint}`;
+        const hint = where === 'held' ? 'In your hand.' : where === 'bag' ? (touchMode ? 'Tap it again to take it up.' : 'Click to take it up.') : '';
+        return `${head}${legend}${weaponCard(x, held)}${desc(CD.weapons[id].description)}${foot(money, hint)}`;
       }
       if (it.kind === 'consumable') {
         const slot = beltSlotOf(id);
-        if (where === 'buy' || where === 'sell') return `<b>${it.name}</b><br>${it.text}${money}`;
-        return `<b>${it.name}</b><br>${it.text} ` + (slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 5} to drink.` : 'Click to put it in a potion slot.');
+        if (where === 'buy' || where === 'sell') return `<b>${it.name}</b>${desc(it.text)}${foot(money)}`;
+        return `<b>${it.name}</b>${desc(it.text)}` + foot(slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 5} to drink.` : 'Click to put it in a potion slot.');
       }
-      return `<b>${it.name}</b><br>${it.text}${it.kind === 'material' || where === 'buy' ? money : ''}`;
+      return `<b>${it.name}</b>${desc(it.text)}${it.kind === 'material' || where === 'buy' ? foot(money) : ''}`;
     }
     function setBag(open) { if (open) openPanel('bag'); else if (openName === 'bag') openPanel(null); if (!open && dropMode) setDropMode(false); }
     function setShop(open) {
@@ -2685,7 +2693,7 @@ varying vec3 vDetailPos;
       gear.textContent = '';
       const wid = inventory.equipped.weapon, held = inventory.worn('weapon');
       const wt = tile(held, 1, 'held', wid ? null : 'Weapon', 'weapon', 'held');
-      if (wid) wt.addEventListener('click', () => { $('item-detail').innerHTML = itemText(held, 'held') + ' Take up another weapon from the bag to swap.'; });
+      if (wid) wt.addEventListener('click', () => { $('item-detail').innerHTML = itemText(held, 'held') + '<p class="foot">Take up another weapon from the bag to swap.</p>'; });
       gear.appendChild(wt);
       for (const slot of INV.SLOTS) {
         const id = inventory.equipped[slot];
@@ -2759,7 +2767,7 @@ varying vec3 vDetailPos;
         const e = inventory.mats[i], b = tile(e, 1, '', null, null, 'bag');
         b.addEventListener('click', () => {
           if (dropMode) { dropFromBag(i, 'mats'); return; }
-          $('item-detail').innerHTML = itemText(e) + (TOOL_HINT[t] ? ' ' + TOOL_HINT[t] : '');
+          $('item-detail').innerHTML = itemText(e) + (TOOL_HINT[t] ? '<p class="foot">' + TOOL_HINT[t] + '</p>' : '');
         });
         tools.appendChild(b);
       }
@@ -3113,6 +3121,8 @@ varying vec3 vDetailPos;
       if (den.active) {
         const ex = den.exitNear(player.position);
         if (ex) best = { kind: 'exit', exit: ex };
+        // (round 28a: walk into the portal and you are out; G or the button at the portal does it too)
+        if (ex && !travelling && !playerCombat.dead && den.exitNear(player.position, 0.9)) { leaveDen(); return; }
       } else {
         for (const [id, D] of Object.entries(DUNGEONS)) {
           if (!D.mouth) continue;
@@ -3419,6 +3429,7 @@ varying vec3 vDetailPos;
       saveGame();
     }
     const trackerEl = $('quest-tracker');
+    const onTouch = () => $('app').classList.contains('touch');      // (touchMode is set further down)
     // Click a quest to follow it with the gold marker (the one you just took is followed already).
     // Round 20 (owner, 2026-11-05: "colapsable quest tracker"): its heading folds it away to one line and back (kept for
     // this browser: a convenience only).
@@ -3426,6 +3437,7 @@ varying vec3 vDetailPos;
     try { trackerFolded = localStorage.getItem('rpgx.trackerFolded') === '1'; } catch (e) { /* (no storage here: open) */ }
     function renderTracker() {
       const list = questLog.tracked();
+      if (onTouch()) list.sort((a, b) => atlas.isTracked('quest:' + b.id) - atlas.isTracked('quest:' + a.id));   // (28a: the followed one first)
       trackerEl.hidden = !list.length;
       trackerEl.classList.toggle('folded', trackerFolded);
       const head = `<button type="button" class="qhead" data-fold aria-expanded="${!trackerFolded}" title="${trackerFolded ? 'Show' : 'Hide'} your quests">` +
@@ -3435,7 +3447,27 @@ varying vec3 vDetailPos;
         `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span>` +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
         (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>').join(''));
+      fitTracker();
     }
+    // (round 28a, owner: "on mobile ... quest over buttons in landscape"): on a touch screen the quest list stops above the
+    // buttons under it on the right (Target, Dash, Jump, the abilities); the rest scrolls inside the list
+    function fitTracker() {
+      if (!onTouch() || trackerEl.hidden) { trackerEl.style.maxHeight = ''; trackerEl.classList.remove('more'); return; }
+      const t = trackerEl.getBoundingClientRect(), app = $('app').getBoundingClientRect();
+      let limit = app.bottom - 8;
+      for (const b of document.querySelectorAll('#touch .tbtn, #touch .t-abil')) {
+        if (!b.getClientRects().length) continue;
+        const r = b.getBoundingClientRect();
+        if (!r.width || r.bottom <= t.top || r.right < t.left || r.left > t.right) continue;
+        limit = Math.min(limit, r.top - 8);
+      }
+      const h = Math.max(40, Math.floor(limit - t.top));
+      if (trackerEl.style.maxHeight !== h + 'px') trackerEl.style.maxHeight = h + 'px';
+      trackerEl.classList.toggle('more', trackerEl.scrollHeight > h + 2 && trackerEl.scrollTop + h < trackerEl.scrollHeight - 2);
+    }
+    trackerEl.addEventListener('scroll', () => fitTracker(), { passive: true });
+    setInterval(() => { if (onTouch() && !trackerEl.hidden) fitTracker(); }, 700);     // (buttons come and go: a target, an ability)
+    addEventListener('resize', () => fitTracker());
     trackerEl.addEventListener('click', (e) => {
       const f = e.target.closest('[data-fold]');
       if (f) {
@@ -4988,8 +5020,8 @@ varying vec3 vDetailPos;
         glow.position.set(e.end[0], 2.0, e.end[2]);
         group.add(glow);
         // round 14: a warm portal across the passage, a little before the daylight, facing back in
-        const nx = e.pos[0] - e.end[0], nz = e.pos[2] - e.end[2], nl = Math.hypot(nx, nz) || 1;
-        const at = [e.end[0] + nx / nl * 1.2, 1.45, e.end[2] + nz / nl * 1.2];
+        const nx = e.pos[0] - e.end[0], nz = e.pos[2] - e.end[2];
+        const at = DN.Dungeon.portalOf(e);
         makePortal(PORTAL_COLORS.out, 1.15, at, Math.atan2(nx, nz), group, [G.origin[0] + at[0], G.origin[1] + at[1], G.origin[2] + at[2]], 0.6);
       }
       builtDungeons[id] = { group };
@@ -8330,6 +8362,7 @@ varying vec3 vDetailPos;
         // round 27c: dress the player as any body in any armour (for a sheet of looks), seen from the front
         dress: (base, wear, skin = 0) => { setLook(playerActor, { base, skin, name: '', armour: wear || {} }); rig.yaw = player.facingYaw; return { body: playerActor.vis.bodyTris, gear: playerActor.vis.gearTris }; },
         savedLook: () => gameSnapshot().look,   // (27c: the save keeps your own body while the Lab shows another)
+        give: (x, n = 1) => { const ok = inventory.add(x, n); afterInventory(); return ok; },   // (28a: an item in the bag, for a test)
         hurt: (n) => { playerCombat.health = Math.max(1, playerCombat.health - n); return Math.round(playerCombat.health); },   // (27c: a potion to drink)
         view: (turn = 0) => { rig.yaw = player.facingYaw + turn; return true; },
         // round 27: the big titles, as the page shows them

@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-11-30 by claude (round 27c)
+**Last updated:** 2026-12-01 by claude (round 28a)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -180,6 +180,24 @@ this"
   them); a second finger's tap on a button (a potion, your face, the menu) works while the other walks on the stick. The
   app is version 29. Lab: Menu → Travel → Character looks (any body in any armour set, a look only).
 
+## Round 28a (2026-12-01): the region plate, the phone layout, the waystones' stone, the bag's text, the dungeon portal
+Owner (2026-12-01): "move regionname ad text to appear smaller and on a framed thing ... on mobile sokeimes elements overlap
+in menu, quest over buttons in landscape. the item we use for travel stones, let it be only for that purpose. remive
+everywhere else." and "the text box on the side of the 8nventory is hard to read with long text ... move the exit dungeon
+button onto the actual portal."
+- A region's name comes up on a small framed plate at the top (was big letters in the middle).
+- Phone sideways: the quest list stops above Target, Dash and Jump and scrolls; the menu and side windows sit between the
+  minimap's ring and your frame; the bag has the whole height; windows are solid.
+- The waystones' stone is only a waystone now: 209 decorative copies became ruined pillars, 10 by villages went
+  (`content/stones28.js`).
+- The bag's item details in parts, smaller; a dungeon is left at its portal (walking in takes you out).
+- Tests `tests/round28a.js`, browser check `check_round28.py`. The app is version 30.
+- **Decided for round 28 on** (owner: "add proposal 1,2,3,4 and 5. tax or no we need it"): item levels and gear score
+  with Heroic dungeons; mounts (several kinds; you mount by yourself after running a few seconds out of combat); the smith
+  to +9 with a chance to fail; repairs, waystone fares and paid retraining; shops at their town's level and gold that
+  grows with level; the regions re-ordered into one loop with the story following it; a less cluttered map, region
+  chapters, town boards; road events, Rift Trials, new kinds of quest. See `docs/decisions.md`.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -191,13 +209,15 @@ this"
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`. Tests in
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`. Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
 - `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
   and a bug sweep through most of the game.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
+   the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →
    Character looks on a few bodies (belts, bands, hair under helmets).
 0. Owner playtest of round 27: the loading screen and start menu, the new frames and titles, and the APK on the phone.

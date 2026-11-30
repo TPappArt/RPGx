@@ -222,10 +222,17 @@
       return -1;
     }
 
-    // A way out within reach of `pos`, or null.
-    exitNear(pos, range = 2.4) {
+    // A way out within reach of `pos`, or null. Round 28a (owner, 2026-12-01: "move the exit dungeon button onto the
+    // actual portal"): measured from the warm portal across the passage (1.2 m before the daylight, app.js), not from the
+    // passage's mouth 5 m before it; walking into the portal (within 0.9 m) takes you out.
+    exitNear(pos, range = 2.2) {
       if (!this.active) return null;
-      return this.spec.exits.find((e) => flatDist(pos, worldAt(this.spec, e.pos[0], e.pos[2])) < range) || null;
+      return this.spec.exits.find((e) => { const p = Dungeon.portalOf(e); return flatDist(pos, worldAt(this.spec, p[0], p[2])) < range; }) || null;
+    }
+    // Where a way out's portal stands (dungeon coordinates): 1.2 m before the passage's end, towards the dungeon
+    static portalOf(e) {
+      const nx = e.pos[0] - e.end[0], nz = e.pos[2] - e.end[2], nl = Math.hypot(nx, nz) || 1;
+      return [e.end[0] + nx / nl * 1.2, 1.45, e.end[2] + nz / nl * 1.2];
     }
 
     update(dt) {

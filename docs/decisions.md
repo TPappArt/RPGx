@@ -6,6 +6,32 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-01 — The loop and gold: item levels, mounts, the forge to +9, taxes, the regions in a loop (round 28 on); the waystone's stone only at waystones (round 28a)
+- **Why:** owner (2026-12-01, 00:41): "gameplay looop feels a bit stale, gold has almost no use. things are all over the
+  place. please think of how to improve"; after the proposal (`claude/round-28-proposal.md` on the claude.ai project),
+  00:54: "also add proposal 1,2,3,4 and 5. tax or no we need it. mounts use a few different ones, we need to think how to
+  make it auto mount after running for a few pases out of combat so yhat its not annoying." And 00:47: "the item we use
+  for travel stones, let it be only for that purpose. remive everywhere else."
+- **Decided:**
+  - **Item levels** on gear (the level of whatever gave it), better-or-worse arrows, a gear score, Heroic dungeons that ask
+    for one.
+  - **Mounts**, several kinds, at level 20 and 40; you mount by yourself after running a few seconds out of combat and get
+    off when a fight starts (so there is no button to press).
+  - **The smith to +9:** from +6 a step costs a lot of gold and a trophy and can fail; a failure loses the gold and the
+    materials, never the item. Reforging bonus stats for gold.
+  - **Taxes, all three:** repairs (gear wears, the smith mends it for gold), a fare at waystones, and paying to retrain
+    talents (more each time). This changes round 24's "talents can be retrained only in a town" (still only in a town,
+    now for gold).
+  - **Shops** sell gear at their town's level; coins from foes and quests grow with level.
+  - **The regions re-ordered into one loop** round the continent (the land stays; which levels live where changes), the
+    story following it; a map that shows what fits your level; region chapters; town boards. Tidemark becomes a capital
+    of about levels 13-20 and Brightwater about 38-45 (round 26 asked for 20+ and 40+; the owner said yes to the loop).
+  - **Road events, Rift Trials** (a ticket bought with gold), new kinds of quest.
+  - **The standing stone is only a waystone:** its 219 other copies became ruined pillars (209) or went (10, by villages).
+- **Alternatives considered:** keeping travel and retraining free (the owner wants the gold sinks); leaving the regions'
+  levels and only guiding better (the zigzag across the land stays); deleting the landmark rings outright (named places
+  would stand empty); a riding button (the owner asked for mounting by itself).
+
 ## 2026-11-30 — Hair moved clear of the scalp in the model data; armour cut along its colour bands; a second finger's tap pressed by the page itself (Lab round 27c)
 - **Why:** owner (2026-11-30, 18:43 and 22:49): "the chracters some look janky, clothes scale wrong, hair comes through
   hats. Can we do an update design pass for this too. also still pressing a healt pot or other stuff in the ui while

@@ -5,7 +5,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 ## In progress
 | Agent | Task | Branch | Files | Since |
 |---|---|---|---|---|
-(none)
+| claude | Round 28: item levels, gold sinks and taxes, mounts, the forge to +9; then 29 (the regions in a loop) and 30 (events, Rift Trials) | `ai/claude/combat-polish` | Lab (`tools/web_preview`) and `tools/android` | 2026-12-01 |
 
 ## Available
 - Rebuild tests for the Lab's systems (combat, inventory, talents, wildlife, the Frontier), one per system as it is touched
@@ -24,6 +24,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 | claude | Round 25: climbable castle keeps with a lord and a locked chest, the mountain opening (four teaching quests), the phone's target X, a battery saver and speed pass, a bug sweep | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 26: the main story to step 30 with urgency and choices, the hidden meter and three endings, Tidemark and Brightwater as capitals, story stars on quest marks, the Ancients in hidden spots, nine creature packs as regional families | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 27: a proposed name and logo (Wakelands), the gilt interface, the painted loading map, big titles, fonts inside the page, the Android app (APK); 27c: character looks (hair, belts, bands) and second-finger taps while walking | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
+| claude | Round 28a: the region plate, the phone layout (quest list, side windows, bag), the waystone's stone only at waystones, the bag's details, the dungeon exit at its portal | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 
 ## Done
 - 2026-11-30: the Lab restored from its published page into `tools/web_preview/` (claude).

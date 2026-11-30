@@ -713,7 +713,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
    menu. make it be a separate column always there"): the bag on the left, what an item is on the right, each scrolling */
 #bag:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
 #bag > .x-close { position: absolute; top: 10px; right: 12px; float: none; margin: 0; z-index: 2; }
-#bag .bag-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 12px; }
+#bag .bag-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 240px); gap: 12px; }
 #bag .bag-left { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: 2px; }
 #bag #item-detail { position: static; margin: 0; padding: 10px 12px; min-height: 0; max-height: none; overflow: auto; border: 1px solid var(--line);
   border-top: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.22); align-self: stretch; }
@@ -769,6 +769,21 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .idetail .wcmp.down { color: #e2826f; }
 .tile.picked, .ware.picked { outline: 2px solid var(--brass); outline-offset: -2px; }
 .idetail b { color: var(--text); font-family: var(--display); font-weight: 400; letter-spacing: 0.04em; font-size: 15px; }
+/* (round 28a, owner: "the text box on the side of the 8nventory is hard to read with long text. maybe make it smallr text?"):
+   the details in parts, each on its own line: the name, its rarity and bonuses, the numbers, what it is (smaller, softer),
+   then the price and what a click does in a small line at the foot */
+.idetail { font-size: 12.5px; line-height: 1.45; }
+.idetail > b:first-child { display: block; font-size: 14.5px; line-height: 1.25; }
+.idetail .rar { display: block; margin-top: 3px; font-size: 11.5px; }
+.idetail p { margin: 7px 0 0; }
+.idetail .wstats { margin: 8px 0 0; font-size: 12px; gap: 1px 10px; }
+.idetail .wcmp { margin: 6px 0 0; font-size: 12px; }
+.idetail .legend { margin: 7px 0 0; font-size: 12px; line-height: 1.45; }
+.idetail .desc { font-size: 12px; line-height: 1.5; color: rgba(243, 230, 203, 0.74); }
+.idetail .abil { font-size: 11.5px; line-height: 1.4; }
+.idetail .abil b { font: 600 11.5px/1.3 var(--ui); letter-spacing: 0; }
+.idetail .abil i { font-style: normal; color: var(--muted); }
+.idetail .foot { margin-top: 9px; padding-top: 6px; border-top: 1px solid rgba(217, 162, 78, 0.22); font-size: 11.5px; line-height: 1.4; color: #e9c98d; }
 .trader-head { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; margin-bottom: 8px; }
 .trader-head img { width: 64px; height: 64px; }
 .trader-head b { display: block; font: 400 20px/1.1 var(--display); letter-spacing: 0.04em; }
@@ -862,6 +877,12 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .quest-tracker .q.main b::after { content: ' · story'; font: 600 10px/1 var(--ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
 .quest-tracker .q.ready span { color: #ffd36b; }
 /* round 26: what is at stake, under the story's step (a slow ember beside it) */
+/* (round 28a, owner: "quest over buttons in landscape"): on a touch screen the list ends above the buttons on the right
+   (app.js fitTracker); a longer list scrolls inside it, the followed quest first; a fade at the foot says there is more */
+#app.touch .quest-tracker { overflow-y: auto; overflow-x: hidden; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: none; align-content: start; }
+#app.touch .quest-tracker::-webkit-scrollbar { display: none; }
+#app.touch .quest-tracker.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
+@media (max-height: 520px) { #app.touch .quest-tracker .q .urgent { display: none; } #app.touch .quest-tracker .q.main b::after { content: none; } }
 .quest-tracker .q .urgent { display: block; margin-top: 2px; font: italic 500 11.5px/1.3 var(--ui); color: #ffb08a; }
 .quest-tracker .q .urgent::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; border-radius: 50%;
   background: #ff7a4a; box-shadow: 0 0 6px #ff7a4a; animation: qurgent 2.4s ease-in-out infinite; }
@@ -1105,12 +1126,17 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   .rail-btn .pip { width: 15px; height: 15px; font-size: 12px; right: -5px; top: -5px; }
   .nav .map-btn { width: 27px; height: 27px; left: calc(var(--mm) - 21px); top: calc(var(--mm) - 25px); }
   .nav .map-btn svg { width: 15px; height: 15px; }
-  .card.side, #shop { top: 6px; max-height: calc(100% - 12px); width: min(394px, calc(100% - 2 * var(--edge) - var(--mm) - 14px - 210px)); }
+  /* (round 28a, owner: "on mobile sokeimes elements overlap in menu"): clear of the minimap's gilt ring, and as wide as
+     the strip between it and your frame (it was 394 px: over the ring on the left and your life bar on the right) */
+  .card.side, #shop { top: 6px; max-height: calc(100% - 12px); left: calc(var(--edge) + var(--mm) + 26px);
+    width: min(394px, max(280px, calc(100% - 2 * var(--edge) - var(--mm) - 26px - min(300px, 40vw) - 10px))); }
   .me-frame { top: 6px; width: min(300px, 40vw); }
   .pslot { width: 34px; height: 34px; }
-  #bag { top: 104px; max-height: calc(100% - 112px); width: min(600px, 66vw); }
+  /* (round 28a: the bag had only the bottom two thirds of a sideways phone; now the whole height, over your frame, from
+     the minimap's edge to the right) */
+  #bag { top: 6px; max-height: calc(100% - 12px); left: calc(var(--edge) + var(--mm) + 26px); right: var(--edge); width: auto; }
   #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(130px, 34%); gap: 8px; }
-  #bag #item-detail { font-size: 12px; padding: 8px 10px; }
+  #bag #item-detail { padding: 8px 10px; }
   .boss-bar { top: 6px; }
   .quest-tracker { top: 110px; width: min(200px, 34vw); }
   .quest-tracker .q b { font-size: 12px; }
@@ -1137,7 +1163,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   #bag { max-height: 64%; }
   #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(112px, 36%); gap: 8px; }
   #bag .grid, #bag .gear, #bag .belt-slots, #bag .tool-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-  #bag #item-detail { font-size: 12px; padding: 8px; }
+  #bag #item-detail { padding: 8px; }
   .slot-list { grid-template-columns: 1fr; }
   .slot { min-height: 0; }
   #app.creating #wardrobe { top: auto; bottom: var(--edge); max-height: 56%; }
@@ -1154,9 +1180,9 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
    gta"): one look for every window and button, from the logo. Gilt frames with faceted corners (WoW's and MU's carved
    metal, kept to the game's low-poly facets); gold buttons with a polished bevel; a dark ribbon for messages and big
    centred titles for places and finished quests (GTA's mission text); the rune's teal for experience and magic. ==== */
-.card, .dialog, .slot, .wm-inner, .actionbar, .buildbar {
+.card, .dialog, .slot, .wm-inner, .actionbar, .buildbar, .zone-banner .zb-plate {
   border: 6px solid transparent; border-radius: 0; background: none; backdrop-filter: none;
-  border-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2764%27 height=%2764%27 viewBox=%270 0 64 64%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%23f8dc9a%27/%3E%3Cstop offset=%27.5%27 stop-color=%27%23c18a3e%27/%3E%3Cstop offset=%271%27 stop-color=%27%2386561d%27/%3E%3C/linearGradient%3E%3ClinearGradient id=%27f%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%23142b2d%27 stop-opacity=%27.95%27/%3E%3Cstop offset=%271%27 stop-color=%27%23071214%27 stop-opacity=%27.96%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%27M10 1H54L63 10V54L54 63H10L1 54V10Z%27 fill=%27url%28%23f%29%27 stroke=%27%23040909%27 stroke-width=%272%27/%3E%3Cpath d=%27M10 2.6H54L61.4 10V54L54 61.4H10L2.6 54V10Z%27 fill=%27none%27 stroke=%27url%28%23g%29%27 stroke-width=%271.7%27/%3E%3Cpath d=%27M11.6 6.5H52.4L57.5 11.6V52.4L52.4 57.5H11.6L6.5 52.4V11.6Z%27 fill=%27none%27 stroke=%27%23d9a24e%27 stroke-opacity=%27.32%27 stroke-width=%271%27/%3E%3Cg transform=%27translate%286.2 6.2%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%2857.8 6.2%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%286.2 57.8%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%2857.8 57.8%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3C/svg%3E") 14 fill / 14px / 0 stretch;
+  border-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2764%27 height=%2764%27 viewBox=%270 0 64 64%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%23f8dc9a%27/%3E%3Cstop offset=%27.5%27 stop-color=%27%23c18a3e%27/%3E%3Cstop offset=%271%27 stop-color=%27%2386561d%27/%3E%3C/linearGradient%3E%3ClinearGradient id=%27f%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%23142b2d%27 stop-opacity=%271%27/%3E%3Cstop offset=%271%27 stop-color=%27%23071214%27 stop-opacity=%271%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%27M10 1H54L63 10V54L54 63H10L1 54V10Z%27 fill=%27url%28%23f%29%27 stroke=%27%23040909%27 stroke-width=%272%27/%3E%3Cpath d=%27M10 2.6H54L61.4 10V54L54 61.4H10L2.6 54V10Z%27 fill=%27none%27 stroke=%27url%28%23g%29%27 stroke-width=%271.7%27/%3E%3Cpath d=%27M11.6 6.5H52.4L57.5 11.6V52.4L52.4 57.5H11.6L6.5 52.4V11.6Z%27 fill=%27none%27 stroke=%27%23d9a24e%27 stroke-opacity=%27.32%27 stroke-width=%271%27/%3E%3Cg transform=%27translate%286.2 6.2%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%2857.8 6.2%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%286.2 57.8%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3Cg transform=%27translate%2857.8 57.8%29%27%3E%3Cpath d=%27M0-4.6L4.6 0 0 4.6-4.6 0Z%27 fill=%27%232a1606%27/%3E%3Cpath d=%27M0-3.4L3.4 0H-3.4Z%27 fill=%27%23ffe7a8%27/%3E%3Cpath d=%27M-3.4 0H3.4L0 3.4Z%27 fill=%27%23a06a26%27/%3E%3C/g%3E%3C/svg%3E") 14 fill / 14px / 0 stretch;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
 }
 .card { padding: 10px 12px; }
@@ -1253,27 +1279,51 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .slot.empty .slot-mark { color: rgba(217, 162, 78, 0.3); }
 .card-slots .slot { background: none; border-image: none; border: 1px solid rgba(217, 162, 78, 0.28); border-radius: 2px; box-shadow: none; }
 /* big titles: a region or a capital you come into; a quest finished; a level gained */
-.zone-banner, .quest-banner { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 6px;
+.quest-banner { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 6px;
   text-align: center; pointer-events: none; width: min(760px, calc(100% - 32px)); }
-.zone-banner { top: 17%; }
 .quest-banner { top: 27%; }
-.zone-banner b, .quest-banner b, .levelup b { font: 700 clamp(28px, 6vmin, 58px)/1.05 var(--display); letter-spacing: 0.12em;
+.quest-banner b, .levelup b { font: 700 clamp(28px, 6vmin, 58px)/1.05 var(--display); letter-spacing: 0.12em;
   background: linear-gradient(180deg, #fff6d8 0%, #ffd981 40%, #c48a37 58%, #f0c66e 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 2px 0 #2a1606) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.75)); }
 .zone-banner .zb-rule, .quest-banner .zb-rule { width: min(420px, 70%); height: 12px; background:
   linear-gradient(45deg, transparent 42%, #e0ad5c 42% 58%, transparent 58%) center / 12px 12px no-repeat,
   linear-gradient(90deg, rgba(217, 162, 78, 0), #d9a24e 30%, rgba(217, 162, 78, 0) 49%, rgba(217, 162, 78, 0) 51%, #d9a24e 70%, rgba(217, 162, 78, 0)) center / 100% 1px no-repeat; }
-.zone-banner span, .quest-banner span, .levelup span { font: 600 clamp(13px, 2vmin, 16px)/1.35 var(--ui); letter-spacing: 0.12em; color: #f3dcae; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.8); max-width: 60ch; }
-.zone-banner small { font: 500 clamp(12px, 1.8vmin, 14px)/1.45 var(--ui); color: rgba(243, 230, 203, 0.85); text-shadow: 0 1px 3px #000; max-width: 54ch;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.quest-banner span, .levelup span { font: 600 clamp(13px, 2vmin, 16px)/1.35 var(--ui); letter-spacing: 0.12em; color: #f3dcae; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.8); max-width: 60ch; }
 .quest-banner .qb-kicker { font: 700 clamp(13px, 2vmin, 16px)/1 var(--display); letter-spacing: 0.3em; color: var(--rune); text-shadow: 0 0 12px rgba(95, 227, 210, 0.6), 0 1px 2px #000; }
-.zone-banner.on, .quest-banner.on { animation: banner 4.6s ease-out forwards; }
-.quest-banner.on { animation-duration: 3.4s; }
+.quest-banner.on { animation: banner 3.4s ease-out forwards; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.97); letter-spacing: 0.2em; } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
   78% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -8px); } }
-@media (max-height: 520px) { .zone-banner { top: 12%; } .quest-banner { top: 20%; } .zone-banner small { display: none; } }
-@media (max-width: 600px) { .zone-banner { top: 33%; } .quest-banner { top: 38%; } .zone-banner b, .quest-banner b { font-size: clamp(24px, 8vw, 34px); letter-spacing: 0.08em; } }
-@media (prefers-reduced-motion: reduce) { .zone-banner.on, .quest-banner.on { animation: banner-still 4.6s linear forwards; } }
+@media (max-height: 520px) { .quest-banner { top: 20%; } }
+@media (max-width: 600px) { .quest-banner { top: 38%; } .quest-banner b { font-size: clamp(24px, 8vw, 34px); letter-spacing: 0.08em; } }
+@media (prefers-reduced-motion: reduce) { .quest-banner.on { animation: banner-still 3.4s linear forwards; } .zone-banner.on .zb-plate { animation: banner-still 5.4s linear forwards; } }
+/* (round 28a, owner: "move regionname ad text to appear smaller and on a framed thing at the moment its hard to read and
+   distracting"): coming into a region or a capital, a small gilt plate in the free strip at the top, between the minimap
+   and your frame, out of the middle of the view; plain gold letters on the dark plate, the region's levels and one line */
+.zone-banner { position: absolute; z-index: 4; pointer-events: none; display: flex; justify-content: center; align-items: flex-start;
+  top: 12px; left: calc(var(--edge) + var(--mm) + 30px); right: calc(var(--edge) + min(356px, 48vw) + 14px); }
+.zone-banner .zb-plate { display: grid; justify-items: center; gap: 3px; text-align: center; max-width: 430px; min-width: 0; padding: 7px 18px 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }          /* (the frame: with the windows' rule above; no border shorthand here) */
+.zone-banner b { font: 700 19px/1.15 var(--display); letter-spacing: 0.09em; color: var(--gilt-hi); text-shadow: 0 1px 0 var(--gilt-ink), 0 0 10px rgba(0, 0, 0, 0.6);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-banner .zb-rule { width: 78%; height: 9px; background-size: 9px 9px, 100% 1px; }
+.zone-banner span { font: 600 12px/1.3 var(--ui); letter-spacing: 0.08em; color: #e9c98d; }
+.zone-banner small { font: 500 12px/1.4 var(--ui); color: rgba(243, 230, 203, 0.9); max-width: 46ch;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.zone-banner small:empty { display: none; }
+.zone-banner.on .zb-plate { animation: plate 5.4s ease-out forwards; }
+@keyframes plate { 0% { opacity: 0; transform: translateY(-10px); } 8% { opacity: 1; transform: translateY(0); } 86% { opacity: 1; } 100% { opacity: 0; transform: translateY(-4px); } }
+@media (max-height: 520px) {
+  .zone-banner { top: 6px; left: calc(var(--edge) + var(--mm) + 26px); right: calc(var(--edge) + min(300px, 40vw) + 10px); }
+  .zone-banner .zb-plate { padding: 4px 12px 5px; border-width: 5px; }
+  .zone-banner b { font-size: 15px; }
+  .zone-banner span, .zone-banner small { font-size: 11px; }
+}
+@media (max-width: 560px) {
+  .zone-banner { top: calc(var(--mm) + 102px); left: var(--edge); right: calc(var(--edge) + min(230px, 40vw) + 8px); justify-content: flex-start; }
+  .zone-banner .zb-plate { padding: 4px 10px 5px; border-width: 5px; }
+  .zone-banner b { font-size: 15px; white-space: normal; }
+  .zone-banner span, .zone-banner small { font-size: 11px; }
+}
 @keyframes banner-still { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 /* travelling by waystone or a dungeon door: the painted Frontier, dim, behind the words */
 .travel { background-size: cover; background-position: center; }
@@ -1873,7 +1923,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 
   <div class="levelup" id="levelup" hidden aria-live="polite"><b id="levelup-text">Level 2</b><span id="levelup-sub"></span></div>
   <!-- round 27: big titles: the region or capital you come into; a quest finished -->
-  <div class="zone-banner" id="zone-banner" hidden aria-live="polite"><i class="zb-rule" aria-hidden="true"></i><b id="zone-name"></b><span id="zone-sub"></span><small id="zone-line"></small></div>
+  <div class="zone-banner" id="zone-banner" hidden aria-live="polite"><div class="zb-plate"><b id="zone-name"></b><i class="zb-rule" aria-hidden="true"></i><span id="zone-sub"></span><small id="zone-line"></small></div></div>
   <div class="quest-banner" id="quest-banner" hidden aria-live="polite"><span class="qb-kicker">Quest complete</span><b id="qb-name"></b><i class="zb-rule" aria-hidden="true"></i></div>
 
   <section class="worldmap" id="worldmap" hidden aria-label="World map">
