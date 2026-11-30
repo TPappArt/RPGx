@@ -404,17 +404,34 @@
     _resolve(ch) {
       const r = ch.def.capsule_radius, h = ch.def.capsule_height;
       const near = this.nearbyBlocks(ch.position.x, ch.position.z, h + r + 1);
+      const deepest = (block) => {
+        let best = null;
+        for (let i = 0; i <= 6; i++) {
+          const y = r + (h - 2 * r) * (i / 6);
+          const hit = block.sphereHit(V.make(ch.position.x, ch.position.y + y, ch.position.z), r);
+          if (hit && (!best || hit.depth > best.depth)) best = hit;
+        }
+        return best && best.depth >= 1e-5 ? best : null;
+      };
       for (let iter = 0; iter < 4; iter++) {
         let moved = false;
         if (this._groundHit(ch, r)) moved = true;
+        // Lab, round 23: floors first, then walls. A floor made of several boxes side by side (the watchtower's
+        // lookout floor, built floors) has box edges under your feet; met before the box you stand on lifted you
+        // back up (after the floor snap), such an edge pushed you sideways like a wall.
+        const later = [];
         for (const block of near) {
-          let best = null;
-          for (let i = 0; i <= 6; i++) {
-            const y = r + (h - 2 * r) * (i / 6);
-            const hit = block.sphereHit(V.make(ch.position.x, ch.position.y + y, ch.position.z), r);
-            if (hit && (!best || hit.depth > best.depth)) best = hit;
-          }
-          if (!best || best.depth < 1e-5) continue;
+          const best = deepest(block);
+          if (!best) continue;
+          if (best.normal.y < FLOOR_NORMAL_Y) { later.push(block); continue; }
+          moved = true;
+          ch.position.y += Math.min(best.depth / best.normal.y, 0.5);
+          ch._floorHit = true;
+          if (ch.velocity.y < 0) ch.velocity.y = 0;
+        }
+        for (const block of later) {
+          const best = deepest(block);
+          if (!best) continue;
           moved = true;
           const n = best.normal;
           if (n.y >= FLOOR_NORMAL_Y) {

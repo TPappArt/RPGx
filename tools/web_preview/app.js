@@ -1465,6 +1465,8 @@ varying vec3 vDetailPos;
     const camps = new WD.Camps(cw);
     // Round 13: the world bosses, one in each area's clearing (world.js; their fights: bossfight.js)
     const worldBosses = new WD.WorldBosses(cw);
+    // (round 23: a quest's own boss is only out while that quest is under way)
+    worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active';
     let atlas = new WD.Atlas();
 
     // ---------------------------------------------------------------- the open land: creatures, loot, chests
@@ -3234,7 +3236,7 @@ varying vec3 vDetailPos;
     const PLACES = {
       start: { pos: S.PLAYER_START, yaw: Math.PI, label: 'Back at the start' },
       yard: { pos: [20, 0.2, 17.5], yaw: 0, label: 'Training yard: attack a dummy and watch the numbers' },
-      camp: { pos: [-12.5, 0.2, 10.5], yaw: Math.atan2(-10.5, 9), label: 'The watchtower: walk up the ramp round it and look out over the land' },
+      camp: { pos: [-12.5, 0.2, 10.5], yaw: Math.atan2(-10.5, 9), label: 'The watchtower: in by its door and up the stair inside, or up the ramp round it' },
       arena: { pos: [27, 0.2, 0], yaw: Math.PI / 2, label: 'Arena gate: walk through to start the fight' },
       ruins: { pos: [8.5, 0.2, -15], yaw: -2.49, label: 'Ruins of the Ancients, half dug out' },
       trader: { pos: [-6.5, 0.2, 4.6], yaw: -Math.PI / 2, label: `${TRADER.name}, ${TRADER.title}: walk up and press G` },
@@ -4788,6 +4790,8 @@ varying vec3 vDetailPos;
           story.flags.add('wboss:' + ev.id);                     // (round 14: the fisher by Mirefang's reeds knows)
           toast(ev.line || 'The world boss falls.');
           sound.quest(true);
+          const qs = worldBosses.at(ev.id);
+          if (qs && qs.spec.quest) { questLog.onSlay(ev.id); afterQuest(); continue; }       // (round 23: a quest's boss: it stays down)
           const mins = Math.round(worldBosses.respawn / 60);
           setTimeout(() => note(`Its loot lies where it fell. It will be back in about ${mins} minutes.`), 2600);
         }
@@ -7627,6 +7631,8 @@ varying vec3 vDetailPos;
     if (/(^|[#&])test\b/.test(location.hash)) {
       window.__rpgx = {
         teleport: (x, z, yaw = 0) => teleport([x, (den.active ? DUNGEONS[den.id].origin[1] : world.groundY(x, z)) + 0.1, z], yaw),
+        // (round 23) put the player at a height too (on a stair, a tower top), the camera tipped by `pitch` radians
+        put: (x, y, z, yaw = 0, pitch = null) => { teleport([x, y, z], yaw); if (pitch !== null) rig.pitch = pitch; return { y: player.position.y }; },
         local: (x, z, yaw = 0) => { const D = DUNGEONS[den.id]; if (D) teleport([D.origin[0] + x, D.origin[1] + 0.1, D.origin[2] + z], yaw); },
         where: () => ({ x: player.position.x, z: player.position.z, den: den.active ? den.id : null, reach: inReach && inReach.kind }),
         // (round 18: a quest's state, the things and people out for quests, the hit effects playing, the held weapon)
@@ -7700,6 +7706,10 @@ varying vec3 vDetailPos;
           });
           return Object.entries(out).sort((a, b) => b[1][0] - a[1][0]).slice(0, 30);
         },
+        // round 23: a quest's state and whether it is open to you; the quest bosses out in the world now
+        q23: (id) => ({ stage: questLog.stage(id), open: questLog.open(id), path: questLog.path, level: questLog.level, marker: CD.quests[id] ? questLog.marker(CD.quests[id].giver) : null }),
+        qbosses: () => worldBosses.spots.filter((s) => s.spec.quest).map((s) => [s.spec.id, !!s.fight, s.fight && s.fight.boss ? Math.round(s.fight.boss.maxHealth) : 0, s.fight && s.fight.boss ? s.fight.boss.name : null]),
+        setLevel: (n) => { progress.level = n; afterInventory(); },
         // round 22: the world map's view
         wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
         openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },
@@ -7732,6 +7742,7 @@ varying vec3 vDetailPos;
     function frame(now) {
       requestAnimationFrame(frame);
       travelWatch(now);
+      questLog.path = inventory.cls; questLog.level = progress.level;          // (round 23: path and level quest lines)
       try { frameBody(now); } catch (err) {
         const msg = (err && err.message) || String(err);
         if (!frameErrors.has(msg)) {

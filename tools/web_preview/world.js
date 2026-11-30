@@ -238,6 +238,9 @@
         return { spec, host, room, fight: null, downAt: 0 };
       });
       this.events = [];                 // {type: 'world_boss', what: 'down', id, line}
+      // (round 23) whether a spot's boss may be in the world now: the page says no to a quest's boss (`quest`) unless
+      // that quest is under way
+      this.allow = null;
       cw.encounters.push(this);
     }
 
@@ -252,6 +255,7 @@
         const d = pp ? Math.hypot(pp.x - s.spec.pos[0], pp.z - s.spec.pos[2]) : Infinity;
         const f = s.fight;
         if (!f) {
+          if (this.allow && !this.allow(s.spec)) continue;
           if (d < BOSS_NEAR && (!s.downAt || (now >= s.downAt + this.respawn && d > s.spec.r + 40))) this._spawn(s);
           continue;
         }
@@ -308,6 +312,11 @@
     if (goal.kind === 'reach') {
       const p = place(goal.place);
       return p ? { x: p.pos[0], z: p.pos[1], label: p.name } : null;
+    }
+    // (round 23) a quest's own boss: where it waits
+    if (goal.kind === 'slay') {
+      const b = (W.world_bosses || []).find((x) => x.id === goal.boss);
+      return b ? { x: b.pos[0], z: b.pos[2], label: goal.label } : null;
     }
     if (goal.kind === 'clear') {
       const p = place(goal.dungeon);

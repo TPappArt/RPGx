@@ -32,6 +32,8 @@
   class QuestLog {
     constructor() {
       this.state = {};          // quest id -> {stage, count}
+      this.path = null;         // (round 23) your path ('melee', 'ranged', 'magic') and level, for path and level quests
+      this.level = 1;
       this.events = [];         // {type: 'quest', what: 'accepted'|'declined'|'progress'|'ready'|'done', id, count?}
     }
 
@@ -42,6 +44,11 @@
     open(id) {
       const st = this.state[id];
       if (st && st.wait > 0) return false;
+      // (round 23: a path's own quest line is only for that path; some lines wait for a level: the page keeps
+      // this.path and this.level up to date)
+      const q = QUESTS[id];
+      if (q.path && this.path && q.path !== this.path) return false;
+      if (q.min_level && this.level < q.min_level) return false;
       return (QUESTS[id].requires || []).every((r) => this.stage(r) === 'done');
     }
     // (round 19) time passes: bounties come back
@@ -114,6 +121,12 @@
         if (this.stage(id) !== 'active' || q.goal.kind !== 'defeat') continue;
         if (q.goal.faction ? q.goal.faction !== group : q.goal.species !== kind) continue;
         this._step(id, q);
+      }
+    }
+    // Round 23: a quest's own boss fell (world.js WorldBosses, a spot with `quest`): "slay" quests that want it are met.
+    onSlay(bossId) {
+      for (const [id, q] of Object.entries(QUESTS)) {
+        if (this.stage(id) === 'active' && q.goal.kind === 'slay' && q.goal.boss === bossId) this._step(id, q);
       }
     }
     // You came to a place (world.js Atlas): quests that want you there are met.
