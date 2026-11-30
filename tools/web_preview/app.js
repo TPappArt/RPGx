@@ -7693,7 +7693,7 @@ varying vec3 vDetailPos;
       window.__rpgx = {
         teleport: (x, z, yaw = 0) => teleport([x, (den.active ? DUNGEONS[den.id].origin[1] : world.groundY(x, z)) + 0.1, z], yaw),
         // (round 23) put the player at a height too (on a stair, a tower top), the camera tipped by `pitch` radians
-        put: (x, y, z, yaw = 0, pitch = null) => { teleport([x, y, z], yaw); if (pitch !== null) rig.pitch = pitch; return { y: player.position.y }; },
+        put: (x, y, z, yaw = 0, pitch = null, dist = null) => { teleport([x, y, z], yaw); if (pitch !== null) rig.pitch = pitch; if (dist !== null) rig.distance = rig.armLength = dist; return { y: player.position.y }; },
         local: (x, z, yaw = 0) => { const D = DUNGEONS[den.id]; if (D) teleport([D.origin[0] + x, D.origin[1] + 0.1, D.origin[2] + z], yaw); },
         where: () => ({ x: player.position.x, z: player.position.z, den: den.active ? den.id : null, reach: inReach && inReach.kind }),
         // (round 18: a quest's state, the things and people out for quests, the hit effects playing, the held weapon)
