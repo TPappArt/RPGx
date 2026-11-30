@@ -4622,6 +4622,14 @@ varying vec3 vDetailPos;
       const floor = new THREE.Mesh(facetGeometry(new Float32Array(pos), Uint8Array.from(cols), new Uint8Array(pos.length / 9).fill(g.layer || 0)), envMaterial);
       floor.receiveShadow = false;
       group.add(floor);
+      // round 24 (owner: "revamp the way dungeons look and feel"): soft light of the dungeon's own colour over its
+      // crystals, pools, runes and forges (content/dungeons24.js)
+      for (const [x, y, z, s] of G.glows || []) {
+        const sp = glowSprite(D.look.accent || [1, 0.8, 0.5], s);
+        sp.position.set(x, y, z);
+        sp.material.opacity = 0.55;
+        group.add(sp);
+      }
       // daylight at the two ways out (at the far end of their short passages)
       for (const e of D.exits) {
         const glow = glowSprite([1.0, 0.93, 0.78], 4.5);
@@ -4654,6 +4662,7 @@ varying vec3 vDetailPos;
         hemi.color.copy(srgb(L.sky)); hemi.groundColor.copy(srgb(L.ground)); hemi.intensity = L.hemi;
         scene.add(buildDungeon(id).group, torch, fireLight);
         torch.intensity = 1.6; fireLight.intensity = 2.6;
+        torch.color.copy(srgb(L.torch || [1.0, 0.74, 0.46])); fireLight.color.copy(srgb(L.fire || [1.0, 0.55, 0.25]));    // (round 24: each its own)
         motes.material.color.copy(srgb(L.motes)); motes.material.opacity = 0.35;
         // The fog is solid from L.far on and the background is the fog's colour: draw nothing beyond it
         // (the next chambers' bandits, walls and fires were drawn into the fog; round 8 optimisation).
@@ -7786,6 +7795,7 @@ varying vec3 vDetailPos;
         // round 22: the world map's view
         wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
         shopStock: (tid, id) => ({ left: shopStock.left(tid, id), next: shopStock.nextIn(tid, id), saved: shopStock.save() }),
+        den: (id) => { enterDen(id); return !!DUNGEONS[id]; },
         traderPos: () => (traderActor ? [traderActor.ch.position.x, traderActor.ch.position.y, traderActor.ch.position.z] : null),
         openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },
       };
