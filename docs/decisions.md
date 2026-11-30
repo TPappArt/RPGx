@@ -6,6 +6,26 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — Limited potion stock, town-only retraining, 12 waystones, the arena as a quest, castles, dungeon looks (Lab round 24)
+- **Why:** owner (2026-11-30): "too many potions. sellers sell 2 with a recharge timer. drop lesd health pot by 30%." and
+  "talents can only be retrained in a town. too many waystones evertywhere. make vilages a bit better, more detail. make
+  the arena a quest with a cooldown. add castles here and there. accessible with enenies snd or quests. revamp the way
+  dungeons look and feel. too monotonous".
+- **Decided:**
+  - Potions: 2 of each kind per trader; each one bought comes back 5 minutes (clock time) after it was bought, kept in the
+    save. Healing Draught loot chances ×0.7 everywhere; chests and quest rewards unchanged.
+  - Retraining talents: in a town, a settled camp or the dig camp only.
+  - Waystones: one a region (12): the dig camp, each region's main town, else its single camp or pass stone.
+  - The arena: a repeatable quest (Brask Ironvoice), 20 minutes of play between goes; fighters at your level; reward grows
+    with your level. The gate only opens while the quest is under way.
+  - Castles: seven, from the existing wall, tower, arch and house pieces, on levelled pads, garrisoned by the region's band
+    (a camp), with a two-step quest (8 of the band, then the lord as a quest boss) and a blue weapon reward.
+  - Dungeons: the revamp is of look and contents (colours, light, per-chamber features, coloured glows); the room plans stay.
+  - Fix: the round 23 bands and person bosses get loot tables (they had none).
+- **Alternatives considered:** a potion cap per day (harder to read than a stock and a timer); removing waystones by distance
+  (left some regions with none); new dungeon layouts (needs the lost layout generator; a later round); walkable castle
+  walls (needs stairs and ledges on every wall).
+
 ## 2026-11-30 — Path quest lines, unique characters, new bands and beasts, a hollow watchtower (Lab round 23)
 - **Why:** owner (2026-11-30): "add an npc that gives a special quest for each class, different npc for each, ranger a
   ranger, mage the priest etc the quest reward is an epic weapon. quest needs to be long followup. make it somewhat hard.

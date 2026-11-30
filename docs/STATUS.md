@@ -32,7 +32,8 @@ The Lab is one page you play in a browser (computer or phone). As of round 21b (
 - **Gear:** a bag and a materials bag, armour sets (cloth, leather, iron, steel), rarities, named weapons, shops (armourer,
   weaponsmaster, toolseller), smith upgrades, potions.
 - **Quests:** chains per town, bounties, a main story thread; a seven-step line for each path ending in an epic weapon
-  (round 23); six unique characters with lines ending in bosses of their own.
+  (round 23); six unique characters with lines ending in bosses of their own; seven castles to take back and the arena
+  as a repeatable quest (round 24).
 - **Gathering and building:** trees, rocks and ore veins; walls, doors, roofs, crates; tools in the starting bag.
 - **Saves:** three save slots in the browser, one menu at the top left.
 
@@ -81,6 +82,27 @@ epic weapon; unique characters with special quests or bosses; more kinds of foe.
   both safe to run again. First rebuilt Lab test: `tools/web_preview/tests/tower_walk.js` (11 checks, pass).
 - Names and stories of round 23 are proposed lore (session note).
 
+## Round 24 (2026-11-30): potions, talents, waystones, the arena, villages, castles, dungeons
+Owner (2026-11-30): "too many potions. sellers sell 2 with a recharge timer. drop lesd health pot by 30%." and "talents
+can only be retrained in a town. too many waystones evertywhere. make vilages a bit better, more detail. make the arena a
+quest with a cooldown. add castles here and there. accessible with enenies snd or quests. revamp the way dungeons look
+and feel. too monotonous".
+- **Potions:** each trader keeps 2 of each; each one bought is back 5 minutes later (the shop counts down). Healing
+  Draughts drop 30% less often. (Fixed: the round 23 bands and person bosses dropped nothing.)
+- **Talents** are retrained only in a town (or the dig camp).
+- **Waystones:** 12, one a region (were 46).
+- **The arena** is a quest from Brask Ironvoice by its gate: the gate opens while you are on it, fighters at your level,
+  the purse grows with your level; it rests 20 minutes of play after you hand it in.
+- **Villages:** all 23 towns and settled camps much more lived-in (paved squares, paths, gardens, woodpiles, lanterns,
+  benches, notice boards, carts, paddocks, trees, banners; decks and racks in reed towns; carpets and drums in the desert).
+- **Seven castles**, one each in the Hollow Vale, Thornwood, Ochre Wastes, Greyspine, Drowned Coast, the Greening and the
+  Ashen Marches, held by the region's band, with a two-step quest from the castellan outside (the garrison, then its
+  lord) for a blue weapon.
+- **Dungeons:** each of the thirteen has its own colours, light, fog and chamber features (crystals, fungus, pools,
+  runes, forges, ore, bones, rock falls), with soft coloured lights.
+- Content scripts `content/round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js` (safe to run again; order in the
+  session note). Tests: `tests/potions.js` (13), `tests/tower_walk.js` (11).
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -93,9 +115,8 @@ epic weapon; unique characters with special quests or bosses; more kinds of foe.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of round 23 (2026-11-30): a level chip by a foe's name (a skull in the Ashen Marches at a low level); the bag's details
-   column; take down a built roof (Tab / "Next"); walk in by the watchtower's door, up the stair, out on the lookout; a
-   level 10+ character: the path's master in Stillwater, Reedhaven or Silt Landing has a gold !; Wenna Crook by the old
-   hill near the dig camp.
-1. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
-2. When the owner asks: rebuild the Godot game from the Lab.
+0. Owner playtest of round 24 (2026-11-30): buy potions until sold out; talents in the wilds vs a town; the waystones on
+   the map; Brask Ironvoice and the arena; Millford, Stillwater, Dry Wells; Thornwatch Keep (Hollow Vale); two dungeons.
+1. Possible next for dungeons: new room plans (side rooms, loops, levels), not only new looks.
+2. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
+3. When the owner asks: rebuild the Godot game from the Lab.

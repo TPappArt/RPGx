@@ -9,7 +9,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 
 ## Available
 - Rebuild tests for the Lab's systems (combat, inventory, talents, wildlife, the Frontier), one per system as it is touched
-  (the first: `tools/web_preview/tests/tower_walk.js`, round 23).
+  (so far: `tools/web_preview/tests/tower_walk.js`, round 23; `tests/potions.js`, round 24).
 - Rebuild the Godot game from the Lab (only when the owner asks).
 
 ## Requests
@@ -20,6 +20,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 |---|---|---|---|
 | claude | Round 22: the map (upright phone, zoom), blue bounty givers on the maps, inside-out trees and roofs, quicker respawns, plain clothes, ground, shadows | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 23: level chips and skulls, the bag's details column, portrait, taking down, half-cost building, path quest lines, unique characters, new bands and beasts, the hollow watchtower | `ai/claude/combat-polish` | Lab only; pushed |
+| claude | Round 24: potion stock and drops, town-only retraining, 12 waystones, the arena quest, villages, seven castles, dungeon looks | `ai/claude/combat-polish` | Lab only; pushed |
 
 ## Done
 - 2026-11-30: the Lab restored from its published page into `tools/web_preview/` (claude).
