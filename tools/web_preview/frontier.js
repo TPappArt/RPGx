@@ -378,6 +378,19 @@
         R += c[0] * wts[q]; G += c[1] * wts[q]; B += c[2] * wts[q];
         if (wts[q] > bestW) { bestW = wts[q]; best = bi; }
       }
+      // (round 22 art pass: the texture is chosen once for the whole 4 m square, at its middle nudged by a little noise, not
+      // per triangle: where two kinds of land meet, the two triangles of a square no longer flip between grass and dirt in a
+      // checkerboard; the edge between them wanders instead)
+      {
+        const qi = Math.floor((cx - this.x0) / STEP), qj = Math.floor((cz - this.z0) / STEP);
+        const jx = (hash2(qi, qj, 41) - 0.5) * STEP * 1.6, jz = (hash2(qi, qj, 43) - 0.5) * STEP * 1.6;
+        const gx = Math.min(Math.max((this.x0 + (qi + 0.5) * STEP + jx - this.x0) / this.cell, 0), this.nx - 1e-6);
+        const gz = Math.min(Math.max((this.z0 + (qj + 0.5) * STEP + jz - this.z0) / this.cell, 0), this.nz - 1e-6);
+        const gi = Math.floor(gx), gj = Math.floor(gz), gu = gx - gi, gw = gz - gj, gk = gj * r + gi;
+        const gw4 = [(1 - gu) * (1 - gw), gu * (1 - gw), (1 - gu) * gw, gu * gw], gks = [gk, gk + 1, gk + r, gk + r + 1];
+        let bw = -1;
+        for (let q = 0; q < 4; q++) if (gw4[q] > bw) { bw = gw4[q]; best = this.bs[gks[q]] & 15; }
+      }
       const biome = this.biomes[best].id;
       let layer = LAYER[BIOME_LAYER[biome] || 'grass'];
       const m = (name) => this._blend(this.mix[name], cx, cz);
@@ -395,8 +408,16 @@
       // under water: the bed, dark and silty
       const wl = this.waterAt(cx, cz);
       if (wl !== null && cy < wl - 0.05) { mixTo([92, 98, 84], 0.7); layer = LAYER.sand; }
-      // steep: bare rock
-      if (up < ROCK_SLOPE) { mixTo([128, 122, 116], smooth((ROCK_SLOPE - up) / 0.12)); layer = LAYER.rock; }
+      // steep: bare rock. (Round 22 art pass: judged on the slope of the land round the triangle, not the triangle alone, and
+      // eased in over a wider band, so a rolling hillside no longer turns into a patchwork of grass and rock triangles.)
+      const s2 = STEP * 1.5, gx = (this.groundY(cx + s2, cz) - this.groundY(cx - s2, cz)) / (2 * s2);
+      const gz = (this.groundY(cx, cz + s2) - this.groundY(cx, cz - s2)) / (2 * s2), upLand = 1 / Math.sqrt(1 + gx * gx + gz * gz);
+      const upR = 0.3 * up + 0.7 * upLand;
+      if (upR < ROCK_SLOPE) {
+        const rock = smooth((ROCK_SLOPE - upR) / 0.2);
+        mixTo([128, 122, 116], rock);
+        if (rock > 0.45) layer = LAYER.rock;
+      }
       const sh = SHADE * (0.94 + 0.12 * hash2(Math.round(cx * 4), Math.round(cz * 4), 7)) * (0.82 + 0.18 * up);
       col[t * 3] = Math.min(255, R * sh);
       col[t * 3 + 1] = Math.min(255, G * sh);

@@ -796,10 +796,31 @@ varying vec3 vDetailPos;
       return geo;
     }
     // Armour pieces as one skinned mesh sharing the body's skeleton (armour.js builds the shells).
+    // Round 22 art pass (owner, 2026-11-29: "do a general art direction pass"): nobody walks about in their underwear. An empty
+    // chest, legs or boots slot shows plain clothes (docs/VISUAL_STYLE.md: "practical frontier equipment", "layered cloth"):
+    // a linen tunic (a townsperson's in their own colour), wool trousers, leather boots. A look only: no armour, no item.
+    const PLAIN_SLOTS = ['chest', 'legs', 'boots'];
+    const armourSets = Object.assign({}, CD.armour_sets);
+    function plainSet(tint) {
+      const key = 'plain' + (tint ? ':' + tint.map((v) => Math.round(v * 100)).join('-') : '');
+      if (!armourSets[key]) {
+        const linen = [0.66, 0.6, 0.47], base = tint ? linen.map((v, i) => v * 0.45 + tint[i] * 0.55) : linen;
+        armourSets[key] = { name: 'Plain clothes', plain: true, armour: 0, thickness: 0.006,
+          colors: { base, dark: [0.33, 0.27, 0.21], strap: [0.37, 0.25, 0.15], trim: [0.25, 0.18, 0.12], metal: [0.48, 0.45, 0.4] } };
+      }
+      return key;
+    }
+    function withPlainClothes(look) {
+      if (look.bare) return look;                                 // (a look that asks for no clothes keeps none)
+      const a = Object.assign({}, look.armour || {});
+      let added = false;
+      for (const slot of PLAIN_SLOTS) if (!a[slot]) { a[slot] = plainSet(look.overrides && look.overrides.underwear); added = true; }
+      return added ? Object.assign({}, look, { armour: a }) : look;
+    }
     function armourGeometry(baseId, armour) {
       const key = 'armour/' + baseId + '/' + JSON.stringify(armour);
       if (geometryCache.has(key)) return geometryCache.get(key);
-      const a = AR.buildArmour(MODEL.bases[baseId], armour, CD.armour_sets, MODEL.regions);
+      const a = AR.buildArmour(MODEL.bases[baseId], armour, armourSets, MODEL.regions);
       const col = new Float32Array(a.col.length);
       for (let i = 0; i < col.length; i += 3) {
         const c = toLinear([a.col[i], a.col[i + 1], a.col[i + 2]]);
@@ -819,9 +840,11 @@ varying vec3 vDetailPos;
     const wearsArmour = (look) => !!(look.armour && Object.keys(look.armour).some((k) => look.armour[k]));
     // look = {base: 'keth_female', skin: 0, overrides?: {underwear: [r, g, b]}, armour?: {slot: set}}
     function buildLook(look) {
+      look = withPlainClothes(look);
       const b = MODEL.bases[look.base];
       const arm = wearsArmour(look) ? armourGeometry(look.base, look.armour) : null;
       const root = new THREE.Group(), visual = new THREE.Group(), model = new THREE.Group();
+      root.name = "look";
       root.add(visual);
       visual.add(model);
       const bones = [], joints = {};
@@ -919,6 +942,7 @@ varying vec3 vDetailPos;
     function buildCreature(sid, variant = 0, tint = null) {
       const sp = CREATURES.species[sid];
       const root = new THREE.Group(), visual = new THREE.Group();
+      root.name = 'creature';
       visual.rotation.order = 'YXZ';
       root.add(visual);
       const bones = [], byName = {}, bind = {};
@@ -1042,6 +1066,7 @@ varying vec3 vDetailPos;
     // picture of it for the minimap (2 m a pixel)
     function frBuildChunk(i, j, key) {
       const c = frontier.chunk(i, j), group = new THREE.Group();
+      group.name = 'chunk';
       const ground = new THREE.Mesh(facetGeometry(c.pos, c.col, c.lay), envMaterial);
       ground.receiveShadow = true;
       group.add(ground);
@@ -1109,8 +1134,16 @@ varying vec3 vDetailPos;
     // Round 17c: with the woods' undergrowth and the meadows' flowers there are thousands of small things; past
     // SMALL_NEAR m (in the haze) they are left out, trees, logs and rocks are not.
     const SMALL_NEAR = coarse ? 105 : 150, SMALL_STEP = 35;
+    // Round 22 speed pass: the sun's shadow covers 32 m round you, but every tree and rock of the land (all copies of a shape
+    // are one instanced mesh, out to 270 m) was drawn into the shadow too: half of a frame's triangles. Now the big
+    // meshes cast none; a shadow-only copy of each holds just the copies within SHADE_NEAR m of you (drawn into the shadow,
+    // invisible on screen) and follows you every SHADE_STEP m.
+    const SHADE_NEAR = coarse ? 30 : 36, SHADE_STEP = 5;
+    const shadeOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     // and the woods are thinned out in the haze: past THIN_NEAR m only THIN_KEEP of their trees are drawn
     const THIN_NEAR = coarse ? 95 : 140, THIN_KEEP = coarse ? 0.45 : 0.6;
+    // (round 22 speed pass: past FAR_THIN m, deep in the fog, two trees in five; the woods still read as woods)
+    const FAR_THIN = coarse ? 150 : 195, FAR_KEEP = 0.4;
     const isSmall = (id) => !FR.TREE.has(id) && !/rock|stone|log|stump|column/.test(id);
     const ONE3 = [1, 1, 1];
     function frFillProps() {
@@ -1122,7 +1155,7 @@ varying vec3 vDetailPos;
           const d = Math.hypot(pr.x - cp.x, pr.z - cp.z);
           const wall = pr.bar !== undefined;                    // (round 20: a barrier's bushes and trees stay: they are its wall)
           if (isSmall(pr.id) && d > SMALL_NEAR && !(wall && /bush/.test(pr.id))) continue;
-          if (d > THIN_NEAR && FR.TREE.has(pr.id) && !wall && FR.hash2(Math.round(pr.x * 10), Math.round(pr.z * 10), 31) > THIN_KEEP) continue;
+          if (d > THIN_NEAR && FR.TREE.has(pr.id) && !wall && FR.hash2(Math.round(pr.x * 10), Math.round(pr.z * 10), 31) > (d > FAR_THIN ? THIN_KEEP * FAR_KEEP : THIN_KEEP)) continue;
           (by[pr.id] = by[pr.id] || []).push(pr);
         }
       }
@@ -1138,12 +1171,21 @@ varying vec3 vDetailPos;
           const mesh = new THREE.InstancedMesh(g, materialOf(id, tpl), Math.max(64, Math.ceil(list.length * 1.5)));
           mesh.setColorAt(0, c3.setRGB(1, 1, 1));              // (every copy coloured: see placeInstances)
           mesh.instanceColor.array.fill(1);
-          mesh.castShadow = !!tpl.shadow;
+          mesh.castShadow = false;                              // (round 22: the shadow-only copy below casts it)
+          mesh.name = 'prop';
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;                           // copies all round you: no one sphere holds them
           scene.add(mesh);
-          entry = fr.props[id] = { mesh, cap: mesh.count };
+          if (entry && entry.shade) { scene.remove(entry.shade); entry.shade.dispose(); }
+          let shade = null;
+          if (tpl.shadow) {
+            shade = new THREE.InstancedMesh(g, shadeOnly, 256);
+            shade.castShadow = true; shade.receiveShadow = false; shade.frustumCulled = false; shade.count = 0; shade.name = 'shade';
+            scene.add(shade);
+          }
+          entry = fr.props[id] = { mesh, cap: mesh.count, shade, list: [] };
         }
+        entry.list = list;
         const leafy = !/rock|stone|pebble|column|log|stump/.test(id);
         list.forEach((pr, k) => {
           entry.mesh.setMatrixAt(k, m4.compose(p3.set(pr.x, pr.y, pr.z), q.setFromEuler(frEuler.set(0, pr.yaw, 0)), s3.setScalar(pr.s)));
@@ -1160,9 +1202,27 @@ varying vec3 vDetailPos;
         entry.mesh.instanceMatrix.needsUpdate = true;
         entry.mesh.instanceColor.needsUpdate = true;
       }
+      fr.shadeAt = null;                                        // (the shadow copies follow at once)
+    }
+    // round 22: the shadow-only copies: the copies of each shape within SHADE_NEAR m of you
+    function frFillShade(at) {
+      fr.shadeAt = { x: at.x, z: at.z };
+      for (const entry of Object.values(fr.props)) {
+        if (!entry.shade) continue;
+        let n = 0;
+        for (let k = 0; k < entry.list.length && n < entry.shade.instanceMatrix.count; k++) {
+          const pr = entry.list[k];
+          if (Math.abs(pr.x - at.x) > SHADE_NEAR || Math.abs(pr.z - at.z) > SHADE_NEAR || Math.hypot(pr.x - at.x, pr.z - at.z) > SHADE_NEAR) continue;
+          entry.shade.setMatrixAt(n++, m4.compose(p3.set(pr.x, pr.y, pr.z), q.setFromEuler(frEuler.set(0, pr.yaw, 0)), s3.setScalar(pr.s)));
+        }
+        entry.shade.count = n;
+        entry.shade.visible = n > 0 && entry.mesh.visible;
+        entry.shade.instanceMatrix.needsUpdate = true;
+      }
     }
     function frBuildPart(pp) {
       const P = pp.P, group = new THREE.Group();
+      group.name = 'part:' + (pp.small ? 'small' : P.id.replace(/^fr_/, '').split('_')[0]);
       group.position.set(P.centre[0], P.centre[1], P.centre[2]);
       for (const [id, set] of Object.entries(P.instances)) {
         const { tpl, geo, reach } = shapeOf(id);
@@ -1220,6 +1280,7 @@ varying vec3 vDetailPos;
       // (round 17c: the small things, ferns, flowers, grass, are only put out near you: again every SMALL_STEP m you go)
       if (near && fr.fillAt && Math.hypot(cp.x - fr.fillAt.x, cp.z - fr.fillAt.z) > SMALL_STEP) fr.propsDirty = true;
       if (fr.propsDirty) frFillProps();
+      if (near && (!fr.shadeAt || Math.hypot(pl.x - fr.shadeAt.x, pl.z - fr.shadeAt.z) > SHADE_STEP)) frFillShade(pl);
       if (!inside || mode !== 'play') { fr.safe = null; return; }
       // (the regions are the world's areas: world.js Atlas says which one you walk into)
       // out at sea: too deep to wade, back you go
@@ -5358,6 +5419,7 @@ varying vec3 vDetailPos;
     }
     function nodeObject(v, taken) {
       const n = v.n, s = n.scale || 1, g = new THREE.Group(), mesh = new THREE.Mesh(nodeGeo(n, taken), envMaterial);
+      g.name = 'node';
       mesh.rotation.y = n.yaw || 0;
       mesh.scale.setScalar(s);
       if (!taken && n.type === 'crate') mesh.position.y = 0.5 * s;        // (the land's crate is centred)
@@ -7546,6 +7608,21 @@ varying vec3 vDetailPos;
         },
         path: () => ({ cls: progress.talents.cls, inv: inventory.cls, weapon: inventory.equipped.weapon, held: playerCombat.weaponId, bag: inventory.bag.map((e) => e.id), mats: inventory.mats.map((e) => e.id), bagSize: inventory.bagSize(), bigBag: inventory.bigBag,
           picker: !$('path-pick').hidden, view: !!pathView }),
+        // round 22: what is drawn this frame, by kind (for the art and speed pass): meshes in view and their triangles
+        draws: () => {
+          const fr = new THREE.Frustum(), M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), out = {};
+          fr.setFromProjectionMatrix(M);
+          const seen = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+          const label = (o) => { for (let q = o; q; q = q.parent) if (q.name) return q.name; return (o.isInstancedMesh ? 'instanced' : o.isSkinnedMesh ? 'skinned' : 'mesh') + ' ' + o.geometry.type.replace('Geometry', '') + '/' + (o.material.type || '').replace('Material', '') + '/' + (o.parent === scene ? 'scene' : o.parent ? o.parent.type : '-'); };
+          scene.traverse((o) => {
+            if (!o.isMesh || !seen(o)) return;
+            if (o.frustumCulled && o.geometry) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const sp = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld); if (!fr.intersectsSphere(sp)) return; }
+            const k = label(o) + (o.isInstancedMesh ? ' (inst)' : '') + (o.castShadow ? ' +sh' : '');
+            const n = o.geometry.index ? o.geometry.index.count / 3 : (o.geometry.attributes.position ? o.geometry.attributes.position.count / 3 : 0);
+            out[k] = out[k] || [0, 0]; out[k][0]++; out[k][1] += Math.round(n * (o.isInstancedMesh ? o.count : 1));
+          });
+          return Object.entries(out).sort((a, b) => b[1][0] - a[1][0]).slice(0, 30);
+        },
         // round 22: the world map's view
         wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
         openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },

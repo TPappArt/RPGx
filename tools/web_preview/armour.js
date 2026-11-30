@@ -63,6 +63,13 @@
     const C = set.colors;
     const name = set.name.toLowerCase();
     if (rim) return C.trim;
+    // round 22: plain clothes under no armour: a linen tunic (belt, laced neck, a darker hem), wool trousers, leather boots
+    if (set.plain) {
+      if (slot === 'chest') return u < 0.1 ? C.strap : (front && Math.abs(x) < 0.012 && u > 0.8 ? C.dark : (u < 0.2 ? C.trim : C.base));
+      if (slot === 'legs') return u > 0.9 ? C.strap : C.dark;
+      if (slot === 'boots') return u < 0.07 || u > 0.84 ? C.trim : C.strap;
+      return C.base;
+    }
     switch (slot) {
       case 'chest':
         if (u < 0.1) return C.strap;                                      // belt line
@@ -225,7 +232,9 @@
       band(ring, y0, y1, t + 0.01, setId === 'steel' ? C.strap : (setId === 'iron' ? C.strap : C.dark), 'Hips');
       const fz = ring.cz + ring.rz + t + 0.016;
       quad([ring.cx - 0.03 * s, y0 - 0.004, fz], [ring.cx + 0.03 * s, y0 - 0.004, fz], [ring.cx + 0.03 * s, y1 + 0.004, fz], [ring.cx - 0.03 * s, y1 + 0.004, fz], C.metal, 'Hips');
-      if (setId !== 'leather') {
+      if (set.plain) {
+        // (plain clothes: just the belt)
+      } else if (setId !== 'leather') {
         for (const side of ['L', 'R']) {
           const sh = J['Shoulder' + side];
           const sign = side === 'L' ? 1 : -1;

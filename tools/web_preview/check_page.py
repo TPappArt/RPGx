@@ -28,7 +28,9 @@ HOOK = """
     if (!window.THREE || !THREE.WebGLRenderer || THREE.WebGLRenderer.__wrapped) return !!(window.THREE && THREE.WebGLRenderer && THREE.WebGLRenderer.__wrapped);
     const R = THREE.WebGLRenderer;
     function W(...a) { const r = new R(...a); const render = r.render.bind(r);
-      r.render = (s, c) => { render(s, c); window.__last = { calls: r.info.render.calls, triangles: r.info.render.triangles, programs: (r.info.programs || []).length }; };
+      // (three.js resets its counts after drawing the shadows: reset them here instead, so the shadow pass counts too)
+      r.info.autoReset = false;
+      r.render = (s, c) => { r.info.reset(); render(s, c); window.__last = { calls: r.info.render.calls, triangles: r.info.render.triangles, programs: (r.info.programs || []).length }; };
       return r; }
     W.prototype = R.prototype; Object.assign(W, R); W.__wrapped = true; THREE.WebGLRenderer = W; return true;
   };

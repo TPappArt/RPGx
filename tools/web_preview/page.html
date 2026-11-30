@@ -989,7 +989,11 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   .slot-list { grid-template-columns: 1fr; }
   .slot { min-height: 0; }
   #app.creating #wardrobe { top: auto; bottom: var(--edge); max-height: 56%; }
-  .me-frame { width: calc(100% - 2 * var(--edge) - 60px); }
+  /* (round 22: an upright phone: a smaller minimap, and your frame beside it, not under it) */
+  :root { --mm: 104px; }
+  .nav { justify-items: start; }                       /* (the minimap at the left edge: the rail under it is wider) */
+  .mm-place { text-align: left; }
+  .me-frame { width: calc(100% - 2 * var(--edge) - var(--mm) - 24px); }
   .banner { top: 120px; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
