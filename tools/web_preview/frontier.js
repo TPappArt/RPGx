@@ -274,11 +274,14 @@
     inHub(x, z, pad = 0) { return !!this.hub && Math.hypot(x - this.hub[0], z - this.hub[1]) < this.hub[2] + pad; }
     deepSea(x, z) { return !this.inside(x, z) || this.deep[this._corner(x, z)] === 1; }
     // the pad (y, how much of it: 1 on it, fading to 0 at its edge) under (x, z), or null
-    pad(x, z) {
+    // (round 26: a pad whose height is 'clear' only keeps the land's own trees and rocks off, as over a city on a slope;
+    // it does not level anything: `clearToo` asks for those as well)
+    pad(x, z, clearToo = false) {
       const list = this.pads.get(Math.floor(x / 256) + ',' + Math.floor(z / 256));
       if (!list) return null;
       let best = null;
       for (const p of list) {
+        if (p[3] === 'clear' && !clearToo) continue;
         const d = Math.hypot(x - p[0], z - p[1]), fade = p[4] || PAD_FADE;
         if (d >= p[2] + fade) continue;
         const t = 1 - smooth((d - p[2]) / fade);
@@ -514,7 +517,7 @@
           list.forEach((id, q) => {
             const x = this.x0 + (i + hash2(i, j, 300 + q) - 0.5) * this.cell, z = this.z0 + (j + hash2(i, j, 400 + q) - 0.5) * this.cell;
             if (x < X0 || x >= X0 + CHUNK || z < Z0 || z >= Z0 + CHUNK || !this.inside(x, z)) return;
-            const p = this.pad(x, z);
+            const p = this.pad(x, z, true);
             if (p && p.t > 0.02) return;
             if ((this.nodes.get(ci + ',' + cj) || []).some((n) => Math.hypot(n.pos[0] - x, n.pos[1] - z) < 4)) return;
             if (this.roadDist(x, z) < (TREE.has(id) ? 3 : 1.5)) return;

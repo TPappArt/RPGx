@@ -7,7 +7,7 @@
 //   1. The Beacon       climb to the beacon on the shoulder of the hill and light it   moving, the camera, the marker
 //   2. Hounds on the Hill  drive off three thornhounds come for the spilled meat      fighting, skills, a draught
 //   3. What Fell        his strongbox fell out on the way down: his ledger for him, the rest for you   chests, the bag, wearing
-//   4. Down to the Dig  find Pell (his niece, hiding in the rocks) and take her down to the dig camp, to Teren Vosk
+//   4. Down to the Dig  find Lissa (his niece, hiding in the rocks) and take her down to the dig camp, to Teren Vosk
 //                       the map, waystones; Teren then offers the main story's first step
 // What it adds: a frontier part (the wreck, the spilled crates, the beacon), level ground under the wreck and the
 // beacon, Oswin (a quest giver), the four quests and their spots, a level-1 pack of three thornhounds below the track, the
@@ -98,7 +98,7 @@ for (const [lx, lz] of [[-1.2, 2.8], [2.4, 2.2], [-3.6, 0.4]]) { const [x, z] = 
 const SB = at(-3.5, 13);
 for (const [dx, dz, s] of [[-1.5, 0.8, 0.7], [1.3, 1.4, 0.6], [0.6, -1.6, 0.65]]) { const x = SB[0] + dx, z = SB[1] + dz; S('crate', x, z, s / 2 - 0.05, rnd() * 6.28, s); box(x, z, gy(x, z) + s / 2, s, s, s, 0, false); }
 for (const [dx, dz] of [[-0.6, 1.9], [2.0, -0.4]]) S('sack', SB[0] + dx, SB[1] + dz, 0, rnd() * 6.28, 0.9);
-// rocks beside the wreck, Pell's hiding place among them, and a few on the slope
+// rocks beside the wreck, Lissa's hiding place among them, and a few on the slope
 const PELL = at(8.0, -4.6);
 for (const [lx, lz, id, s] of [[7.0, -3.0, 'rock_a', 1.5], [9.6, -5.4, 'rock_b', 1.6], [8.2, -6.6, 'rock_c', 1.2], [-6.0, 6.5, 'rock_b', 1.2], [4.5, 9.0, 'rock_a', 1.1]]) {
   const [x, z] = at(lx, lz); S(id, x, z, 0, rnd() * 6.28, s);
@@ -195,19 +195,19 @@ Q('o25_3', { name: 'What Fell', step: 3, requires: ['o25_2'],
   tip: { keys: 'Press G by the strongbox to open it. Then open your bag (I) and click the coat to wear it.',
     touch: 'Tap the button in the middle by the strongbox to open it. Then tap your portrait to open your bag, and tap the coat to wear it.' } });
 Q('o25_4', { name: 'Down to the Dig', step: 4, requires: ['o25_3'], turn_in: 'veyli_villager', then: 'thinning_the_pack',
-  goal: { kind: 'escort', spot: 'o25_4', to: 'dig_camp', person: { name: 'Pell Tarry', base: 'human_female', skin: 1, wear: { chest: 'cloth', boots: 'leather' } },
-    count: 1, label: 'Find Pell', label_follow: 'Bring Pell to the dig camp', area: 'dig_country' },
-  where: 'Pell is in the rocks beside the wreck; the dig camp is down in the valley to the west',
+  goal: { kind: 'escort', spot: 'o25_4', to: 'dig_camp', person: { name: 'Lissa Tarry', base: 'human_female', skin: 1, wear: { chest: 'cloth', boots: 'leather' } },
+    count: 1, label: 'Find Lissa', label_follow: 'Bring Lissa to the dig camp', area: 'dig_country' },
+  where: 'Lissa is in the rocks beside the wreck; the dig camp is down in the valley to the west',
   reward: { items: [], coins: 25, xp: 120 },
   talk: {
-    offer: 'One more thing, and it\'s the big one. My sister\'s girl, Pell, rides with me. She was thrown clear when we went over, and she ran. She\'ll be hiding in the rocks close by, scared out of her wits. Find her and take her down to the dig camp. Their people will come up for me and the cart. Ask for Teren Vosk, the scout. Tell him Oswin Tarry sent you.',
+    offer: 'One more thing, and it\'s the big one. My sister\'s girl, Lissa, rides with me. She was thrown clear when we went over, and she ran. She\'ll be hiding in the rocks close by, scared out of her wits. Find her and take her down to the dig camp. Their people will come up for me and the cart. Ask for Teren Vosk, the scout. Tell him Oswin Tarry sent you.',
     accepted: 'In the rocks over there. Then down the valley to the west: you\'ll see the camp\'s walls and its tower.',
     declined: 'Don\'t leave her long.',
-    active: 'Pell, then the dig camp. Teren Vosk.',
+    active: 'Lissa, then the dig camp. Teren Vosk.',
     meet: 'Is he alive? Uncle Oswin? Oh, thank the stones. All right. I\'ll come. Just don\'t go too fast.',
     home: 'Walls. Real walls. I never want to see that pass again.',
     ready: 'Oswin Tarry\'s girl? We saw the smoke from the tower and wondered. Hedda\'s taking the cart up for him now. So you came out to the frontier looking for work. You picked a strange season for it: the hounds are bolder than I\'ve ever known them, the Sandscars are robbing the carts, and since the diggers went deep the ground\'s taken to shaking. Still. Out here a pair of hands that can hold a weapon is worth more than salt.',
-    full: 'Make room in your pack first.', done: 'Pell\'s with Hedda. She\'ll be fine.' },
+    full: 'Make room in your pack first.', done: 'Lissa\'s with Hedda. She\'ll be fine.' },
   tip_done: { keys: 'The dig camp is your home: its waystone by the gate takes you to any waystone you have touched (G by it). Each level gives you a stat point (C) and, now and then, a talent point (K).',
     touch: 'The dig camp is your home: its waystone by the gate takes you to any waystone you have touched. Each level gives you a stat point and, now and then, a talent point: open them from the menu.' } });
 
@@ -231,5 +231,5 @@ fs.writeFileSync(WFILE, JSON.stringify(W));
 fs.writeFileSync(DFILE, JSON.stringify(D));
 const slope = Math.atan2(yB - yW, Math.hypot(B[0] - Wk[0], B[1] - Wk[1])) / DEG;
 console.log(`opening: wreck ${Wk.map(Math.round)} (${yW.toFixed(1)} m), beacon ${B} (${yB.toFixed(1)} m), ${slope.toFixed(0)} deg on average; ` +
-  `hounds at ${HOUNDS.map(Math.round)}, strongbox at ${SB.map(Math.round)}, Pell at ${PELL.map(Math.round)}; ${moved.length} pack(s) moved; ` +
+  `hounds at ${HOUNDS.map(Math.round)}, strongbox at ${SB.map(Math.round)}, Lissa at ${PELL.map(Math.round)}; ${moved.length} pack(s) moved; ` +
   `${cols.length} boxes; ${Math.round(Math.hypot(Wk[0], Wk[1]))} m from the camp`);

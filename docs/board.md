@@ -22,6 +22,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 | claude | Round 23: level chips and skulls, the bag's details column, portrait, taking down, half-cost building, path quest lines, unique characters, new bands and beasts, the hollow watchtower | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 24: potion stock and drops, town-only retraining, 12 waystones, the arena quest, villages, seven castles, dungeon looks | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 25: climbable castle keeps with a lord and a locked chest, the mountain opening (four teaching quests), the phone's target X, a battery saver and speed pass, a bug sweep | `ai/claude/combat-polish` | Lab only; pushed |
+| claude | Round 26: the main story to step 30 with urgency and choices, the hidden meter and three endings, Tidemark and Brightwater as capitals, story stars on quest marks, the Ancients in hidden spots, nine creature packs as regional families | `ai/claude/combat-polish` | Lab only; pushed |
 
 ## Done
 - 2026-11-30: the Lab restored from its published page into `tools/web_preview/` (claude).

@@ -1,0 +1,1 @@
+Z-up, metres, vertex colors, unrigged disconnected geometry. No UVs or textures. OBJ vertex colors are nonstandard; GLB preferred. Based on approved Warden mesh.

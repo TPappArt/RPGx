@@ -383,7 +383,49 @@
     P.body.dy = 0.04 * Math.sin(t * 1.7 + seed * 3);
   }
 
-  const PLANS = { quad, mantis, hexapod, flyer, fish, hopper, bird, butterfly, shade, totem };
+  // Round 26: the Ancients (the owner's models, rigid pieces: body, head, two arms with whatever they hold, two legs;
+  // `robe`: one long skirt, so the legs do not stride). idle/graze/still, walk, run/charge/flee, warn/roar, attack (the
+  // right arm strikes; a caster, `caster`, pushes both hands out), stunned, hide. They are tall and move slowly.
+  function biped(P, sp, state, t, o) {
+    const seed = o.seed || 0, act = o.act || 0, H = sp.height;
+    const breathe = Math.sin(t * 1.25 + seed * 4);
+    if (state === 'still') return;                            // (a sleeper: not even breathing, until it wakes)
+    P.body.dy = 0.012 * H * breathe;
+    P.head.ry = 0.22 * Math.sin(t * 0.31 + seed * 3);
+    P.head.rx = 0.04 * Math.sin(t * 0.5 + seed);
+    P.arm_l.rz = 0.03 + 0.02 * breathe; P.arm_r.rz = -0.03 - 0.02 * breathe;
+    if (state === 'walk' || state === 'run' || state === 'charge' || state === 'flee') {
+      const fast = state !== 'walk', f = (fast ? 1.5 : 0.95) * Math.max(0.7, Math.min(1.6, (o.speed || 2) / (fast ? 4.5 : 1.8)));
+      const ph = t * f * TAU, s = Math.sin(ph), amp = fast ? 0.6 : 0.38;
+      if (!sp.robe) { P.leg_l.rx = amp * s; P.leg_r.rx = -amp * s; }
+      P.arm_l.rx = -0.55 * amp * s; P.arm_r.rx = 0.55 * amp * s;
+      P.body.dy += 0.025 * H * Math.abs(Math.cos(ph));
+      P.body.rx = fast ? 0.14 : 0.04;
+      P.body.rz = (sp.robe ? 0.05 : 0.025) * s;
+    }
+    if (state === 'warn' || state === 'roar') {
+      const k = state === 'roar' ? 1 : act;
+      P.arm_r.rx = -1.9 * k; P.arm_r.rz = -0.25 * k;
+      P.arm_l.rx = sp.caster ? -1.9 * k : -0.5 * k; P.arm_l.rz = sp.caster ? 0.25 * k : 0.15;
+      P.head.rx = -0.18 * k; P.body.rx = -0.06 * k;
+    }
+    if (state === 'attack') {
+      const k = smooth(0.0, 0.45, act), back = 1 - smooth(0.6, 1.0, act);
+      if (sp.caster) {
+        P.arm_l.rx = (-1.45 * k) * back - 0.1; P.arm_r.rx = (-1.45 * k) * back - 0.1;
+        P.arm_l.rz = 0.15 * back; P.arm_r.rz = -0.15 * back;
+        P.body.rx = -0.08 * k * back;
+      } else {
+        P.arm_r.rx = (-2.2 + 2.9 * k) * back; P.arm_r.rz = -0.3 * back;
+        P.body.ry = (0.35 - 0.6 * k) * back; P.body.rx = 0.12 * k * back;
+        P.arm_l.rx = 0.3 * k * back;
+      }
+    }
+    if (state === 'stunned') { P.body.rx = 0.3; P.body.dy -= 0.04 * H; P.head.rx = 0.45; P.arm_l.rz = -0.1; P.arm_r.rz = 0.1; P.body.rz = 0.08 * Math.sin(t * 2.4); }
+    if (state === 'hide') { P.body.rx = 0.4; P.body.dy -= 0.1 * H; if (!sp.robe) { P.leg_l.rx = -0.6; P.leg_r.rx = -0.6; } }
+  }
+
+  const PLANS = { quad, mantis, hexapod, flyer, fish, hopper, bird, butterfly, shade, totem, biped };
 
   function pose(sp, sid, state, t, o = {}) {
     const P = blank(sp);

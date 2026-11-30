@@ -23,7 +23,7 @@ check(O.first === 'o25_1' && O.giver === 'o25_oswin' && D.quest_givers.o25_oswin
 check(D.quests.o25_4.turn_in === 'veyli_villager' && D.quests.o25_4.then === 'thinning_the_pack' && D.quests.thinning_the_pack.giver === 'veyli_villager' &&
   !(D.quests.thinning_the_pack.requires || []).length, 'the last is handed in to Teren, who then offers the main story (still open to anyone)');
 check(['o25_1', 'o25_2', 'o25_3'].every((id) => D.quests[id].tip && D.quests[id].tip.keys && D.quests[id].tip.touch) && D.quests.o25_4.tip_done, 'every step teaches something, for keys and for touch');
-check(['o25_1', 'o25_3', 'o25_4'].every((id) => D.world.quest_spots[id]), 'the beacon, the ledger and Pell have their spots');
+check(['o25_1', 'o25_3', 'o25_4'].every((id) => D.world.quest_spots[id]), 'the beacon, the ledger and Lissa have their spots');
 const hounds = D.world.pockets.filter((p) => p.o25);
 check(hounds.length === 1 && hounds[0].species === 'thornhound' && hounds[0].level === 1 && hounds[0].n === 3, 'three level-1 thornhounds down the hill');
 const lines = Object.values(D.quests).filter((q) => q.opening).map((q) => Object.values(q.talk).join(' ')).join(' ') + O.lines.join(' ');

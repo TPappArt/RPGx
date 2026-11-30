@@ -1401,7 +1401,29 @@ varying vec3 vDetailPos;
       S.applyRace(actor.ch.def, MODEL.bases[look.base].race);
       actor.look = Object.assign({}, look);
       actor.vis = buildLook(actor.look);
+      if (look.model && CREATURES.species[look.model]) dressAsAncient(actor, look.model, look.scale);
       placeVisual(actor);
+    }
+    // Round 26 (owner: "here are the 3d models for the ancients"): a person who is one of the Ancients wears the owner's
+    // model (a creature body, creature_anim.js `biped`) over an unseen person, who stands and turns as people do. A
+    // sleeper (`still`) does not even breathe.
+    function dressAsAncient(actor, model, scale) {
+      const vis = actor.vis, sp = CREATURES.species[model];
+      vis.model.visible = false;
+      const body = buildCreature(model), k = scale || 1;
+      body.root.updateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld;
+      body.root.scale.setScalar(k);                              // (round 26: the Caretaker stands a head taller)
+      vis.visual.add(body.root);
+      vis.ancient = body;
+      actor.ch.def.capsule_height = Math.max(actor.ch.def.capsule_height, sp.height * 0.92 * k);
+    }
+    function poseAncients() {
+      const t = cw.time;
+      for (const a of actors) {
+        if (!a.vis || !a.vis.ancient || !a.vis.root.visible) continue;
+        if (a.npc && a.npc.still) continue;
+        poseCreature(a.vis.ancient, 'idle', t + (a.seed || 0) * 7, { seed: (a.npc && a.npc.pos[0] % 1) || 0.3 });
+      }
     }
     const playerActor = actors[0];
     const follow = { position: V.copy(player.position) };
@@ -1770,7 +1792,7 @@ varying vec3 vDetailPos;
       const actor = { ch, vis: null, anim: null, prev: V.copy(ch.position), look: null, npc: n };
       actors.push(actor);
       actorByCh.set(ch, actor);
-      setLook(actor, { base: n.base, skin: n.skin || 0, armour: Object.assign({}, n.wear || {}) });
+      setLook(actor, { base: n.base, skin: n.skin || 0, armour: Object.assign({}, n.wear || {}), model: n.model || null, scale: n.scale || 1 });
       areaPeople.set(n.id, actor);
       if (roles.includes('trader') && TRADERS[n.trader]) traderOf.set(actor, Object.assign({ id: n.trader, face: MODEL.portraitFor[n.base] }, TRADERS[n.trader]));
       if (roles.includes('giver')) questActors[n.id] = actor;
@@ -1985,12 +2007,14 @@ varying vec3 vDetailPos;
     }
 
     let peopleTimer = 0;
+    const personShown = (n) => (!n.after || questLog.stage(n.after) === 'done') && (!n.until || questLog.stage(n.until) !== 'done');
     function updatePeople(dt) {
       peopleTimer -= dt;
       if (peopleTimer > 0) return;
       peopleTimer = 0.5;
       const inDen = den.active ? denPeople(den.id) : null;
-      const want = new Set(inDen ? inDen.map((n) => n.id) : WD.npcsNear(player.position, areaPeople).map((n) => n.id));
+      // (round 26: some only stand there from a step of the story on: `after`, or until one: `until`)
+      const want = new Set(inDen ? inDen.map((n) => n.id) : WD.npcsNear(player.position, areaPeople).filter(personShown).map((n) => n.id));
       for (const id of [...areaPeople.keys()]) if (!want.has(id)) removePerson(id);
       for (const n of inDen || WD.W.npcs || []) if (want.has(n.id) && !areaPeople.has(n.id)) addPerson(n);
       if (inDen) greetInDen(inDen);
@@ -3198,18 +3222,50 @@ varying vec3 vDetailPos;
     // Round 25: a how-to line for a keyboard or a touch screen ({keys, touch}), in the dialog and as a longer toast.
     const tipText = (t) => (touchMode ? t.touch : t.keys) || t.keys || '';
     function tipToast(t) { toast(tipText(t)); }
+    // Round 26: the hidden meter is never shown; a choice that moves it gives only a flicker at the edges of the view:
+    // warm for the road where old and new join, cold for the fall.
+    // The Lab's view of it (Settings → Tune → The hidden meter): the number, where it leans, each choice, the log.
+    const tunePane = document.querySelector('[data-pane="tune"]');
+    let fateShown = '';
+    const LEAN = { fall: 'the fall (the World Destroyer): where it starts', refuse: 'the middle (the World Destroyer refused; the old world returns over the new)',
+      mend: 'old and new together (the hardest ending)' };
+    function syncFateLab() {
+      fateShown = story.meter + ':' + gameLog.length;
+      const M = Object.assign({ refuse: 25, mend: 60 }, CD.story.meter || {});
+      $('fate-value').textContent = `${story.meter > 0 ? '+' : ''}${story.meter}: ${LEAN[story.leaning()]}. Refusing at the end needs +${M.refuse}; the good ending +${M.mend}.`;
+      const rows = Object.entries(story.chose).map(([qid, cid]) => {
+        const q = CD.quests[qid], c = q && (q.choices || []).find((x) => x.id === cid);
+        return `<li><b>${q ? q.name : qid}</b>: ${c ? c.label : cid} <i>${c && c.meter ? (c.meter > 0 ? '+' : '') + c.meter : '0'}</i></li>`;
+      });
+      $('fate-choices').innerHTML = rows.length ? rows.join('') : '<li>No choices made yet.</li>';
+      $('fate-log').textContent = gameLog.slice(-10).reverse().map((e) => `${e.at} ${e.kind}: ${e.text}`).join('\n');
+    }
+    $('fate-down').addEventListener('click', () => { story.meter = Math.max(-100, story.meter - 10); logEvent('meter', `Lab: -10, now ${story.meter}`); fateCue(-10); syncFateLab(); });
+    $('fate-up').addEventListener('click', () => { story.meter = Math.min(100, story.meter + 10); logEvent('meter', `Lab: +10, now ${story.meter}`); fateCue(10); syncFateLab(); });
+    $('fate-reset').addEventListener('click', () => { story.meter = (CD.story.meter || {}).start || 0; story.chose = {}; logEvent('meter', 'Lab: reset'); syncFateLab(); });
+    function fateCue(d) {
+      if (!d) return;
+      const el = $('fate-cue');
+      el.className = d > 0 ? 'warm' : 'cold';
+      void el.offsetWidth;                                       // (start the fade again)
+      el.classList.add('on');
+      setTimeout(() => el.classList.remove('on'), 60);
+      if (tunePane && !tunePane.hidden) syncFateLab();
+    }
     function openDialog(giver, say, only) {
       const g = QUEST_GIVERS[giver], id = only || questLog.questOf(giver);
       if (!g) return;
       dialogGiver = giver;
-      $('dialog-face').src = portraitOf(MODEL.portraitForNpc[giver] || MODEL.portraitFor[g.look.base]);
+      $('dialog-face').src = g.look.model && CD.ancients && CD.ancients.portraits[g.look.model] ? CD.ancients.portraits[g.look.model] : portraitOf(MODEL.portraitForNpc[giver] || MODEL.portraitFor[g.look.base]);
       $('dialog-name').textContent = g.name;
       $('dialog-title').textContent = g.title;
       // (round 19: a bounty just handed in waits a while before it is on offer again)
       const waiting = !!id && questLog.stage(id) === 'offered' && !questLog.open(id) && !!CD.quests[id].repeat;
       const stage = !id || waiting ? 'done' : questLog.stage(id), q = id && CD.quests[id];
       const key = say || { offered: 'offer', active: 'active', ready: 'ready', done: 'done' }[stage];
-      $('dialog-text').textContent = id ? questLog.say(id, key) : '';
+      // (round 26: a line can differ by what you chose before: `say_if` [{key, flag, text}], the first whose flag is set)
+      const alt = id && q && (q.say_if || []).find((a) => a.key === key && story.flags.has(a.flag));
+      $('dialog-text').textContent = id ? (alt ? alt.text : questLog.say(id, key)) : '';
       // round 14: the main story's offers and hand-ins are read aloud
       if (id && q && q.main && (CD.story.voiced_keys || []).includes(key)) voice.speak(giver, questLog.say(id, key), g.look.base); else voice.stop();
       dialogQuest.innerHTML = '';
@@ -3223,7 +3279,7 @@ varying vec3 vDetailPos;
         const reward = questLog.rewardItems(id, inventory).map((x) => `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}${INV.modOf(x) && (INV.modOf(x).r !== 'grey' || INV.modOf(x).u) ? ' (' + INV.statText(INV.statsOf(x)) + ')' : ''}</span>`).join('') +
           (questLog.reward(id).coins ? `<span class="coin">${questLog.reward(id).coins}</span>` : '') + (questLog.reward(id).xp ? `<span>${questLog.reward(id).xp} experience</span>` : '');
         const chain = q.repeat ? `<small>Bounty · on offer again a while after you hand it in${questLog.times(id) ? ` · done ${questLog.times(id)}×` : ''}</small>` :
-          q.line_name ? `<small>${q.main ? 'Main story · ' : ''}${q.line_name} · ${q.step} of ${q.of}</small>` : '';
+          q.line_name ? `<small>${q.main ? 'Main story · ' : ''}${q.line_name} · ${q.step} of ${q.of}${q.level ? ' · level ' + q.level : ''}</small>` : '';
         dialogQuest.innerHTML = `<b>${q.name}</b>${chain}<span>${goal}</span><span class="reward">Reward: ${reward}</span>`;
         // (round 25: the first quests teach the basics: how, for a keyboard or a touch screen)
         if (q.tip && (key === 'accepted' || key === 'active')) dialogQuest.insertAdjacentHTML('beforeend', `<span class="tip">${tipText(q.tip)}</span>`);
@@ -3246,7 +3302,49 @@ varying vec3 vDetailPos;
         if (key === 'offer') button(B.decline, false, () => { questLog.decline(id); afterQuest(); openDialog(giver, 'declined'); });
         else button(B.bye, false, closeDialog);
       } else if (stage === 'ready' && key === 'ready' && handsIn) {
-        first = button(B.hand_in, true, () => {
+        // (round 26: a quest that ends with a choice: a button for each way to settle it; what you choose moves the hidden
+        // meter, and they answer you before the story goes on)
+        const settle = (c) => {
+          const r = questLog.handIn(id, inventory, progress);
+          if (r === 'full') { openDialog(giver, 'full'); return; }
+          if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }
+          if (q.goal.kind === 'escort') escortHome(id);
+          const d = story.choose(id, c);
+          const paid = questLog.reward(id), extra = c.extra || {};
+          for (const it of extra.items || []) inventory.add(it, 1);
+          inventory.coins += extra.coins || 0;
+          lootPop({ items: questLog.rewardItems(id, inventory).concat(extra.items || []), coins: paid.coins + (extra.coins || 0) }, q.name);
+          if (paid.coins || extra.coins) sound.coin();
+          if (paid.xp) floatText(player.position, `+${paid.xp} XP`, 'xp', 2.5);
+          logEvent('choice', `${q.name}: ${c.id} (meter ${d >= 0 ? '+' : ''}${d}, now ${story.meter})`);
+          fateCue(d);
+          afterInventory(); afterQuest(); afterProgress(); saveGame();
+          $('dialog-text').textContent = c.say || questLog.say(id, 'done');
+          dialogQuest.innerHTML = '';
+          dialogActions.textContent = '';
+          const next = questLog.nextMain(id) || q.then || Object.keys(CD.quests).find((n) => CD.quests[n].line === q.line && (CD.quests[n].requires || []).includes(id));
+          const goOn = () => {
+            if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered' && questLog.open(next)) openDialog(giver, null, next);
+            else closeDialog();
+          };
+          button(B.go_on || 'Go on', true, () => {
+            // (round 26: the last step's answer is the ending: which one, the hidden meter decides)
+            if (c.ending) { closeDialog(); showEnding(); return; }
+            if (q.card) { closeDialog(); showOpening(q.card, goOn); return; }
+            goOn();
+          }).focus();
+        };
+        if (q.choices) {
+          dialogQuest.insertAdjacentHTML('beforeend', `<span class="choose">${q.choose_text || 'How do you settle it?'}</span>`);
+          for (const c of q.choices) {
+            // (round 26: a choice can need the meter at a mark or more; below it, it shows, but cannot be taken)
+            const locked = c.need && c.need.meter_min != null && story.meter < c.need.meter_min;
+            const b = button(locked ? (c.locked || c.label) : c.label + (c.extra && c.extra.coins ? ` (+${c.extra.coins} coins)` : ''), false, () => { if (!locked) settle(c); });
+            b.classList.add('choice');
+            if (locked) { b.disabled = true; continue; }
+            if (!first) first = b;
+          }
+        } else first = button(B.hand_in, true, () => {
           const r = questLog.handIn(id, inventory, progress);
           if (r === 'full') { openDialog(giver, 'full'); return; }
           if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }        // (round 18: you sold what you were to bring)
@@ -3262,8 +3360,12 @@ varying vec3 vDetailPos;
           // (round 25: a line that is not the main story goes on to its own next step too; `then`: the step after it)
           const next = questLog.nextMain(id) || q.then || Object.keys(CD.quests).find((n) => CD.quests[n].line === q.line && (CD.quests[n].requires || []).includes(id));
           if (q.tip_done) setTimeout(() => tipToast(q.tip_done), 1400);
-          if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered' && questLog.open(next)) openDialog(giver, null, next);
-          else openDialog(giver, 'done', id);
+          const goOn = () => {
+            if (next && CD.quests[next].giver === giver && questLog.stage(next) === 'offered' && questLog.open(next)) openDialog(giver, null, next);
+            else openDialog(giver, 'done', id);
+          };
+          // (round 26: some steps end on a memory or a sight: a card over the land, then the story goes on)
+          if (q.card) { closeDialog(); showOpening(q.card, goOn); } else goOn();
         });
       } else {
         first = button(B.bye, true, closeDialog);
@@ -3287,9 +3389,12 @@ varying vec3 vDetailPos;
         if (ev.what === 'ready') {
           const to = QL.QuestLog.handInTo(ev.id), name = QUEST_GIVERS[to] ? QUEST_GIVERS[to].name : giver;
           if (q.goal.kind === 'talk') toast(`${q.name}: go to ${name}. The gold marker shows the way.`);
-          else { toast(`${q.name}: done. Go back to ${name}.`); sound.quest(false); }
+          else { toast(`${q.name}: done. ${QL.QuestLog.handInTo(ev.id) === q.giver ? 'Go back to' : 'Go to'} ${name}.`); sound.quest(false); }
+          // (round 26: some goals end on a sight: a card over the land, once)
+          if (q.card_ready && !story.flags.has('card:' + ev.id)) { story.flags.add('card:' + ev.id); setTimeout(() => { closeDialog(); showOpening(q.card_ready); }, 600); }
         }
         if (ev.what === 'done') { toast(`Quest complete: ${q.name}`); sound.quest(true); }
+        logEvent('quest', `${ev.what}: ${q.name} (${ev.id})`);
         if (ev.what === 'follow') toast(`${q.goal.person.name.split(' ')[0]} follows you: lead the way to ${WD.place(q.goal.to).name}.`);
       }
       questLog.events.length = 0;
@@ -3310,7 +3415,9 @@ varying vec3 vDetailPos;
         `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
       // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
       trackerEl.innerHTML = head + (trackerFolded ? '' : list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
-        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span></button>`).join(''));
+        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span>` +
+        // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
+        (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>').join(''));
     }
     trackerEl.addEventListener('click', (e) => {
       const f = e.target.closest('[data-fold]');
@@ -3340,6 +3447,14 @@ varying vec3 vDetailPos;
     }
     // Round 14b (owner: "i am getting errors on mobile"): every problem the page meets is listed in
     // Settings → Game → Problems (where, what, the time and a line of the code's trail), to copy and send.
+    // Round 26 (AGENTS.md: "log important events"): quest steps, choices and the meter, flags; the last 300, for the Lab's
+    // Tune page and the browser's console.
+    const gameLog = [];
+    function logEvent(kind, text) {
+      gameLog.push({ at: new Date().toTimeString().slice(0, 8), kind, text });
+      if (gameLog.length > 300) gameLog.shift();
+      try { console.info(`[rpgx ${kind}] ${text}`); } catch (e) { /* (no console) */ }
+    }
     const problems = [];
     function noteProblem(part, msg, stack) {
       if (problems.some((p) => p.part === part && p.msg === msg)) return;
@@ -3408,6 +3523,14 @@ varying vec3 vDetailPos;
     };
     // round 25: where a new game opens (the wagon on its side), and the door of a castle keep
     if (CD.opening) PLACES.wreck = { pos: CD.opening.start.slice(), yaw: CD.opening.yaw, label: 'The wagon on its side: where a new game opens. Oswin Tarry has the first quest.' };
+    // (round 26: the two capitals, by the palace's and the Spire's doors; the nearest Ancients who talk)
+    for (const [key, id, spot, label] of [['cap_tidemark', 'fr_tidemark', 'palace_door', 'Tidemark, the Crown\'s city: the Regent\'s Hall is in front of you; the harbour and the Sea Gate are behind.'],
+      ['cap_brightwater', 'fr_brightwater', 'spire_door', 'Brightwater, the Spire City: the Spire\'s door; the Conclave tower is to its right.']]) {
+      const pl = WD.place(id), sp = pl && pl.spots && pl.spots[spot];
+      if (sp) PLACES[key] = { pos: [sp[0] - Math.sin(sp[3]) * 6, 0, sp[2] - Math.cos(sp[3]) * 6], yaw: sp[3] + Math.PI, label };
+    }
+    { const n = (WD.W.npcs || []).filter((x) => x.role === 'ancient' && x.lines).sort((a, b) => Math.hypot(a.pos[0], a.pos[2]) - Math.hypot(b.pos[0], b.pos[2]))[0];
+      if (n) PLACES.ancients = { pos: [n.pos[0] + Math.sin(n.yaw) * 5, 0, n.pos[2] + Math.cos(n.yaw) * 5], yaw: n.yaw + Math.PI, label: 'Ancients, woken, in a hidden place: walk up and they talk.' }; }
     { const k = WD.place('c24_thornwatch'); if (k && k.door) PLACES.keep = { pos: [k.door[0], 0, k.door[1]], yaw: k.door[2], label: 'Thornwatch Keep: in by the door, up the two stairs; the lord and the locked chest are on the top.' }; }
     // Round 8: each area's way in (just past its pass) and each dungeon's mouth
     for (const a of WD.AREAS) {
@@ -3587,6 +3710,37 @@ varying vec3 vDetailPos;
     $('up-plus').addEventListener('click', () => changeLevel(1));
     // your level, for testing (Settings → Weapons): the points still have to be spent
     $('lv-up').addEventListener('click', () => { progress.gain(Math.max(1, progress.toNext() - progress.xp)); afterProgress(); });
+    // (round 26: the main story's thirty steps: start at any one; the ground shakes; the three endings' cards)
+    {
+      const sel = $('story-pick'), MAIN = Object.keys(CD.quests).filter((k) => CD.quests[k].main).sort((a, b) => CD.quests[a].step - CD.quests[b].step);
+      for (const k of MAIN) {
+        const q = CD.quests[k], o = document.createElement('option');
+        o.value = k; o.textContent = `${q.step}. ${q.name}${q.level ? ' (level ' + q.level + ')' : ''}`;
+        sel.appendChild(o);
+      }
+      $('story-go').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        const q = CD.quests[sel.value];
+        if (!progress.talents.cls) { toast('Choose your path first (a new game).'); return; }
+        for (const k of Object.keys(CD.quests)) if (CD.quests[k].opening) questLog.state[k] = { stage: 'done', count: CD.quests[k].goal.count };
+        for (const k of MAIN) {
+          if (CD.quests[k].step < q.step) questLog.state[k] = { stage: 'done', count: CD.quests[k].goal.count };
+          else delete questLog.state[k];
+        }
+        if (q.level && progress.level < q.level) progress.gain(PR.Progress.xpToReach(q.level) - PR.Progress.xpToReach(progress.level) - progress.xp);
+        afterProgress(); afterQuest();
+        if (den.active) leaveDen(true);
+        const g = giverAt(q.giver);
+        if (g) {
+          const n = (WD.W.npcs || []).find((x) => x.id === q.giver), yaw = n ? n.yaw : 0;
+          teleport([g.x + Math.sin(yaw) * 3, (n ? n.pos[1] : world.groundY(g.x, g.z)) + 0.2, g.z + Math.cos(yaw) * 3], yaw + Math.PI, `Step ${q.step}: ${q.name}. ${QUEST_GIVERS[q.giver] ? QUEST_GIVERS[q.giver].name : 'They'} has it: press G to talk.`);
+          cw.respawnPoint = landRespawn(player.position);
+          if (narrow()) openPanel(null);
+        } else toast(`Step ${q.step}: ${q.name}. Its giver is in the dig camp.`);
+      });
+      $('story-tremor').addEventListener('click', (e) => { e.currentTarget.blur(); if (CD.story.tremors) tremorNow(mainDone(), true); });
+      for (const b of document.querySelectorAll('[data-ending]')) b.addEventListener('click', (e) => { e.currentTarget.blur(); const E = (CD.story.endings || {})[b.dataset.ending]; if (E) { openPanel(null); showOpening(E); } });
+    }
     $('lv-ten').addEventListener('click', () => {
       if (progress.level < 10) progress.gain(PR.Progress.xpToReach(10) - PR.Progress.xpToReach(progress.level) - progress.xp);
       afterProgress();
@@ -3992,7 +4146,8 @@ varying vec3 vDetailPos;
       const g = QUEST_GIVERS[best.gid];
       if (questTagName.textContent !== g.name) { questTagName.textContent = g.name; questTagTitle.textContent = g.title || ''; }
       questTag.style.transform = `translate(${s2.x}px, ${s2.y}px) translate(-50%, -100%)`;
-      const cls = 'qmark' + (best.mark === '…' ? ' wait' : '') + (questLog.markerKind(best.gid) === 'bounty' ? ' bounty' : '');     // (round 19: bounties blue)
+      const kind = questLog.markerKind(best.gid);              // (round 19: bounties blue; round 26: a star behind the story's and your path's)
+      const cls = 'qmark' + (best.mark === '…' ? ' wait' : kind ? ' ' + kind : '');
       if (questMark.textContent !== best.mark || questMark.className !== cls) { questMark.textContent = best.mark; questMark.className = cls; }
     }
     function dropPlate(actor) {
@@ -4044,6 +4199,7 @@ varying vec3 vDetailPos;
       // round 21: the ranged beasts' thorns, spore clods and stones
       thorn: { len: 0.45, r: 0.05, color: [0.55, 0.4, 0.2] }, spore: { len: 0.2, r: 0.16, color: [0.78, 0.86, 0.45], glow: true },
       stone: { len: 0.24, r: 0.17, color: [0.52, 0.49, 0.45] },
+      ancient: { len: 0.2, r: 0.18, color: [0.35, 0.95, 0.9], glow: true },          // (round 26: an Ancient caster's bolt of light)
     };
     const projectileMeshes = new Map();
     const projectileGeo = {};
@@ -5228,8 +5384,9 @@ varying vec3 vDetailPos;
         for (const [gid, a] of Object.entries(questActors)) {
           const m = questLog.marker(gid);
           if (!a || (m !== '!' && m !== '?')) continue;
-          const [ink, edge] = giverInk(gid);
+          const [ink, edge] = giverInk(gid), star = starOf(gid);
           mark(a.ch.position.x, a.ch.position.z, (u, v) => {
+            if (star) drawStarBurst(ctx, u, v - 12, 13, star);
             ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(m, u, v - 9);
             ctx.fillStyle = ink; ctx.fillText(m, u, v - 9);
           });
@@ -5266,8 +5423,9 @@ varying vec3 vDetailPos;
           const far = Math.hypot(g.x - p.x, g.z - p.z);
           if (!m || m === '…') { if (questActors[gid]) dot(g.x, g.z, 4, '#ffe2b8'); continue; }
           if (far > 220) continue;                                // far off: the world map shows them
-          const [ink, edge] = giverInk(gid);
+          const [ink, edge] = giverInk(gid), star = starOf(gid);
           mark(g.x, g.z, (u, v) => {
+            if (star) drawStarBurst(ctx, u, v - 2, 13, star);
             ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(m, u, v + 1);
             ctx.fillStyle = ink; ctx.fillText(m, u, v + 1);
           });
@@ -5293,6 +5451,22 @@ varying vec3 vDetailPos;
     // Round 22 (owner, 2026-11-29: "blue quest givers should be blue on the map"): a giver's ! on the maps in the colour it
     // has over their head: gold for a quest, blue for a bounty (.qmark.bounty).
     const giverInk = (gid) => (questLog.markerKind(gid) === 'bounty' ? ['#8fd8ff', '#0d2c40'] : ['#ffd36b', '#1a1208']);
+    // Round 26: a turning star behind the story's marks (gold) and your path's (violet) on the minimap and the world map.
+    const starOf = (gid) => ({ story: [255, 210, 90], path: [200, 160, 255] })[questLog.markerKind(gid)] || null;
+    function drawStarBurst(ctx, u, v, r, [cr, cg, cb]) {
+      const turn = (performance.now() / 1000) * 0.6, n = 8;
+      ctx.save();
+      const glow = ctx.createRadialGradient(u, v, 0, u, v, r);
+      glow.addColorStop(0, `rgba(${cr},${cg},${cb},0.75)`); glow.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      for (let i = 0; i < n * 2; i++) {
+        const a = turn + (i * Math.PI) / n, rr = i % 2 ? r * 0.38 : r;
+        ctx.lineTo(u + Math.cos(a) * rr, v + Math.sin(a) * rr);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
     const KIND_NAMES = { town: 'Town', camp: 'Camp', ruin: 'Ruin', dungeon: 'Dungeon', lair: 'Lair', landmark: 'Landmark' };
     let wmHit = [];                                             // [{id, u, v}] for clicks
     // round 15c: opened from a waystone (`from`), the map is for travelling: the stones you have touched
@@ -5344,6 +5518,17 @@ varying vec3 vDetailPos;
       if (open) { openPanel(null); setShop(false); closeDialog(); drawWorldMap(); renderWorldList(); freeMouse(); }
     }
     // Round 24: a castle on the world map: a little keep with battlements, in stone grey with a dark edge.
+    function drawCapital(ctx, u, v, fs) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(u, v, 9 * fs, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe2a0'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+      ctx.beginPath();                                        // a crown
+      const w = 6 * fs, h = 5 * fs, y0 = v + 2.5 * fs;
+      ctx.moveTo(u - w, y0); ctx.lineTo(u - w, y0 - h); ctx.lineTo(u - w / 2, y0 - h * 0.45); ctx.lineTo(u, y0 - h * 1.15);
+      ctx.lineTo(u + w / 2, y0 - h * 0.45); ctx.lineTo(u + w, y0 - h); ctx.lineTo(u + w, y0); ctx.closePath();
+      ctx.fillStyle = '#b8862a'; ctx.fill(); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.restore();
+    }
     function drawCastle(ctx, u, v, fs) {
       const w = 7 * fs, h = 6 * fs, t = 2.2 * fs;
       ctx.beginPath();
@@ -5426,6 +5611,7 @@ varying vec3 vDetailPos;
         const m2 = pl.mouth ? pl.mouth.enter : null, [u, v] = m2 ? at(m2[0], m2[2]) : at(pl.pos[0], pl.pos[1]);
         if (pl.kind === 'dungeon') drawMouth(ctx, u, v - 3 * fs, 0.75 * fs);
         else if (pl.kind === 'castle') drawCastle(ctx, u, v, fs);          // (round 24: castles)
+        else if (pl.capital) drawCapital(ctx, u, v, fs);                     // (round 26: the two capitals, bigger, with a crown)
         else {
           ctx.beginPath(); ctx.arc(u, v, 5.5 * fs, 0, Math.PI * 2);
           // (round 13: a world boss's lair in red)
@@ -5463,7 +5649,8 @@ varying vec3 vDetailPos;
       for (const gid of Object.keys(QUEST_GIVERS)) {
         const mk = questLog.marker(gid), g = giverAt(gid);
         if (!g || (mk !== '!' && mk !== '?') || !onMap(g.x, g.z)) continue;
-        const [u, v] = at(g.x, g.z), [ink, edge] = giverInk(gid);
+        const [u, v] = at(g.x, g.z), [ink, edge] = giverInk(gid), star = starOf(gid);
+        if (star) drawStarBurst(ctx, u, v - 16 * fs, 15 * fs, star);
         ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(mk, u, v - 12 * fs); ctx.fillStyle = ink; ctx.fillText(mk, u, v - 12 * fs);
       }
       const tt = trackTarget();
@@ -6643,6 +6830,8 @@ varying vec3 vDetailPos;
         chip() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 1250, t0, 0.07, 0.035, 'square', 0.4); tone('effects', 480, t0, 0.12, 0.05, 'triangle', 0.5); } },
         smash() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 240, t0, 0.08, 0.07, 'square', 0.35); tone('effects', 130, t0 + 0.03, 0.2, 0.07, 'triangle', 0.5); tone('effects', 620, t0 + 0.05, 0.06, 0.03, 'square', 0.4); } },
         fall() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 66, t0 + 0.6, 0.7, 0.11, 'sine', 0.7); tone('effects', 120, t0 + 0.62, 0.3, 0.05, 'triangle', 0.6); } },
+        // (round 26: the ground shakes: a long, deep rumble that comes in and goes out)
+        tremor() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 38, t0, 2.6, 0.16, 'sine', 0); tone('effects', 51, t0 + 0.25, 2.1, 0.09, 'triangle', 0.85); tone('effects', 45, t0 + 0.6, 2.4, 0.12, 'sine', 0.9); tone('effects', 82, t0 + 0.4, 1.2, 0.035, 'sawtooth', 0.6); } },
         place() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 230, t0, 0.1, 0.07, 'triangle', 0.5); tone('effects', 150, t0 + 0.09, 0.12, 0.06, 'triangle', 0.5); } },
         growl(at) { if (ready()) tone('creatures', 95, ctx.currentTime, 0.6, 0.07 * (at ? Math.max(0.2, 1 - near(at) / 40) : 1), 'sawtooth', 0.7); },
         bellow(at) {
@@ -6899,6 +7088,34 @@ varying vec3 vDetailPos;
         arrived: (ev) => [...storyCast.entries()].some(([k, a]) => k.startsWith(ev + ':') && a.arrived) };
       for (const cmd of story.update(step, ctx)) storyDo(cmd);
       updateBarks(ctx);
+      updateTremors(step, ctx.done);
+    }
+    // Round 26 (owner: "quests need some urgency to them"): from the hill's waking on, the ground shakes now and then,
+    // more often and harder the further the main story goes (`story.tremors`): the view shakes for a few seconds, a
+    // deep rumble, and a line of what you feel. Not in a dungeon, not after the last step.
+    let tremorAt = 0, tremorLeft = 0, tremorAmp = 0;
+    function tremorNow(done, force) {
+      const T = CD.story.tremors, s0 = (CD.quests[T.after] || { step: 0 }).step;
+      const all = Object.values(CD.quests).filter((q) => q.main && q.step > s0).length || 1;
+      const f = Math.min(1, [...done].filter((id) => CD.quests[id].step > s0).length / all);
+      tremorAmp = T.shake[0] + (T.shake[1] - T.shake[0]) * f;
+      tremorLeft = 2.6 + f * 1.4;
+      const lines = T.lines[STY.stageOf(done)] || T.lines.waking || [];
+      if (lines.length) toast(lines[Math.floor(cw.random() * lines.length)]);
+      sound.tremor();
+      logEvent('tremor', `stage ${STY.stageOf(done)}, strength ${tremorAmp.toFixed(2)}${force ? ' (Lab)' : ''}`);
+      tremorAt = cw.time + (T.every[0] + (T.every[1] - T.every[0]) * f) * (0.75 + cw.random() * 0.5);
+    }
+    function updateTremors(dt, done) {
+      const T = CD.story.tremors;
+      if (!T) return;
+      if (tremorLeft > 0) {
+        tremorLeft -= dt;
+        shake = Math.max(shake, tremorAmp * Math.min(1, tremorLeft / 0.9) * (0.55 + 0.45 * Math.abs(Math.sin(cw.time * 7))));
+      }
+      if (den.active || !done.has(T.after) || (T.until && done.has(T.until)) || dialogGiver || !$('opening').hidden) return;
+      if (!tremorAt) { const s0 = (CD.quests[T.after] || { step: 0 }).step; tremorAt = cw.time + T.every[0] * (done.size > s0 ? 0.5 : 0.25); return; }
+      if (cw.time >= tremorAt) tremorNow(done);
     }
     // Townsfolk say something as you pass (one at a time, now and then); traders greet you.
     function updateBarks(ctx) {
@@ -6911,6 +7128,7 @@ varying vec3 vDetailPos;
         const n = a.npc, homeId = a.ch.def && a.ch.def.id;
         let line = null;
         if (n && n.role === 'folk') { if (cw.random() < 0.35) line = barks.folk(n.id, n.place, stage, cw.time); }
+        else if (n && n.role === 'ancient') { if (n.lines && cw.random() < 0.4) line = n.lines[Math.floor(cw.random() * n.lines.length)]; }     // (round 26)
         else if (n && n.role === 'trader') line = barks.trader(n.id, n.trader, cw.time);
         else if (HOME_FOLK[homeId]) { if (cw.random() < 0.35) line = barks.folk(homeId, HOME_FOLK[homeId], stage, cw.time); }
         else if (homeId === TRADER.npc && d < 6) line = barks.trader(homeId, 'home', cw.time);
@@ -7430,6 +7648,14 @@ varying vec3 vDetailPos;
       // a tap or a key before the end shows all the lines at once
       el.onpointerdown = (e) => { if (e.target === go) return; ps.forEach((p) => p.classList.add('on')); go.classList.add('on'); };
     }
+    // Round 26: the end of the main story (proposed): the hidden meter decides which of the three endings you read.
+    function showEnding() {
+      const lean = story.leaning(), E = (CD.story.endings || {})[lean];
+      story.flags.add('ending:' + lean);
+      logEvent('ending', `${lean} (meter ${story.meter})`);
+      saveGame();
+      if (E) showOpening(E, () => toast('The main story ends here, for now. The world goes on.'));
+    }
     // Round 25: while the opening is under way and you are near the wagon, you get up there again after a fall.
     function openingRespawn(pos) {
       const O = CD.opening;
@@ -7863,6 +8089,7 @@ varying vec3 vDetailPos;
       stateDot.style.background = `var(--s-${player.state})`;
       speedText.textContent = player.getHorizontalSpeed().toFixed(1) + ' m/s';
       if (openName === 'settings' && PANELS.settings.tab === 'tune') {
+        if (!fateShown || fateShown !== story.meter + ':' + gameLog.length) syncFateLab();
         const p = player.position;
         statRows.state.textContent = player.state;
         statRows.speed.textContent = player.getHorizontalSpeed().toFixed(1) + ' m/s';
@@ -7901,7 +8128,7 @@ varying vec3 vDetailPos;
     // reported) and kept in the browser's console.
     const frameErrors = new Set();
     function questTick(dt) { questLog.tick(dt); }                 // (round 19: bounties come back)
-    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, updateQuestFires, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -8003,6 +8230,23 @@ varying vec3 vDetailPos;
             opening: !$('opening').hidden, dialog: !dialogEl.hidden, dialogText: $('dialog-text').textContent, tip: (dialogQuest.querySelector('.tip') || {}).textContent || null,
             coins: inventory.coins, bag: inventory.bag.map((e) => e.id) };
         },
+        // round 26: the story's state as the page shows it; jump to a step; finish the active one; open a giver's talk
+        r26: () => ({ tracker: trackerEl.innerHTML, urgent: (trackerEl.querySelector('.urgent') || {}).textContent || null, dialog: !dialogEl.hidden,
+          dialogText: $('dialog-text').textContent, chain: (dialogQuest.querySelector('small') || {}).textContent || null,
+          buttons: [...dialogActions.querySelectorAll('button')].map((b) => ({ t: b.textContent, off: b.disabled, choice: b.classList.contains('choice') })),
+          card: $('opening').hidden ? null : $('opening-title').textContent, meter: story.meter, lean: story.leaning(), chose: { ...story.chose },
+          people: [...areaPeople.keys()].filter((k) => k.startsWith('st26_') || k.startsWith('anc26_') || k.startsWith('cap26_')), toast: $('toast').textContent,
+          shake: +shake.toFixed(3), tremorLeft: +tremorLeft.toFixed(2), log: gameLog.slice(-6).map((e) => e.kind + ': ' + e.text),
+          marks: [...document.querySelectorAll('.qmark.story')].length, stage: STY.stageOf(mainDone()), done: mainDone().size }),
+        storyStep: (id) => { $('story-pick').value = id; $('story-go').click(); return questLog.stage(id); },
+        finishActive: () => { for (const [id, q] of Object.entries(CD.quests)) if (questLog.stage(id) === 'active') {
+          const g = q.goal; for (let n = 0; n < (g.count || 1) && questLog.stage(id) === 'active'; n++) {
+            if (g.kind === 'reach') questLog.onReach(g.place); else if (g.kind === 'clear') questLog.onClear(g.dungeon);
+            else if (g.kind === 'defeat') questLog.onDefeat(g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } });
+          } } afterQuest(); return questLog.tracked().map((t) => t.id + ':' + (t.ready ? 'ready' : 'active')); },
+        talkTo: (gid) => { openDialog(gid); return !dialogEl.hidden; },
+        setMeter: (v) => { story.meter = v; return story.leaning(); },
+        tremor: () => { tremorNow(mainDone(), true); return tremorAmp; },
         interact: () => interact(),
         target: () => { nextTarget(); return playerCombat.target ? (playerCombat.target.name || playerCombat.target.id) : null; },
         killLord: (id) => { const sp = worldBosses.at(id); if (sp && sp.fight && sp.fight.boss && !sp.fight.boss.dead) { cw.kill(sp.fight.boss, playerCombat); return true; } return false; },

@@ -35,9 +35,10 @@
     folk(who, place, stage, now) {
       const P = (ST.barks.folk || {})[place];
       if (!P) return null;
-      const lines = [...(P.any || [])];
-      if (stage === 'mid' || stage === 'late') lines.push(...(P.mid || []), ...(P.mid || []));      // the news, more often
-      if (stage === 'late') lines.push(...(P.late || []), ...(P.late || []));
+      // the lines of every stage reached count; those of the last two, twice (the news, more often)
+      // (round 26: more stages: 'waking', 'dark', 'end')
+      const lines = [...(P.any || [])], order = (ST.stages || []).map((s) => s[0]), at = order.indexOf(stage);
+      for (let i = 1; i <= at; i++) { const L = P[order[i]] || []; lines.push(...L); if (i >= at - 1) lines.push(...L); }
       return this._say(who, lines, now, 25 + this.random() * 20);
     }
     trader(who, trader, now) { return this._say(who, (ST.barks.trader || {})[trader] || [], now, 90); }
@@ -110,13 +111,42 @@
       this.events = events;
       this.done = new Set();          // scenes and messengers that have happened (saved)
       this.flags = new Set();         // things the page tells it ('raid_done', 'wboss:<id>' once one has fallen; saved)
+      // Round 26: the hidden meter (owner: "the way you resolve some of the quests should influence the hidden meter").
+      // One number from -100 to 100, never shown to the player: low, the road to the World Destroyer (hatred, greed,
+      // taking what is not yours: the near-default fall); around the middle, refusing both (the old world returns over
+      // the new); high, the hard road where old and new join and the Formless ends. Moved by the choices quests end with
+      // (`choices` in a quest); `chose` keeps which you took (one each, saved).
+      this.meter = 0;
+      this.chose = {};
       this.live = new Map();          // event id -> what is going on with it now
       this.waitFor = new Map();       // messenger id -> when it may come (it waits a little after its step)
       this.out = [];
     }
 
-    save() { return { done: [...this.done], flags: [...this.flags] }; }
-    load(data) { this.clear(); this.done = new Set((data && data.done) || []); this.flags = new Set((data && data.flags) || []); this.waitFor.clear(); }
+    save() { return { done: [...this.done], flags: [...this.flags], meter: this.meter, chose: { ...this.chose } }; }
+    load(data) {
+      this.clear(); this.done = new Set((data && data.done) || []); this.flags = new Set((data && data.flags) || []); this.waitFor.clear();
+      this.meter = (data && typeof data.meter === 'number') ? data.meter : ((ST.meter || {}).start || 0);
+      this.chose = (data && data.chose) || {};
+    }
+    // Round 26: a quest ended with choice `c` ({id, meter, flag}): kept, the meter moved, its flags set. Gives the move
+    // (0 when this quest's choice was made before).
+    choose(questId, c) {
+      if (!c || this.chose[questId]) return 0;
+      this.chose[questId] = c.id;
+      const M = ST.meter || { min: -100, max: 100 };
+      const before = this.meter;
+      this.meter = Math.max(M.min, Math.min(M.max, this.meter + (c.meter || 0)));
+      for (const f of [].concat(c.flag || [])) this.flags.add(f);
+      return this.meter - before;
+    }
+    // Where the meter leans now: 'fall' (toward the World Destroyer: where it starts, the near-default), 'refuse' (from
+    // `refuse` up: the World Destroyer refused, the old world returns over the new), 'mend' (from `mend` up: old and new
+    // together, the Formless ended). The last step's choice to refuse needs the meter at `refuse` or more.
+    leaning() {
+      const M = Object.assign({ refuse: 25, mend: 60 }, ST.meter || {});
+      return this.meter >= M.mend ? 'mend' : this.meter >= M.refuse ? 'refuse' : 'fall';
+    }
     // Lab tools: play this scene now, whatever the story says (again, if it has happened already).
     force(id) {
       if (this.live.has(id)) this._end(id, false);

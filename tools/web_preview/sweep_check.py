@@ -46,8 +46,8 @@ async def sweep(b, mode):
         await step('done ' + q, f"window.__rpgx.questDone('{q}')", 300)
     await step('accept escort', "window.__rpgx.acceptQuest('o25_4')", 1500)
     sp = D['world']['quest_spots']['o25_4']['pos']
-    await step('to Pell', f"window.__rpgx.teleport({sp[0] + 1.5}, {sp[2] + 1.5})", 2000)
-    await step('meet Pell', "window.__rpgx.interact()", 1000)
+    await step('to Lissa', f"window.__rpgx.teleport({sp[0] + 1.5}, {sp[2] + 1.5})", 2000)
+    await step('meet Lissa', "window.__rpgx.interact()", 1000)
     await step('to the camp', "window.__rpgx.teleport(10, 20)", 4000)
     st = await page.evaluate("window.__rpgx.q23('o25_4')")
     steps.append((f"escort at the camp: {st['stage']}", len(errs)))

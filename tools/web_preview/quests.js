@@ -88,9 +88,17 @@
       return (BY_GIVER.get(giver) || []).filter((q) => q !== but && this.stage(q) === 'offered' && this.open(q));
     }
     // (round 19) 'bounty' when the ! over a giver is for a bounty (drawn in another colour)
+    // (round 26, owner: "class specific quests and story quest need better highloght like a sparkle or star behind the
+    // questionmark"): 'story' for the main story (and the opening that leads into it), 'path' for your path's own line,
+    // 'bounty' for a bounty on offer, '' for the rest
     markerKind(giver) {
       const id = this.questOf(giver);
-      return id && QUESTS[id].repeat && this.stage(id) === 'offered' ? 'bounty' : '';
+      if (!id) return '';
+      const q = QUESTS[id];
+      if (q.repeat && this.stage(id) === 'offered') return 'bounty';
+      if (q.main || q.opening) return 'story';
+      if (q.path) return 'path';
+      return '';
     }
     // Over the giver's head: '!' a quest to give, '?' come back for the reward, '…' on it, '' nothing.
     marker(giver) {

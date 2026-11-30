@@ -6,6 +6,40 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — The main story to step 30; the hidden meter moved by choices; two capitals; the Ancients and nine creature packs in the world (Lab round 26)
+- **Why:** owner (2026-11-30): "quests need some urgency to them. the main story line. build more of ghe story into the
+  main questline. create a capital city from one of the lvl 20+ settlements. and ond from a lvl 40 +. Think stormwind
+  and/or dalaran ... story quest need better highloght like a sparkle or star ... the way you resolve some of the quests
+  should 8nfluence the hidden meter we spoke about"; with the Ancients' models: "scatter them out in small hidden groups
+  or alone. some give quests, some dont do anything some attack"; with nine creature packs: "mix and match. replace some
+  of the current repetitive ones ... use the best looking ones".
+- **Decided (all story content is proposed lore, not canon):**
+  - The main story goes on from step 15 to step 30 (levels 26 to 58) through the six later regions and both capitals,
+    in the world overview's order: the Ancients are people and are waking (a caretaker woke first: the overview's
+    "frontier excavators awaken a caretaker"); a memory of three great ones and something without a shape between them;
+    the thing speaking to anyone who hates; a plan to burn the sleepers; the door under the Sealed Rift. No character
+    names the Formless or the Worldbound; only the last ending card's narration says "the Formless".
+  - The hidden meter (one number, -100 to 100, in `story.js`, the world-state home) starts at 0 and leans to the fall
+    there: the overview calls the World Destroyer "the near-default". Choices at the end of 13 main steps and the Ancients'
+    four quests move it. **Proposed thresholds** for the overview's open question: refusing at the last step needs +25
+    (below it the refusal shows but cannot be chosen); the good ending needs +60 at the end. A kind choice at every step
+    reaches about +97; only the smallest kind choice at each, about +49 (the middle ending); the middle of each, about +21
+    (the fall). The ending is a card for now.
+  - Tidemark (the Drowned Coast, 26-33) is the Crown's harbour capital, seat of the Regent; Brightwater (the Greening,
+    40-48) is the Spire City of the Conclave of magisters. Both keep their old place ids, traders and quest givers.
+  - The Ancients stand in 39 hidden spots: asleep and silent in the first regions (wonder before unease), talking from
+    the Ochre Wastes on, 35 that fight, four who give a quest. The raid-boss models are kept but not placed until the
+    owner says where.
+  - 41 of the nine packs' models become creatures; half of the beast territories past the Dig Country (31) go over to the
+    region's families (their plan already said "the region's own pack hunters"), and up to half of the other
+    same-everywhere packs; the Dig Country stays as it was so the start is unchanged; a quest's kind keeps six packs.
+  - Urgency: a line of what is at stake under each step in the tracker, runners between steps, and tremors from step 16
+    on that come more often and harder as the story goes on.
+- **Alternatives considered:** a visible meter (the owner called it hidden); thresholds that make the middle ending the
+  default (against the overview); replacing every repetitive beast (the starting land would change under old saves, and
+  quests ask for those kinds); new capitals built away from the towns (the owner asked to make one from a settlement);
+  timers that fail a quest if you are slow (urgency that punishes is a bigger change; asked for later if wanted).
+
 ## 2026-11-30 — Climbable castle keeps; a mountain opening of teaching quests; a battery saver for phones (Lab round 25)
 - **Why:** owner (2026-11-30): "make castles accessible 2 3 storues chest inside defended by a boss add story elements
   that start the story. your first quest is up a mountain after an accident. you slowly learn from quests the state of

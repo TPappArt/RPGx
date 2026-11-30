@@ -116,7 +116,7 @@ do a bug test and fix."
 - **The opening:** a new game starts at the foot of the hill east of the dig camp, by a wagon that rolled off the high
   road when the ground shook. Oswin Tarry, the carter, gives four short quests: climb to the beacon and light it
   (moving, camera, the marker); drive off three thornhounds (fighting); fetch his strongbox's ledger and keep the coat
-  (chests, the bag, wearing gear); find his niece Pell and take her down to the dig camp, to Teren Vosk (the map, the
+  (chests, the bag, wearing gear); find his niece (now Lissa) and take her down to the dig camp, to Teren Vosk (the map, the
   waystone), who then offers the main story. Each step says a little about the frontier (the dig, the Ancients' relics,
   the Sandscars, bolder hounds, the tremors). Proposed lore.
 - **Phone:** the target's X is a 34 px button (with a wider touch area) and works with a second finger while the first
@@ -133,6 +133,34 @@ do a bug test and fix."
 - Content scripts `content/castles24.js` (now with the keep from `content/keep25.js`) and `content/opening25.js`; tests
   `tests/keep_walk.js` (35), `tests/opening.js` (19); browser checks `check_round25.py` and `sweep_check.py`.
 
+## Round 26 (2026-11-30): the main story to step 30, the hidden meter, two capitals, the Ancients, nine creature packs
+Owner (2026-11-30): "quests need some urgency to them. the main story line. build more of ghe story into the main
+questline. create a capital city from one of the lvl 20+ settlements. and ond from a lvl 40 +. Think stormwind and/or
+dalaran 8n wow. class specific quests and story quest need better highloght like a sparkle or star behind the
+questionmqrk ... the way you resolve some of the quests should 8nfluence the hidden meter"; with the Ancients' models
+"scatter them out in small hidden groups or alone. some give quests, some dont do anything some attack"; with nine packs
+of creature models "mix and match. replace some of the current repetitive ones ... use the best looking ones".
+- **Quest marks:** a turning golden star behind the mark of anyone with a main story or path step (minimap and map too).
+- **The main story is 30 steps** (16 to 30 new, levels 26 to 58): the Caretaker on the ruin hill, the Regent in Tidemark
+  and the Sea Gate, the wreckers' key, the Bellkite Crags and a crystal's memory of three great ones and something without
+  a shape, the sleepers rising in the Sunken Sands and a voice under the killing, the Conclave in Brightwater and its plan
+  to burn the sleepers, the black stone of the Ashen Marches, the Red Delve's root-stone, the Caretaker's answer, the door
+  under the Sealed Rift. Proposed lore.
+- **Urgency:** a line of what is at stake under each step in the tracker; six runners with news; tremors from step 16 on,
+  more often and harder as it goes; townsfolk talk of it.
+- **The hidden meter:** 13 main steps (6, 9, 12, 14 and most new ones) and the Ancients' four quests end in a choice that
+  moves it. It starts leaning to the fall; refusing the voice at the end needs +25, the good ending +60 (a proposal for the
+  overview's open question). Three ending cards. Lab: Settings → Tune → The hidden meter.
+- **Capitals:** Tidemark (the Drowned Coast) is the Crown's walled harbour city (the Regent's Hall with its throne, the
+  Lantern Hall, a market, piers and ships, a lighthouse, the Sea Gate in the bay); Brightwater (the Greening) is the Spire
+  City (a glowing spire with turning rings, the Conclave's tower, gardens).
+- **The Ancients** (the owner's 12 models): 39 hidden spots; asleep early on, talking later, 35 that fight, four who give a
+  quest. **Nine creature packs:** 41 new creatures; half of the beast territories past the Dig Country (31) and up to half
+  of the other repetitive packs are now each region's own families (284 packs).
+- Lab → Travel: Tidemark, Brightwater, Ancients who talk, start the main story at any step, the ground shakes, the endings.
+- Content scripts `content/capitals26.js`, `ancients26.js`, `bestiary26.js`, `story26.js` (order in the session note);
+  test `tests/story26.js` (37); browser check `check_round26.py`.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -148,10 +176,10 @@ do a bug test and fix."
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of round 25 (2026-11-30): a new game (the opening, Oswin's four quests, down to Teren); a castle keep
-   (Lab → Travel → "A castle keep"): up the stairs, the lord, the locked chest; on the phone, the X with a second finger
-   while walking, and whether it still gets hot on Battery saver (Menu → Options → Power).
-1. If the phone is still warm: fewer triangles on a phone (about 440,000 a frame at the start, shadows included).
-1. Possible next for dungeons: new room plans (side rooms, loops, levels), not only new looks.
-2. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
-3. When the owner asks: rebuild the Godot game from the Lab.
+0. Owner playtest of round 26: Lab → Travel → The main story → step 16 (the Caretaker), then play on or start at 21, 26
+   or 30; Tidemark and Brightwater; Ancients who talk; the new creatures in the Hollow Vale or the Sunken Sands.
+1. The owner's choice for the raid bosses' models (the Sealed Rift's guardians, a new raid, or world bosses), then place
+   them.
+2. The endings as more than a card (what the world looks like after each), once the owner has read the proposals.
+3. If the phone is still warm: fewer triangles on a phone. Dungeons: new room plans, not only new looks.
+4. When the owner asks: rebuild the Godot game from the Lab.
