@@ -5183,6 +5183,17 @@ varying vec3 vDetailPos;
       wmEl.hidden = !open;
       if (open) { openPanel(null); setShop(false); closeDialog(); drawWorldMap(); renderWorldList(); freeMouse(); }
     }
+    // Round 24: a castle on the world map: a little keep with battlements, in stone grey with a dark edge.
+    function drawCastle(ctx, u, v, fs) {
+      const w = 7 * fs, h = 6 * fs, t = 2.2 * fs;
+      ctx.beginPath();
+      ctx.moveTo(u - w, v + h); ctx.lineTo(u - w, v - h);
+      for (let k = 0; k < 3; k++) { const x0 = u - w + k * (2 * w / 3); ctx.lineTo(x0 + w / 3 - 0.5, v - h); ctx.lineTo(x0 + w / 3 - 0.5, v - h + t); ctx.lineTo(x0 + 2 * w / 3, v - h + t); ctx.lineTo(x0 + 2 * w / 3, v - h); }
+      ctx.lineTo(u + w, v + h); ctx.closePath();
+      ctx.fillStyle = '#d8cdb8'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(u - 1.8 * fs, v + h); ctx.lineTo(u - 1.8 * fs, v + 0.5 * fs); ctx.arc(u, v + 0.5 * fs, 1.8 * fs, Math.PI, 0); ctx.lineTo(u + 1.8 * fs, v + h);
+      ctx.fillStyle = '#1a1208'; ctx.fill();
+    }
     function drawStone(ctx, u, v, s, known, here) {             // a waystone: a teal standing stone
       ctx.beginPath(); ctx.moveTo(u - 3.6 * s, v + 6 * s); ctx.lineTo(u - 2.8 * s, v - 6 * s); ctx.lineTo(u + 2.4 * s, v - 7 * s); ctx.lineTo(u + 3.6 * s, v + 6 * s); ctx.closePath();
       ctx.fillStyle = here ? '#fff6e4' : known ? '#7fe3dc' : 'rgba(127, 170, 168, 0.55)'; ctx.fill();
@@ -5254,6 +5265,7 @@ varying vec3 vDetailPos;
         if (!atlas.has(pl.id) || !onMap(pl.pos[0], pl.pos[1])) continue;
         const m2 = pl.mouth ? pl.mouth.enter : null, [u, v] = m2 ? at(m2[0], m2[2]) : at(pl.pos[0], pl.pos[1]);
         if (pl.kind === 'dungeon') drawMouth(ctx, u, v - 3 * fs, 0.75 * fs);
+        else if (pl.kind === 'castle') drawCastle(ctx, u, v, fs);          // (round 24: castles)
         else {
           ctx.beginPath(); ctx.arc(u, v, 5.5 * fs, 0, Math.PI * 2);
           // (round 13: a world boss's lair in red)
