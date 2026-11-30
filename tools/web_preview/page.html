@@ -413,6 +413,11 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .build-have { margin-right: auto; font: 500 12px/1.2 var(--ui); color: var(--muted); }
 .build-actions .key { padding: 1px 4px; font-size: 10px; margin-left: 2px; }
 .build-place { background: rgba(127, 227, 160, 0.16); border-color: rgba(127, 227, 160, 0.6); }
+/* round 23: taking down: the bar turns red-edged, the pieces to build fade, Take down is the big button */
+.buildbar.taking { border-color: rgba(255, 140, 110, 0.6); }
+.buildbar.taking .build-pieces { opacity: 0.45; }
+.build-place.taking { background: rgba(255, 120, 96, 0.2); border-color: rgba(255, 140, 110, 0.75); }
+#build-remove[aria-pressed="true"] { border-color: var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); }
 #crate { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 2 * var(--edge))); max-height: calc(100% - 40px); z-index: 6; }
 #crate h2 small { font: 600 12px/1 var(--ui); letter-spacing: 0.04em; color: var(--brass); margin-left: 6px; }
 .crate-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -440,13 +445,15 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 }
 /* ---- you: top-right corner, potion slots under the life bar ---- */
 .me-frame {
-  position: absolute; right: var(--edge); top: 12px; width: min(330px, 48vw); z-index: 4;
-  display: grid; grid-template-columns: minmax(0, 1fr) 70px; grid-template-rows: auto auto auto auto; gap: 4px 10px; align-items: center;
+  position: absolute; right: var(--edge); top: 12px; width: min(356px, 48vw); z-index: 4;
+  display: grid; grid-template-columns: minmax(0, 1fr) 86px; grid-template-rows: auto auto auto auto; gap: 4px 12px; align-items: center;
   user-select: none;
 }
 /* your portrait opens the bag (I); the level sits on it, the gold + when you have points to spend */
-.me-face { grid-column: 2; grid-row: 1 / span 3; position: relative; width: 70px; height: 70px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
-.me-face .portrait { width: 70px; height: 70px; border-radius: 50%; border-width: 2px;
+/* (round 23, owner 2026-11-30: "make player pprtrait a bit bigger arrange it so that it sits better in the space": 86 px,
+   was 70, down the whole right side of the frame; the potions and coins under the bars beside it) */
+.me-face { grid-column: 2; grid-row: 1 / span 4; align-self: start; position: relative; width: 86px; height: 86px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.me-face .portrait { width: 86px; height: 86px; border-radius: 50%; border-width: 2px;
   box-shadow: 0 0 0 3px rgba(9, 29, 31, 0.85), 0 4px 14px rgba(0, 0, 0, 0.45); }
 .me-face:hover .portrait, .me-face[aria-pressed="true"] .portrait { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(9, 29, 31, 0.85), 0 0 16px rgba(227, 164, 106, 0.55); }
 .me-face:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
@@ -462,7 +469,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .bar.xp { height: 6px; border-radius: 3px; border-color: rgba(0, 0, 0, 0.5); }
 .bar.xp span { background: linear-gradient(90deg, #3c8f9c, var(--xp)); }
 .me-frame .bar.xp { grid-column: 1; grid-row: 3; margin-top: -1px; border-radius: 4px 2px 2px 4px; }
-.me-frame .belt { grid-column: 1 / span 2; grid-row: 4; display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding-right: 16px; }
+.me-frame .belt { grid-column: 1; grid-row: 4; display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding-right: 0; }
 .pslot {
   position: relative; width: 38px; height: 38px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center;
   background: var(--panel); border: 1px solid var(--line); color: var(--text); backdrop-filter: blur(6px);
@@ -579,6 +586,20 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .nameplate.elite i::before { content: '\25C6\00A0'; color: #ffdf8a; }
 .nameplate.elite .bar { outline: 1px solid rgba(255, 191, 58, 0.85); }
 .nameplate small { display: block; font: 600 10px/1.3 var(--mono); color: #fff; text-shadow: 0 1px 3px #000; margin-top: 2px; }
+/* round 23: a foe's level, coloured by how it stands to yours; a skull ten or more levels above you */
+.lv { display: inline-grid; place-items: center; min-width: 15px; height: 14px; padding: 0 3px; margin-right: 4px; border-radius: 4px; vertical-align: 1px;
+  font: 700 10px/1 var(--ui); font-style: normal; letter-spacing: 0; color: #1a1208; text-shadow: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.lv-grey { background: #a8a49c; }
+.lv-green { background: #6fd46a; }
+.lv-yellow { background: #ffd23f; }
+.lv-orange { background: #ff9b3d; }
+.lv-red { background: #ff4f3d; color: #fff2ec; }
+.lv-skull { background: #2b0c08; color: #ff5a44; border: 1px solid #ff5a44; padding: 0 2px; }
+.lv-skull svg { width: 11px; height: 11px; display: block; }
+.nameplate .lv { height: 13px; min-width: 14px; font-size: 9.5px; }
+.nameplate .lv-skull svg { width: 10px; height: 10px; }
+.target-head .lv, .boss-head .lv { height: 17px; min-width: 19px; font-size: 12px; margin-right: 6px; vertical-align: 2px; }
+.target-head .lv-skull svg, .boss-head .lv-skull svg { width: 13px; height: 13px; }
 .floater { position: absolute; left: 0; top: 0; font: 800 18px/1 var(--ui); color: #fff; text-shadow: 0 2px 3px rgba(0, 0, 0, 0.85); white-space: nowrap; will-change: transform, opacity; }
 .floater.crit { font-size: 26px; color: #ffd36b; }
 .floater.special { color: #ffb15c; }
@@ -621,7 +642,15 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 /* ---- bag, trader, pickups ---- */
 #shop { left: calc(var(--edge) + var(--mm) + 14px); top: 12px; width: min(454px, calc(100% - 2 * var(--edge) - var(--mm) - 14px)); max-height: calc(100% - 24px); }
 /* the bag opens under your portrait */
-#bag { right: var(--edge); top: 136px; width: min(434px, calc(100% - 2 * var(--edge) - var(--mm) - 24px)); max-height: calc(100% - 150px); }
+#bag { right: var(--edge); top: 136px; width: min(660px, calc(100% - 2 * var(--edge) - var(--mm) - 24px)); max-height: calc(100% - 150px); }
+/* round 23 (owner, 2026-11-30: "make the item description in the inventory appear on the side rather than over the whole
+   menu. make it be a separate column always there"): the bag on the left, what an item is on the right, each scrolling */
+#bag:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+#bag > .x-close { position: absolute; top: 10px; right: 12px; float: none; margin: 0; z-index: 2; }
+#bag .bag-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 12px; }
+#bag .bag-left { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: 2px; }
+#bag #item-detail { position: static; margin: 0; padding: 10px 12px; min-height: 0; max-height: none; overflow: auto; border: 1px solid var(--line);
+  border-top: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.22); align-self: stretch; }
 #app.bag-open .quest-tracker { display: none !important; }
 .purse { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
 .coin { display: inline-flex; align-items: center; gap: 5px; font: 600 15px/1 var(--mono); color: var(--brass); font-variant-numeric: tabular-nums; }
@@ -939,11 +968,13 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
    coins (owner, 2026-11-01: "the portrait is overlaping stuff. Can we make the portrait half the size");
    a tap on it still opens the bag, but the small bag mark on it goes (no room) */
 @media (max-height: 520px), (max-width: 600px) {
-  .me-frame { grid-template-columns: minmax(0, 1fr) 30px; column-gap: 8px; }
-  .me-face { align-self: start; margin-top: 2px; }
-  .me-face, .me-face .portrait { width: 30px; height: 30px; }
+  /* (round 23: 48 px, was 30: beside the name and both bars, the potions under them) */
+  .me-frame { grid-template-columns: minmax(0, 1fr) 48px; column-gap: 9px; }
+  .me-face { grid-row: 1 / span 3; align-self: center; margin-top: 0; }
+  .me-face, .me-face .portrait { width: 48px; height: 48px; }
   .me-face .portrait { border-width: 1.5px; }
-  .me-face .lvl { min-width: 15px; height: 15px; padding: 0 3px; left: 50%; bottom: -9px; transform: translateX(-50%); font-size: 9px; border-width: 1px; }
+  .me-frame .belt { grid-column: 1 / span 2; }
+  .me-face .lvl { min-width: 18px; height: 18px; padding: 0 4px; left: 50%; bottom: -10px; transform: translateX(-50%); font-size: 10px; border-width: 1px; }
   .me-face .bagmark { display: none; }
   .me-face .pip { left: -7px; top: -6px; width: 14px; height: 14px; font-size: 11px; }
 }
@@ -962,7 +993,9 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   .card.side, #shop { top: 6px; max-height: calc(100% - 12px); width: min(394px, calc(100% - 2 * var(--edge) - var(--mm) - 14px - 210px)); }
   .me-frame { top: 6px; width: min(300px, 40vw); }
   .pslot { width: 34px; height: 34px; }
-  #bag { top: 104px; max-height: calc(100% - 112px); width: min(414px, 50vw); }
+  #bag { top: 104px; max-height: calc(100% - 112px); width: min(600px, 66vw); }
+  #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(130px, 34%); gap: 8px; }
+  #bag #item-detail { font-size: 12px; padding: 8px 10px; }
   .boss-bar { top: 6px; }
   .quest-tracker { top: 110px; width: min(200px, 34vw); }
   .quest-tracker .q b { font-size: 12px; }
@@ -986,6 +1019,10 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 }
 @media (max-width: 560px) {
   .card.side, #shop, #bag { top: auto; bottom: var(--edge); left: var(--edge); right: var(--edge); width: auto; max-height: 58%; }
+  #bag { max-height: 64%; }
+  #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(112px, 36%); gap: 8px; }
+  #bag .grid, #bag .gear, #bag .belt-slots, #bag .tool-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  #bag #item-detail { font-size: 12px; padding: 8px; }
   .slot-list { grid-template-columns: 1fr; }
   .slot { min-height: 0; }
   #app.creating #wardrobe { top: auto; bottom: var(--edge); max-height: 56%; }
@@ -1354,6 +1391,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <button class="pick" type="button" id="bag-tab-main" aria-pressed="true" title="Weapons, armour and draughts">Bag<small id="bag-tab-n"></small></button>
       <button class="pick" type="button" id="bag-tab-mats" aria-pressed="false" title="Wood, stone, ore, pelts, horns and trophies, and your tools">Materials<small id="mats-tab-n"></small></button>
     </div>
+    <div class="bag-body">
+    <div class="bag-left">
     <div id="bag-main">
       <h3>Worn</h3>
       <div class="gear" id="gear-slots"></div>
@@ -1368,7 +1407,9 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <h3 class="carried">Materials <small id="mats-count"></small><button class="pick drop-toggle" type="button" id="mats-drop" aria-pressed="false" title="Drop materials: click one to put it on the ground at your feet">Drop</button></h3>
       <div class="grid" id="mats-grid"></div>
     </div>
-    <div class="idetail" id="item-detail">Click armour or a weapon to take it up, a potion to put it in a potion slot. Click what you wear to take it off. Green and blue items add to your stats.</div>
+    </div>
+    <div class="idetail" id="item-detail" aria-live="polite">Click armour or a weapon to take it up, a potion to put it in a potion slot. Click what you wear to take it off. Green and blue items add to your stats.</div>
+    </div>
   </aside>
 
   <aside class="card" id="shop" aria-label="Trader" hidden>
@@ -1454,7 +1495,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="build-actions">
       <span class="build-have" id="build-have"></span>
       <button class="pick" type="button" id="build-turn">Turn <span class="key">Q</span><span class="key">E</span></button>
-      <button class="pick" type="button" id="build-remove" aria-pressed="false">Take down <span class="key">X</span></button>
+      <button class="pick" type="button" id="build-remove" aria-pressed="false" title="Take down what you built: aim at it, or use Next">Take down <span class="key">X</span></button>
+      <button class="pick" type="button" id="build-next" hidden title="The next piece near you (Tab)">Next <span class="key">Tab</span></button>
       <button class="pick build-place" type="button" id="build-place">Place <span class="key">Click</span></button>
       <button class="pick" type="button" id="build-done">Done <span class="key">B</span></button>
     </div>

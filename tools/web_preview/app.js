@@ -2449,7 +2449,7 @@ varying vec3 vDetailPos;
       if (it.kind === 'consumable') {
         const slot = beltSlotOf(id);
         if (where === 'buy' || where === 'sell') return `<b>${it.name}</b><br>${it.text}${money}`;
-        return `<b>${it.name}</b><br>${it.text} ` + (slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 1} to drink.` : 'Click to put it in a potion slot.');
+        return `<b>${it.name}</b><br>${it.text} ` + (slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 5} to drink.` : 'Click to put it in a potion slot.');
       }
       return `<b>${it.name}</b><br>${it.text}${it.kind === 'material' || where === 'buy' ? money : ''}`;
     }
@@ -2569,8 +2569,9 @@ varying vec3 vDetailPos;
             if (it.kind === 'armour' || it.kind === 'weapon') inventory.equipAt(i);
             else if (it.kind === 'consumable') {
               const slot = beltSlotOf(e.id);
-              if (slot >= 0) toast(`${it.name} is in potion slot ${slot + 1}: press ${slot + 1} to drink.`);
-              else { const k = inventory.toBelt(e.id); toast(`${it.name} is in potion slot ${k + 1} now (key ${k + 1}).`); }
+              // (round 23: the potion keys are 5 and 6 since round 21)
+              if (slot >= 0) toast(`${it.name} is in potion slot ${slot + 1}: press ${slot + 5} to drink.`);
+              else { const k = inventory.toBelt(e.id); toast(`${it.name} is in potion slot ${k + 1} now (key ${k + 5}).`); }
             } else $('item-detail').innerHTML = itemText(e);
             afterInventory();
           });
@@ -3728,15 +3729,30 @@ varying vec3 vDetailPos;
         b.el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`;
       }
     }
+    // Round 23 (owner, 2026-11-30: "add level distinguishers on enemies. on enemies 10 levels higher use a skull instead"):
+    // a foe's level in a coloured chip, by how it stands to yours: grey far below, green below, yellow about even, orange
+    // and red above; ten or more above, a skull instead of the number. On the name tags, the target frame and the boss bar.
+    const SKULL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.4c-3.4 0-5.6 2.3-5.6 5.4 0 1.7.7 3 1.8 3.9v2.1c0 .5.4.9.9.9h.9v-1.3h1v1.3h2v-1.3h1v1.3h.9c.5 0 .9-.4.9-.9v-2.1c1.1-.9 1.8-2.2 1.8-3.9 0-3.1-2.2-5.4-5.6-5.4z" fill="currentColor"/><circle cx="5.7" cy="7.4" r="1.5" fill="#1a0806"/><circle cx="10.3" cy="7.4" r="1.5" fill="#1a0806"/><path d="M8 9.1l-.9 1.6h1.8z" fill="#1a0806"/></svg>';
+    const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const CON_WORDS = { grey: 'far below you', green: 'below you', yellow: 'about your level', orange: 'above you', red: 'well above you', skull: 'ten or more levels above you: deadly' };
+    function conOf(level) {
+      const d = level - progress.level;
+      return d >= 10 ? 'skull' : d >= 5 ? 'red' : d >= 3 ? 'orange' : d >= -2 ? 'yellow' : d >= -6 ? 'green' : 'grey';
+    }
+    function levelChip(level) {
+      if (!level) return '';
+      const con = conOf(level);
+      return `<b class="lv lv-${con}" title="Level ${level}: ${CON_WORDS[con]}">${con === 'skull' ? SKULL : level}</b>`;
+    }
     // Name and health above every enemy and dummy that is near, hurt, fighting or targeted.
     const plates = new Map();
     function plateFor(actor) {
       if (!plates.has(actor)) {
         const el = document.createElement('div');
         el.className = 'nameplate';
-        el.innerHTML = '<i></i><div class="bar"><span></span></div><small></small>';
+        el.innerHTML = '<i><span class="lvc"></span><span class="nm"></span></i><div class="bar"><span></span></div><small></small>';
         floaters.appendChild(el);
-        plates.set(actor, { el, name: el.querySelector('i'), fill: el.querySelector('.bar span'), extra: el.querySelector('small') });
+        plates.set(actor, { el, name: el.querySelector('.nm'), chip: el.querySelector('.lvc'), chipKey: '', fill: el.querySelector('.bar span'), extra: el.querySelector('small') });
       }
       return plates.get(actor);
     }
@@ -3804,7 +3820,9 @@ varying vec3 vDetailPos;
         p.el.style.display = '';
         p.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
         p.el.className = 'nameplate' + (c.state === 'neutral' ? ' neutral' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
-        p.name.textContent = c.name;
+        if (p.name.textContent !== c.name) p.name.textContent = c.name;
+        const ck = c.isDummy || !c.level ? '' : c.level + ':' + progress.level;
+        if (p.chipKey !== ck) { p.chipKey = ck; p.chip.innerHTML = ck ? levelChip(c.level) : ''; }
         p.fill.style.width = Math.max(0, c.health / c.maxHealth * 100) + '%';
         p.extra.textContent = c.isDummy ? dpsText(c) : '';
       }
@@ -5840,6 +5858,12 @@ varying vec3 vDetailPos;
         list.appendChild(b);
       });
       $('build-remove').setAttribute('aria-pressed', String(building.remove));
+      $('build-remove').innerHTML = building.remove ? `Back to building <span class="key">X</span>` : `Take down <span class="key">X</span>`;
+      // (round 23: taking down, the bar says so: Place becomes Take down, and Next steps through the pieces near you)
+      $('build-next').hidden = !building.remove;
+      $('build-place').innerHTML = building.remove ? `Take down <span class="key">${touchMode ? 'Tap' : 'Click'}</span>` : `Place <span class="key">${touchMode ? 'Tap' : 'Click'}</span>`;
+      $('build-place').classList.toggle('taking', building.remove);
+      $('buildbar').classList.toggle('taking', building.remove);
       $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone`;
     }
     function pickPiece(type) {
@@ -5854,9 +5878,11 @@ varying vec3 vDetailPos;
       const dir = camDir();
       let s = null, why = null, key = '';
       if (building.remove) {
-        const p = lookedAtPiece() || builds.pick(player.position, dir);
+        const p = aimPiece();
         if (p) { s = p; key = 'remove:' + p.id; why = builds.removeBlock(p, inventory); }
-        buildHint.textContent = p ? (why || `Take down the ${BU.PIECES[p.type].name.toLowerCase()}: ${BU.costText(p.type)} back. ${touchMode ? 'Tap Place.' : 'Click or press Enter.'}`) : 'Look at something you built to take it down.';
+        const near = p ? 0 : removeCandidates().length;
+        buildHint.textContent = p ? (why || `Take down the ${BU.PIECES[p.type].name.toLowerCase()}: ${BU.costText(p.type)} back. ${touchMode ? 'Tap Take down, or Next for another piece.' : 'Click or Enter; Tab for the next piece.'}`)
+          : near ? `Look at what you built, or ${touchMode ? 'tap Next' : 'press Tab'} to pick the pieces near you one by one.` : 'Nothing you built is within reach.';
       } else {
         s = builds.spot(building.type, player.position, dir, building.turn, groundAt);
         why = builds.check(s, buildEnv(), inventory);
@@ -5878,19 +5904,65 @@ varying vec3 vDetailPos;
       ghost.position.set(s.x, s.y + (building.remove ? -0.02 : 0), s.z);
       ghost.traverse((o) => { if (o.isMesh) o.material = mat; });
     }
-    // what you built that the middle of the view is on (within 5 m of you): the piece to take down
-    const ray = new THREE.Raycaster(), rayMid = new THREE.Vector2(0, 0);
+    // Round 23 (owner, 2026-11-30: "make build menu easier to use. at the moment breaking a built thing is hrd especially
+    // for roofs"). The piece to take down: the one under the middle of the view, now up to TAKE_REACH m from you along the
+    // ground at any height (a roof's middle was more than the old 5 m from your chest), else the one nearest the middle
+    // of the view; Next (Tab) steps through every piece near you, the nearest to where you look first, and holds it until
+    // you turn away or walk on.
+    const ray = new THREE.Raycaster(), rayMid = new THREE.Vector2(0, 0), camFwd = new THREE.Vector3(), toPiece = new THREE.Vector3();
+    const TAKE_REACH = 7, TAKE_CONE = 0.28;
+    const flatFrom = (x, z) => Math.hypot(x - player.position.x, z - player.position.z);
+    function pieceCentre(v) {
+      if (!v.centre) v.centre = new THREE.Box3().setFromObject(v.group).getCenter(new THREE.Vector3());
+      return v.centre;
+    }
     function lookedAtPiece() {
       ray.setFromCamera(rayMid, camera);
-      ray.far = 16;
+      ray.far = 26;
       const vs = [...pieceVis.values()];
       for (const h of ray.intersectObjects(vs.map((v) => v.group), true)) {
         let o = h.object;
         while (o && !vs.some((v) => v.group === o)) o = o.parent;
         const v = vs.find((x) => x.group === o);
-        if (v && h.point.distanceTo(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z)) < 5) return v.p;
+        if (v && flatFrom(h.point.x, h.point.z) < TAKE_REACH) return v.p;
       }
       return null;
+    }
+    // every piece within reach, by how far from the middle of the view it is (radians)
+    function removeCandidates() {
+      camera.getWorldDirection(camFwd);
+      const out = [];
+      for (const v of pieceVis.values()) {
+        const c = pieceCentre(v);
+        if (flatFrom(c.x, c.z) > TAKE_REACH) continue;
+        toPiece.copy(c).sub(camera.position).normalize();
+        out.push({ p: v.p, ang: Math.acos(Math.max(-1, Math.min(1, toPiece.dot(camFwd)))) });
+      }
+      return out.sort((a, b) => a.ang - b.ang);
+    }
+    function aimPiece() {
+      const pin = building.pinned;
+      if (pin) {
+        const v = pieceVis.get(pin.p.id);
+        const turned = Math.abs(Math.atan2(Math.sin(player.facingYaw - pin.yaw), Math.cos(player.facingYaw - pin.yaw))) > 0.6 || Math.abs(camYawNow() - pin.cam) > 0.6;
+        if (v && !turned && flatFrom(pin.x, pin.z) < 1.5 && flatFrom(pieceCentre(v).x, pieceCentre(v).z) < TAKE_REACH) return pin.p;
+        building.pinned = null;
+      }
+      const hit = lookedAtPiece();
+      if (hit) return hit;
+      const c = removeCandidates();
+      return c.length && c[0].ang < TAKE_CONE ? c[0].p : null;
+    }
+    function camYawNow() { camera.getWorldDirection(camFwd); return Math.atan2(camFwd.x, camFwd.z); }
+    function nextPiece() {
+      if (!building) return;
+      if (!building.remove) { building.remove = true; renderBuildBar(); }
+      const c = removeCandidates();
+      if (!c.length) { toast('Nothing you built is within reach.'); return; }
+      const cur = building.spot && building.spot.id !== undefined ? building.spot : null;
+      const i = c.findIndex((x) => x.p === cur);
+      building.pinned = { p: c[(i + 1) % c.length].p, yaw: player.facingYaw, cam: camYawNow(), x: player.position.x, z: player.position.z };
+      ghostKey = '';
     }
     function buildHere() {
       if (!building) return;
@@ -5904,6 +5976,7 @@ varying vec3 vDetailPos;
         builds.events.length = 0;
         if (why) { toast(why); return; }
         removePieceVis(p);
+        building.pinned = null;
         toast(`Taken down: ${BU.costText(p.type)} back in your bag.`);
       } else {
         const p = builds.place(building.spot, inventory);
@@ -5919,7 +5992,8 @@ varying vec3 vDetailPos;
     }
     $('build-btn').addEventListener('click', (e) => { setBuild(!building); e.currentTarget.blur(); });
     $('build-turn').addEventListener('click', (e) => { if (building) building.turn++; e.currentTarget.blur(); });
-    $('build-remove').addEventListener('click', (e) => { if (building) { building.remove = !building.remove; renderBuildBar(); } e.currentTarget.blur(); });
+    $('build-remove').addEventListener('click', (e) => { if (building) { building.remove = !building.remove; building.pinned = null; renderBuildBar(); } e.currentTarget.blur(); });
+    $('build-next').addEventListener('click', (e) => { nextPiece(); e.currentTarget.blur(); });
     $('build-place').addEventListener('click', (e) => { buildHere(); e.currentTarget.blur(); });
     $('build-done').addEventListener('click', (e) => { setBuild(false); e.currentTarget.blur(); });
     // keys while the hammer is out (the rest of the keys work as always)
@@ -5928,7 +6002,8 @@ varying vec3 vDetailPos;
       const k = /^(Digit|Numpad)([1-9])$/.exec(code);
       if (k && BU.ORDER[+k[2] - 1]) { pickPiece(BU.ORDER[+k[2] - 1]); return true; }
       if (code === 'KeyQ' || code === 'KeyE') { building.turn += code === 'KeyE' ? 1 : 3; return true; }
-      if (code === 'KeyX') { building.remove = !building.remove; renderBuildBar(); return true; }
+      if (code === 'KeyX') { building.remove = !building.remove; building.pinned = null; renderBuildBar(); return true; }
+      if (code === 'Tab') { nextPiece(); return true; }                          // (round 23: the next piece near you)
       if (code === 'Enter' || code === 'NumpadEnter') { buildHere(); return true; }
       if (code === 'Escape' || code === 'KeyB') { setBuild(false); return true; }
       return false;
@@ -7104,7 +7179,7 @@ varying vec3 vDetailPos;
       }
       if (GAME_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
-      if (buildKey(e.code)) { if (e.code === 'Enter') e.preventDefault(); return; }       // (round 16: the hammer is out)
+      if (buildKey(e.code)) { if (e.code === 'Enter' || e.code === 'Tab') e.preventDefault(); return; }       // (round 16: the hammer is out)
       input.keys.add(e.code);
       if (e.code === 'Space') input.jumpQueued = true;
       if (e.code === 'KeyQ' || e.code === 'KeyE') input.dashQueued = true;
@@ -7423,7 +7498,8 @@ varying vec3 vDetailPos;
       const b = bossActive && !bossActive.dead ? bossActive : null;
       bossBar.hidden = !b;
       if (b) {
-        bossName.textContent = b.name;
+        const bk = (b.level ? b.level + ':' + progress.level : '') + '|' + b.name;
+        if (bossName.dataset.k !== bk) { bossName.dataset.k = bk; bossName.innerHTML = levelChip(b.level) + escapeHtml(b.name); }
         const info = bossInfo(b);
         const stateHtml = (info.mechanic ? IC.mechanic(info.mechanic) : '') + `<span>${info.label}</span>`;
         if (bossState.innerHTML !== stateHtml) bossState.innerHTML = stateHtml;
@@ -7442,7 +7518,8 @@ varying vec3 vDetailPos;
       const t = pc.target === b ? null : pc.target;     // the boss has his own bar
       targetFrame.hidden = !t;
       if (t) {
-        targetName.textContent = t.level ? `${t.name} · level ${t.level}` : t.name;
+        const tk = (t.level && !t.isDummy ? t.level + ':' + progress.level : '') + '|' + t.name;
+        if (targetName.dataset.k !== tk) { targetName.dataset.k = tk; targetName.innerHTML = (t.level && !t.isDummy ? levelChip(t.level) : '') + escapeHtml(t.name); }
         const lk = !t.wild && CD.enemies[t.id] && CD.enemies[t.id].look ? lookOf(t.id) : null;
         const face = portraitOf(MODEL.portraitForNpc[t.id] || (lk ? MODEL.portraitFor[lk.base] : undefined));
         if (targetFace.dataset.src !== face) { targetFace.dataset.src = face; targetFace.src = face; targetFace.hidden = !face; }
