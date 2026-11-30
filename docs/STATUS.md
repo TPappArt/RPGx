@@ -34,6 +34,28 @@ The Lab is one page you play in a browser (computer or phone). As of round 21b (
 - **Gathering and building:** trees, rocks and ore veins; walls, doors, roofs, crates; tools in the starting bag.
 - **Saves:** three save slots in the browser, one menu at the top left.
 
+## Round 22 (2026-11-30): the map, the trees, respawns, an art and speed pass
+Owner (2026-11-29): "map on mobile upright cant see the close button. shpuld be able to zoom in on the map, blue quest
+givers should be blue on the map some tree texture normals are inverted respawn mobs that died after a while. if already
+implemented respawn faster a bit. do a general art direction pass se whsts missing optimise update details".
+- **World map:** on an upright phone it is a sheet over the whole screen with its close button always at the top (the
+  card used to run off the right edge). It opens filling the screen round you. **Zoom** with the wheel, a pinch, + and -
+  (buttons and keys), drag to look round, and a button for where you are; zoomed in, the rivers and roads are drawn
+  sharp; the scale bar fits the zoom.
+- **Bounty givers' blue !** on the world map and the minimap, as over their heads (gold ! for quests).
+- **Inside-out shapes fixed:** the crowns of the trees you can fell, the gathering rocks and ore were built with their
+  faces the wrong way round (`build.js` `blob`), and so were the roofs you build.
+- **Respawns a third quicker:** creatures 200-240 s (were 300-360), Shardlings 400, the Shardmantis 600; bandits 280 s
+  (was 420); bosses as they were. Still only once you are away.
+- **Art pass:** nobody walks in their underwear: empty chest, legs and boots slots show plain clothes (a linen tunic, in a
+  townsperson's own colour, wool trousers, leather boots). Rocky ground follows the land's slope, not single triangles;
+  the ground's texture is chosen per 4 m square. On an upright phone the minimap is smaller and beside your frame.
+- **Speed:** the land's trees and rocks no longer all draw into the shadow (only those within 36 m, 30 on a phone, do);
+  past 195 m (150) two trees in five. With shadows counted, 40-55% fewer triangles a frame (e.g. a forest camp 1.41 M to
+  0.82 M, Greyspine 1.02 M to 0.60 M); draw calls about the same (290-490 with shadows).
+- Not done, for later (see the session note): cooler distance colour, the map picture's baked-in names, shorelines and
+  road edges, the ranged beasts' own models, fewer small separate meshes (draw calls).
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -44,7 +66,8 @@ The Lab is one page you play in a browser (computer or phone). As of round 21b (
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of the 2026-11-30 round: the world map on an upright phone (close button, zoom), quest givers on the
-   map, the trees, foes coming back, the art pass.
+0. Owner playtest of round 22 (2026-11-30): open the world map on a phone held upright: the close button top right;
+   pinch to zoom, drag, the target button. Blue ! bounties on the map. Fell a tree near a town: its crown is lit right.
+   A new character wears plain clothes. Kill a pack, walk 50 m off and come back after 3-4 minutes.
 1. Rebuild the lost tests for the systems that change next (one at a time, as each system is touched).
 2. When the owner asks: rebuild the Godot game from the Lab.
