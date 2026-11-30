@@ -6729,8 +6729,19 @@ varying vec3 vDetailPos;
         if (ctx || !cfg.on) return;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
-        try { ctx = new AC(); } catch (e) { return; }
-        bus.master = ctx.createGain(); bus.master.connect(ctx.destination);
+        // (round 27b, owner on the Android app: "sound is buzzing as well artifacty"): on a phone the sound gets a bigger
+        // buffer (no gaps while the page is busy drawing), a limiter (many sounds at once never clip) and nothing under
+        // 90 Hz (a phone's speaker cannot play it and buzzes trying); the music's echo is a cheap one there (music.js)
+        const phone = touchMode || ('ontouchstart' in window) || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
+        try { ctx = new AC(phone ? { latencyHint: 'playback' } : undefined); } catch (e) { try { ctx = new AC(); } catch (e2) { return; } }
+        bus.master = ctx.createGain();
+        {
+          const lim = ctx.createDynamicsCompressor();
+          lim.threshold.value = -12; lim.knee.value = 8; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.25;
+          bus.master.connect(lim);
+          if (phone) { const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = 0.7; lim.connect(hp); hp.connect(ctx.destination); }
+          else lim.connect(ctx.destination);
+        }
         for (const [k] of SOUND_GROUPS.slice(1)) { bus[k] = ctx.createGain(); bus[k].connect(bus.master); }
         bus.wind = ctx.createGain(); bus.wind.gain.value = 0; bus.wind.connect(bus.world);
         applyVolumes();
@@ -6742,7 +6753,7 @@ varying vec3 vDetailPos;
         const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 420; band.Q.value = 0.6;
         src.connect(band); band.connect(bus.wind);
         src.start();
-        try { music = new MU.Player(ctx, bus.music); } catch (e) { music = null; }
+        try { music = new MU.Player(ctx, bus.music, { light: phone }); } catch (e) { music = null; }
       }
       // volume curve: the slider is linear, ears are not
       function applyVolumes() {

@@ -62,6 +62,17 @@ this"
   `build_apk.py` stops with a message if that ever comes back. Checked with aapt2 (package, Android 7 to 14, the screen)
   and the signer's verify (v2 and v3 signatures, aligned).
 
+## Fixes after the owner played the app (18:32, "the game loads slightly lower than the screen, bottom cuts out. sound is buzzing as well artifacty")
+- **Cut off at the bottom:** the page keeps a phone's notch and home bar out with padding at the top and bottom of the
+  frame, but the game was still the whole screen's height, so it was pushed down by the notch's height and its bottom
+  went off the screen. Now the game is the height that is left (`#app` in page.html); the side spacing also keeps clear
+  of a notch at the side (`--edge`). The app itself no longer draws into the notch area (Android: `never`).
+- **Buzzing sound:** on a phone the sound now gets a bigger buffer (`latencyHint: 'playback'`, so it does not run dry
+  while the page is busy drawing), a limiter on everything (many sounds at once never clip), nothing under 90 Hz (a phone's
+  speaker cannot play it and buzzes trying), and the music's echo is two short fed-back delays instead of a 2.6 s stereo
+  convolution (too heavy for a phone's sound thread). Computers keep the full echo, with the limiter too.
+- The app is now version 28 ("Lab round 27b"): it installs over the first one.
+
 ## Known issues / not done yet
 - The name and the logo are proposals; the logo is made by a script, so a new name is a quick change.
 - The app shows the Lab page (with the Lab's tools); a store build would hide them and need a real signing key.

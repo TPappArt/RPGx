@@ -146,13 +146,26 @@
   // ------------------------------------------------------------------ the player (a browser only)
   class Player {
     // ctx: an AudioContext; out: where the music goes (Settings → Sound → Music)
-    constructor(ctx, out) {
+    // light (round 27b): a phone: the echo is two short delays fed back through a soft filter, not a convolution (a 2.6 s
+    // stereo convolution is heavy work for a phone's sound thread; when it falls behind, the sound crackles and buzzes)
+    constructor(ctx, out, { light = false } = {}) {
       this.ctx = ctx;
       this.out = out;
       this.playing = [];                          // [{id, theme, gain, next, bar, round, tune}]
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      if (light) {
+        this.reverb = ctx.createGain();
+        this.wet = ctx.createGain(); this.wet.gain.value = 0.32;
+        for (const [time, back] of [[0.113, 0.38], [0.171, 0.33]]) {
+          const dl = ctx.createDelay(1), lp = ctx.createBiquadFilter(), fb = ctx.createGain();
+          dl.delayTime.value = time; lp.type = 'lowpass'; lp.frequency.value = 2400; fb.gain.value = back;
+          this.reverb.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.wet);
+        }
+        this.wet.connect(out);
+        return;
+      }
       // a hall's echo, made up: two seconds and a half of fading noise
       this.reverb = ctx.createConvolver();
       const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate);

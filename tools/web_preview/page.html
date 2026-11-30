@@ -31,7 +31,7 @@
   --display: "Cinzel", "Marcellus SC", "Trajan Pro", Georgia, serif;
   --ui: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-  --edge: 16px;
+  --edge: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));       /* (round 27b: clear of a notch at the side) */
   --r: clamp(26px, 8.5vmin, 54px);
   --mm: 128px;                         /* the minimap's size */
   --r-grey: #c9ccd0;
@@ -53,7 +53,11 @@ body {
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
-#app { position: relative; height: 100%; height: 100dvh; overflow: hidden; touch-action: none; overscroll-behavior: none; }
+/* (round 27b, owner: "the game loads slightly lower than the screen, bottom cuts out"): the page's frame keeps the
+   phone's notch and home bar out (padding at the top and bottom, env(safe-area-inset-*)); the game fits the rest,
+   not the whole screen, so nothing is pushed off the bottom. On a computer the insets are 0: the whole window. */
+#app { position: relative; height: 100%; height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden; touch-action: none; overscroll-behavior: none; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
 
 /* ---- top-left: the minimap, where you are, and the menu icons: main menu, Character, Settings ---- */
