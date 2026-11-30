@@ -35,8 +35,9 @@ after a quest. Add more enemy varriety. make building materials cost half the pr
   Ashen Marches; the Ash-Mother, 52).
 - **Quest bosses** are world-boss spots that are only out while their quest is under way (`world.js` `WorldBosses.allow`;
   `quests.js` `onSlay`, goal kind `slay`).
-- **More foes:** three new bands (Wreckers, Poachers, Deserters: cutthroat, archer, brute, chief) in about half the camps of
-  their regions (62 camps), and three new beasts (Ashhound, Bogback, Duskhorn) in 64 packs.
+- **More foes:** three new bands (Wreckers in the Drowned Coast and Reedmere; Poachers in Greyspine, the Crags and the
+  Thornwood; Deserters in the Ochre Wastes, the Sunken Sands and the Ashen Marches: cutthroat, archer, brute, chief) in
+  about half the camps of their regions (62 camps), and three new beasts (Ashhound, Bogback, Duskhorn) in 64 packs.
 - **The watchtower** at the dig camp is half as big again (12 m to the lookout floor, 19 m to the flag) and hollow: the
   painted door is a real doorway (an open door, a wooden frame), a round room with a brazier, a plank stair up round the
   inside wall (one and a half turns, a hand rail on its open side) that comes up through a hatch in the lookout floor, with
@@ -54,7 +55,7 @@ after a quest. Add more enemy varriety. make building materials cost half the pr
   and checks the back wall has no way in. 11 checks, all pass.
 
 ## What to test
-1. Fight anything: a coloured level chip by its name; find something 10+ levels above you (Ashen Marches): a skull.
+1. Fight anything: a coloured level chip by its name; find something 10+ levels above you (the Ashen Marches at a low level): a skull.
 2. Open the bag, click an item: its details show in the column on the right; the bag is not covered.
 3. Build a wall and a roof, switch to taking down: look at the roof (or press Tab / "Next" until it is picked) and press
    "Take down". Costs: a wall is 2 wood now.

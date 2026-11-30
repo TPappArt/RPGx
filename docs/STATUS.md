@@ -93,7 +93,7 @@ epic weapon; unique characters with special quests or bosses; more kinds of foe.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
-0. Owner playtest of round 23 (2026-11-30): a level chip by a foe's name (a skull far north-east); the bag's details
+0. Owner playtest of round 23 (2026-11-30): a level chip by a foe's name (a skull in the Ashen Marches at a low level); the bag's details
    column; take down a built roof (Tab / "Next"); walk in by the watchtower's door, up the stair, out on the lookout; a
    level 10+ character: the path's master in Stillwater, Reedhaven or Silt Landing has a gold !; Wenna Crook by the old
    hill near the dig camp.
