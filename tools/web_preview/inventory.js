@@ -768,14 +768,59 @@
   // What the trader pays for one: a share of the price, more for green and blue pieces.
   const sellPrice = (x) => Math.max(1, Math.floor(priceOf(idOf(x)) * DATA.sell_share * RARITY[rarityOf(x)].price * (1 + UP.price * upOf(x))));
 
-  // `trader`: who sells it (the dig camp's trader unless another is given; round 8: one in each town).
-  function buy(inv, id, trader = DATA.trader) {
+  // Round 24 (owner, 2026-11-30: "too many potions. sellers sell 2 with a recharge timer"): each trader has only
+  // DATA.potion_stock.per_kind of each draught, tonic and brew; each one you buy comes back `restock` seconds after you
+  // bought it. Kept in the save (the times are the clock's, so they run on while the game is closed too).
+  const PS = DATA.potion_stock || null;
+  class ShopStock {
+    constructor() { this.sold = {}; }                      // trader id -> item id -> [when each one was bought, ms]
+    limited(id) { return !!PS && !!itemOf(id) && itemOf(id).kind === 'consumable'; }
+    _recent(traderId, id, now) {
+      const T = this.sold[traderId], L = T && T[id];
+      if (!L) return [];
+      const keep = L.filter((t) => now - t < PS.restock * 1000);
+      if (keep.length !== L.length) { if (keep.length) T[id] = keep; else delete T[id]; }
+      return keep;
+    }
+    // How many the trader has now (Infinity: not a potion, no limit).
+    left(traderId, id, now = Date.now()) { return this.limited(id) ? Math.max(0, PS.per_kind - this._recent(traderId, id, now).length) : Infinity; }
+    // Seconds until the next one is back (0: none is on its way).
+    nextIn(traderId, id, now = Date.now()) {
+      const L = this.limited(id) ? this._recent(traderId, id, now) : [];
+      return L.length ? Math.max(0, Math.ceil((Math.min(...L) + PS.restock * 1000 - now) / 1000)) : 0;
+    }
+    take(traderId, id, now = Date.now()) {
+      if (!this.limited(id)) return;
+      ((this.sold[traderId] = this.sold[traderId] || {})[id] = this.sold[traderId][id] || []).push(now);
+    }
+    save(now = Date.now()) {
+      const out = {};
+      for (const t of Object.keys(this.sold)) for (const id of Object.keys(this.sold[t])) {
+        const L = this._recent(t, id, now);
+        if (L.length) (out[t] = out[t] || {})[id] = L.slice();
+      }
+      return out;
+    }
+    static load(saved) {
+      const s = new ShopStock();
+      if (saved && typeof saved === 'object') for (const [t, ids] of Object.entries(saved)) for (const [id, L] of Object.entries(ids || {})) {
+        if (Array.isArray(L)) (s.sold[t] = s.sold[t] || {})[id] = L.filter((v) => typeof v === 'number').slice(0, PS ? PS.per_kind : 0);
+      }
+      return s;
+    }
+  }
+
+  // `trader`: who sells it (the dig camp's trader unless another is given; round 8: one in each town). `stock`: the
+  // traders' draughts (ShopStock), `traderId` the trader's own id in it.
+  function buy(inv, id, trader = DATA.trader, stock = null, traderId = 'home', now = Date.now()) {
     if (!trader.stock.includes(id)) return 'unknown';
     if (itemOf(id).kind === 'tool' && inv.count(id)) return 'have';         // (round 16: one of each tool is all you need)
+    if (stock && stock.left(traderId, id, now) <= 0) return 'out';
     const price = priceOf(id);
     if (inv.coins < price) return 'coins';
     if (!inv.add(id, 1)) { inv.events.pop(); return 'full'; }
     inv.coins -= price;
+    if (stock) stock.take(traderId, id, now);
     inv.events.push({ type: 'buy', id, price });
     return 'ok';
   }
@@ -835,7 +880,7 @@
   }
 
   const api = { Inventory, Pickups, rollLoot, rollMod, lootTableFor, lootFor, upStats, statsOf, upgradeCost, classAllows, buy, sell, priceOf, sellPrice, PICK_RANGE, ITEMS, SLOTS,
-    rollShopBlue, buyOffer,
+    rollShopBlue, buyOffer, ShopStock,
     idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxInventory = api;

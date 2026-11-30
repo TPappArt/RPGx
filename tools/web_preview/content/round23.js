@@ -40,6 +40,8 @@ for (const [i, sp] of Object.entries(before.pockets || {})) { const pk = D.world
 for (const k of Object.keys(D.enemies)) if (isOurs(k) || /^(wrecker|poacher|deserter)_/.test(k)) delete D.enemies[k];
 for (const k of ['ashhound', 'bogback', 'duskhorn']) { delete D.wildlife[k]; delete D.progression.kill_xp[k]; delete D.levels.wild[k]; }
 for (const k of Object.keys(D.progression.kill_xp)) if (isOurs(k) || /^(wrecker|poacher|deserter)_/.test(k)) delete D.progression.kill_xp[k];
+for (const k of Object.keys(D.loot_for_enemy)) if (isOurs(k) || /^(wrecker|poacher|deserter)_/.test(k)) delete D.loot_for_enemy[k];
+for (const k of Object.keys(D.loot)) if (isOurs(k)) delete D.loot[k];
 const record = { camps: {}, pockets: {} };
 
 // a little seeded randomness, so a run gives the same world every time
@@ -115,6 +117,8 @@ for (const [band, B] of Object.entries(BANDS)) {
     delete e.boss; delete e.moves;
     D.enemies[`${band}_${role}`] = e;
     D.progression.kill_xp[`${band}_${role}`] = D.progression.kill_xp[`${B.from}_${role}`] || 40;
+    // (round 24 fix: what they drop, as the band they are made from; without it they dropped nothing)
+    if (D.loot_for_enemy[`${B.from}_${role}`]) D.loot_for_enemy[`${band}_${role}`] = D.loot_for_enemy[`${B.from}_${role}`];
   }
   // about half of the camps in the band's regions are theirs now
   D.world.camps.forEach((cp, i) => {
@@ -191,6 +195,10 @@ function wildGiver(id, name, title, look, nearId) {
 // ------------------------------------------------------------------ bosses that wait for their quest
 // person bosses: a band leader's numbers, their own look, moves from today's kinds; creature bosses: a copy of one of
 // today's under another name
+// what a quest boss in person drops (round 24 fix: they dropped nothing): coins, a weapon, a draught, maybe a brew
+D.loot.r23_boss = { coins: [90, 150], tier: 'world_boss', boss: true, items: [
+  { weapon_of: ['dagger', 'sword', 'axe', 'mace', 'spear', 'hammer', 'wand', 'bow', 'staff', 'crossbow'], chance: 1 },
+  { item: 'healing_draught', chance: 1, count: [1, 1] }, { item: 'swiftwind_brew', chance: 0.5, count: [1, 1] }] };
 function personBoss(id, { name, title, race, gender, skin, weapon, armour, cloth, faction, lines, moves2, hint, blurb }) {
   const e = JSON.parse(JSON.stringify(D.enemies[`${faction}_chief`] || D.enemies.sandscar_chief));
   Object.assign(e, { name, race, weapon, group: faction, role: 'chief', boss: true, max_health: 2600, level: 10, help_radius: 30 });
@@ -201,7 +209,7 @@ function personBoss(id, { name, title, race, gender, skin, weapon, armour, cloth
   const sweep = { kind: 'cone', name: 'Sweeping Blow', range: 5.0, angle: 110, windup: 0.8, damage: 32, knockback: 3.0, every: 7.0, fx: 'stone' };
   const quake = { kind: 'ring', name: 'Ground Breaker', radius: 5.5, windup: 1.1, damage: 44, knockback: 4.5, every: 10.0, range: 7.0 };
   D.bosses[id] = {
-    body: 'person', enemy: id, name, title, faction, level: 10, wake_in: 2.0, blurb,
+    body: 'person', enemy: id, name, title, faction, level: 10, wake_in: 2.0, blurb, loot: 'r23_boss',
     lines: Object.assign({ call: `${name} shouts for help!`, rage: `${name} stops talking and fights harder.`, reset: `${name} lets you go, for now.`, down: `${name} falls.`, hint }, lines),
     phases: [
       { at: 1.0, moves: [sweep, Object.assign({}, quake, { every: 12.0 })] },

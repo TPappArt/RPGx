@@ -2627,6 +2627,24 @@ varying vec3 vDetailPos;
     onPanelOpen.bag = () => { if (dropMode) setDropMode(false); renderBag(); };   // the bag always opens without Drop on
     let shopTab = 'buy';
     let shopTrader = null;                 // the trader you are talking to (round 8: one in each town)
+    // Round 24 (owner: "too many potions. sellers sell 2 with a recharge timer"): how many draughts each trader has left
+    // (inventory.js ShopStock; kept in the save)
+    let shopStock = new INV.ShopStock();
+    const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    // While the shop is open: the "back in" times count down; when one is back, the list is drawn again.
+    setInterval(() => {
+      if (shopEl.hidden || shopTab !== 'buy') return;
+      const T = shopTrader || traderOf.get(traderActor) || TRADER, tid = T.id || 'home';
+      for (const el of $('wares').querySelectorAll('[data-back]')) {
+        const id = el.dataset.back, left = shopStock.left(tid, id), next = shopStock.nextIn(tid, id);
+        if (left !== +el.dataset.left) { renderShop(); return; }
+        if (next) el.textContent = stockText(left, next);
+      }
+    }, 1000);
+    function stockText(left, next) {
+      const PS = CD.potion_stock;
+      return left ? `${left} of ${PS.per_kind} in stock` + (next ? ` · one more in ${mmss(next)}` : '') : `Sold out · one back in ${mmss(next)}`;
+    }
     // Round 20 (owner, 2026-11-05: "Each of them from time to time will sell a random blue item which changes from time to
     // time and it is in the shop 10% of the time. Does not need to keep consistency but needs to stay in the shop while you
     // are near"): coming within shop_blue.near m of a shopkeeper rolls whether they have a blue piece on offer this time
@@ -2742,17 +2760,27 @@ varying vec3 vDetailPos;
           r.querySelector('span').addEventListener('click', show);
           list.appendChild(r);
         }
+        const tid = T.id || 'home';
         for (const id of T.stock) {
           if (!inventory.allowed(id)) continue;             // (round 14b: only what your path can use)
-          const price = INV.priceOf(id);
-          row(id, price, 'Buy', () => {
-            const r = INV.buy(inventory, id, T);
+          const price = INV.priceOf(id), limited = shopStock.limited(id), left = shopStock.left(tid, id);
+          row(id, price, limited && !left ? 'Sold out' : 'Buy', () => {
+            const r = INV.buy(inventory, id, T, shopStock, tid);
             if (r === 'coins') toast('Not enough coins.');
             else if (r === 'full') toast('Your bag is full.');
+            else if (r === 'out') toast(`${T.name} has no more ${itemName(id)} for now: one is back in ${mmss(shopStock.nextIn(tid, id))}.`);
             else if (r === 'have') toast(`You already carry a ${itemName(id)}: it never wears out.`);
             else { toast(`Bought ${itemName(id)} for ${price} coins.${TOOL_HINT[id] ? ' ' + TOOL_HINT[id] : ''}`); sound.coin(); }
             afterInventory();
-          }, inventory.coins >= price);
+          }, inventory.coins >= price && left > 0);
+          if (limited) {
+            // round 24: how many are left, and when the next is back
+            const note = document.createElement('small');
+            note.className = 'cost' + (left ? '' : ' short');
+            note.dataset.back = id; note.dataset.left = String(left);
+            note.textContent = stockText(left, shopStock.nextIn(tid, id));
+            list.lastChild.querySelector('span').appendChild(note);
+          }
         }
       } else {
         if (!inventory.bag.length && !inventory.mats.length) list.innerHTML = '<p>Your bags are empty. Bring pelts, horns and plates from the wilds.</p>';
@@ -6764,7 +6792,7 @@ varying vec3 vDetailPos;
         pos: [round2(p.x), round2(p.y), round2(p.z)], yaw: round2(player.facingYaw), played: Math.round(played), world: pickups.state(),
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
         gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
-        story: story.save() };
+        story: story.save(), shop: shopStock.save() };            // round 24: the draughts you bought from each trader
     }
     function saveGame() {
       if (mode !== 'play' || !activeSlot || playerCombat.dead) return false;
@@ -6802,6 +6830,7 @@ varying vec3 vDetailPos;
       stopGather(); setBuild(false); closeCrate();
       gather = BU.Nodes.load(data.gather);
       builds = BU.Builds.load(data.builds);
+      shopStock = INV.ShopStock.load(data.shop);
       refreshNodes(); rebuildPieces();
       worldBosses.load(data.worldBosses);
       for (const cmd of (story.load(data.story), story.update(0, { inDungeon: true }))) storyDo(cmd);    // (round 14: the scenes' people go)
@@ -7712,6 +7741,8 @@ varying vec3 vDetailPos;
         setLevel: (n) => { progress.level = n; afterInventory(); },
         // round 22: the world map's view
         wm: () => ({ open: !wmEl.hidden, zoom: +wmZoom.toFixed(2), cx: wmCx === null ? null : Math.round(wmCx), cz: wmCz === null ? null : Math.round(wmCz), w: wmCanvas.width, h: wmCanvas.height }),
+        shopStock: (tid, id) => ({ left: shopStock.left(tid, id), next: shopStock.nextIn(tid, id), saved: shopStock.save() }),
+        traderPos: () => (traderActor ? [traderActor.ch.position.x, traderActor.ch.position.y, traderActor.ch.position.z] : null),
         openShopOf: (id) => { for (const [, T] of traderOf) if (T.id === id) { shopTrader = T; setShop(true); return true; } return false; },
       };
     }
