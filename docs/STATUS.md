@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-11-30 by claude
+**Last updated:** 2026-11-30 by claude (round 27)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -161,11 +161,28 @@ of creature models "mix and match. replace some of the current repetitive ones .
 - Content scripts `content/capitals26.js`, `ancients26.js`, `bestiary26.js`, `story26.js` (order in the session note);
   test `tests/story26.js` (37); browser check `check_round26.py`.
 
+## Round 27 (2026-11-30): a name and a logo, a high-end look, the loading map, an Android app
+Owner (2026-11-30): "ok ui pass. rejig stuff to look more high end. loading screen needs to be a nice map and
+animqtion,we need a game name and a logo. ispired from new games wow combined with mu qnd gta?. also give me an apk for
+this"
+- **Name (proposed): WAKELANDS, The Returning Kingdom**, with a carved-gold logo (a ring of the Ancients' marks round a door
+  ajar, a crown) and an app icon. The repo and code keep "RPGx" for now.
+- **Loading screen:** the Frontier painted from its land, drifting; the twelve regions named; the story's road drawing
+  itself from the dig camp to the Sealed Rift; crowns over the capitals, the Rift's light, clouds and embers.
+- **The look:** gilt frames on every window, gold buttons, a double gold ring round your face, glossy bars, a gilt minimap
+  ring, gold-rimmed ability sockets; big centred titles for regions, capitals and finished quests; a dark ribbon for
+  messages. Fonts are inside the page.
+- **Android app:** `tools/android/build_apk.py` makes Wakelands-Lab.apk (the offline page in a full-screen WebView; back
+  is Esc; saves on the phone; builds install over each other).
+- `art/` (logo, icon, map makers), `fonts/`; browser check `check_round27.py`.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
   places, foes and traders) and `tools/web_preview/data/*.json` (models, the land, creatures, detail).
 - `python3 tools/web_preview/build.py --offline` puts the page together into `tools/web_preview/build/`.
+- `python3 tools/android/build_apk.py <tools folder>` then makes the Android app from the offline page (see the top of that
+  file for the two tools to download).
 - `python3 tools/web_preview/check_page.py` (and `--phone`, `--upright`) plays it in a real browser and reports errors and
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
@@ -176,6 +193,8 @@ of creature models "mix and match. replace some of the current repetitive ones .
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 27: the loading screen and start menu, the new frames and titles, and the APK on the phone.
+   Is "Wakelands" the name? (The logo is a script: a new name is quick.)
 0. Owner playtest of round 26: Lab → Travel → The main story → step 16 (the Caretaker), then play on or start at 21, 26
    or 30; Tidemark and Brightwater; Ancients who talk; the new creatures in the Hollow Vale or the Sunken Sands.
 1. The owner's choice for the raid bosses' models (the Sealed Rift's guardians, a new raid, or world bosses), then place

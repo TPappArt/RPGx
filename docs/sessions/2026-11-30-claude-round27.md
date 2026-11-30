@@ -1,0 +1,67 @@
+# Session 2026-11-30 — Round 27: a name and a logo, a high-end look, the loading map, an Android app
+
+## What changed
+Owner (2026-11-30, 17:45): "ok ui pass. rejig stuff to look more high end. loading screen needs to be a nice map and
+animqtion,we need a game name and a logo. ispired from new games wow combined with mu qnd gta?. also give me an apk for
+this"
+
+- **Name (a proposal): WAKELANDS, The Returning Kingdom.** The land itself is waking (the Ancients' cities rising, the
+  "waking ground" of the first act); a short place-name title like MU or San Andreas, with the world overview's own name
+  "The Returning Kingdom" under it. The page is now called "Wakelands Lab". A real check of the name (trademarks, stores)
+  is needed before any release.
+- **Logo** (`art/make_logo.py`): carved gold capitals with a bevel, a dark rim and a faint teal glow, the W and the S
+  bigger (an MMO's silhouette); above them a ring of the Ancients' marks round a pointed door standing ajar with light in
+  the gap, a small crown over it (the Returning Kingdom), a few glints (MU); "The Returning Kingdom" on a dark gilt plate.
+  The app's icon is the ring, the door and the crown on a dark faceted tile with a gilt edge.
+- **Loading screen:** the Frontier painted from its own land (`art/make_vista.py`: heights lit from the north-west, each
+  kind of land its colour, woods, snow on the peaks, lakes and the sea, the coast) drifts slowly; the twelve regions'
+  names and levels fade in; the story's road draws itself in gold from the dig camp past Stillwater, Tidemark, the Crags,
+  Cinderhold, the Sands, Brightwater and the black stone to the Sealed Rift, its places lighting up as it passes; the
+  two capitals have pulsing crowns, the Rift a violet light; clouds pass, embers rise; the logo above, a gilt bar, the
+  status and a tip below. The same picture is behind the waystone and dungeon travel screen.
+- **The look:** every window (menus, bag, talents, the map, conversations, the save slots, the ability bar) wears one gilt
+  frame with faceted corners; buttons are dark stone with a gilt edge, the main one polished gold; your face sits in a
+  double gold ring with your level on a gold facet; glossy life, enemy and boss bars, a glowing teal experience bar; a
+  gilt ring round the minimap with north as a gold facet; ability sockets with gold rims (the fourth glows); titles in
+  Cinzel (carved Roman capitals), the rest in Barlow. Messages are a dark ribbon across the bottom with gold rules.
+- **Big titles (GTA's mission text):** coming into a region or a capital shows its name large in gold in the middle of the
+  view, its levels and a line about it, for about four seconds (was a message at the bottom); finishing a quest shows
+  "Quest complete" and its name.
+- **Fonts inside the page** (`fonts/`, cut down from Google Fonts, Open Font License): no font server, so it looks the same
+  offline and in the app.
+- **The Android app** (`tools/android/`): Wakelands-Lab.apk, about 3.6 MB. One screen showing the whole offline game, full
+  screen, the screen kept awake, turning with the phone; the back button is the game's Esc (it never closes the app);
+  sound and timers stop while it is in the background; saves stay on the phone. Android 7 and newer. Signed with a debug
+  key that is the same for every build, so a newer one installs over an older one and keeps the saves (a store release
+  needs a real key).
+- Lab → Travel: "The loading screen" (now shown 9 s, long enough to see the road), "A region's title", "Quest complete
+  title".
+
+## How it is made
+- `art/make_logo.py` (SVG photographed by the browser; logo.webp in the page, logo.png, icon-48 to 512),
+  `art/make_vista.py` (vista.webp, vista.json: the picture's edges in metres). `fonts/make_fonts.py` (from a checkout of
+  github.com/google/fonts). `build.py` puts the fonts and the pictures into the page.
+- The app is built without the Android SDK (it cannot be downloaded here): `tools/android/app/` holds the manifest, the
+  name and theme, and the screen written in smali (Android's own assembly); `tools/android/build_apk.py` puts the offline
+  page and the icons in, builds it with apktool and signs it with uber-apk-signer (both from GitHub releases, not kept in
+  git).
+- Tests: `check_round27.py` (the name, the pictures, the fonts with no font server, the frame, a region's title on
+  arriving, Quest complete, the titles inside a phone's screen sideways and upright). `check_page.py` ×3,
+  `sweep_check.py`, `check_round25.py`, `check_round26.py` and the node tests still pass.
+
+## What to test
+1. Open the Lab page: the loading screen (the map, the road, the logo); the start menu.
+2. Walk into another region: its name in gold in the middle. Finish a quest: "Quest complete".
+3. Open the bag, the talents, the map, a conversation: the frames and buttons.
+4. On the phone: install Wakelands-Lab.apk (allow installs from your browser or files app when Android asks), play a few
+   minutes; press back (the menu opens and closes); switch away and back; check it is cooler on Battery saver.
+
+## Known issues / not done yet
+- The name and the logo are proposals; the logo is made by a script, so a new name is a quick change.
+- The app shows the Lab page (with the Lab's tools); a store build would hide them and need a real signing key.
+- The path cards keep their old copper ribbon.
+
+## Files touched
+`tools/web_preview/page.html`, `app.js`, `build.py`, `art/` (new: make_logo.py, make_vista.py, logo.webp, logo.png,
+icon-*.png, vista.webp, vista.json), `fonts/` (new), `check_round27.py` (new); `tools/android/` (new); `.gitignore`;
+`docs/STATUS.md`, `docs/decisions.md`, `docs/board.md`, this note.

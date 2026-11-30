@@ -2276,6 +2276,23 @@ varying vec3 vDetailPos;
     }
     syncProgress();
     // After experience or stats change: level-up moments, stats into combat, the HUD, save.
+    // Round 27 (owner: "rejig stuff to look more high end ... wow combined with mu and gta"): a region or a capital
+    // you come into, and a quest you finish, get a big title in the middle of the view for a few seconds (the toast
+    // stays for everything else).
+    let zoneTimer = 0, questBannerTimer = 0;
+    function zoneBanner(name, sub, line) {
+      const el = $('zone-banner');
+      $('zone-name').textContent = name; $('zone-sub').textContent = sub || ''; $('zone-line').textContent = line || '';
+      el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+      clearTimeout(zoneTimer); zoneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('on'); }, 4700);
+      logEvent('place', `${name}: ${sub || ''}`);
+    }
+    function questBanner(q) {
+      const el = $('quest-banner');
+      $('qb-name').textContent = q.name;
+      el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+      clearTimeout(questBannerTimer); questBannerTimer = setTimeout(() => { el.hidden = true; el.classList.remove('on'); }, 3500);
+    }
     const levelupEl = $('levelup');
     let levelupTimer = 0;
     function showLevelUp(level, talent) {
@@ -3393,7 +3410,7 @@ varying vec3 vDetailPos;
           // (round 26: some goals end on a sight: a card over the land, once)
           if (q.card_ready && !story.flags.has('card:' + ev.id)) { story.flags.add('card:' + ev.id); setTimeout(() => { closeDialog(); showOpening(q.card_ready); }, 600); }
         }
-        if (ev.what === 'done') { toast(`Quest complete: ${q.name}`); sound.quest(true); }
+        if (ev.what === 'done') { questBanner(q); sound.quest(true); }
         logEvent('quest', `${ev.what}: ${q.name} (${ev.id})`);
         if (ev.what === 'follow') toast(`${q.goal.person.name.split(' ')[0]} follows you: lead the way to ${WD.place(q.goal.to).name}.`);
       }
@@ -6579,11 +6596,12 @@ varying vec3 vDetailPos;
         if (ev.what === 'found') {
           const pl = ev.place;
           if (pl.territory) toast(`${pl.name}: ${pl.blurb}`);                // (round 19: whose ground you walked onto)
+          else if (pl.capital) zoneBanner(pl.name, pl.title || 'A capital', 'It is on your map (M).');       // (round 27)
           else toast(`Found: ${pl.name}${pl.levels ? ` (levels ${pl.levels.join('-')})` : ''}. It is on your map (M).`);
           sound.quest(false);
         } else if (ev.what === 'area') {
           cw.respawnPoint = landRespawn(player.position);
-          if (ev.area) setTimeout(() => toast(`${ev.area.name}: levels ${ev.area.levels.join(' to ')}. ${ev.area.blurb}`), 300);
+          if (ev.area) setTimeout(() => zoneBanner(ev.area.name, `Levels ${ev.area.levels.join(' to ')}`, ev.area.blurb), 300);
         }
       }
       atlas.events.length = 0;
@@ -7361,6 +7379,13 @@ varying vec3 vDetailPos;
       for (const { n, data } of saves.list()) cardSlots.appendChild(slotCard(n, data));
     }
     onPanelOpen.settings = () => { if (PANELS.settings.tab === 'saves') renderMenu(); };
+    // (round 27) the logo and the painted Frontier are in the page once, on the loading screen; the start menu and the
+    // travel screen show the same pictures
+    {
+      const logo = document.querySelector('#loading .ld-logo'), map = document.querySelector('#loading .ld-map');
+      if (logo && $('menu-logo')) $('menu-logo').src = logo.src;
+      if (map) $('travel').style.backgroundImage = `url("${map.src}")`;
+    }
     function openMenu() {
       if (mode === 'play') saveGame();
       if (!$('path-pick').hidden) closePathPick();        // (round 20: from the path cards back to the menu)
@@ -7576,8 +7601,11 @@ varying vec3 vDetailPos;
       e.currentTarget.blur();
       const el = $('loading');
       el.hidden = false; el.classList.remove('gone');
-      setTimeout(() => { el.classList.add('gone'); setTimeout(() => { el.hidden = true; }, 650); }, 3500);
+      setTimeout(() => { el.classList.add('gone'); setTimeout(() => { el.hidden = true; }, 700); }, 9000);       // (round 27: long enough to see the road drawn)
     });
+    $('lab-zone-title').addEventListener('click', (e) => { e.currentTarget.blur(); if (narrow()) openPanel(null); const a = WD.areaAt(player.position.x, player.position.z) || WD.AREAS[0];
+      zoneBanner(a.name, `Levels ${a.levels.join(' to ')}`, a.blurb); });
+    $('lab-quest-title').addEventListener('click', (e) => { e.currentTarget.blur(); if (narrow()) openPanel(null); questBanner(CD.quests.story_19); });
 
     function beginGame() {
       if (mode !== 'create') return;
@@ -8238,11 +8266,14 @@ varying vec3 vDetailPos;
           people: [...areaPeople.keys()].filter((k) => k.startsWith('st26_') || k.startsWith('anc26_') || k.startsWith('cap26_')), toast: $('toast').textContent,
           shake: +shake.toFixed(3), tremorLeft: +tremorLeft.toFixed(2), log: gameLog.slice(-6).map((e) => e.kind + ': ' + e.text),
           marks: [...document.querySelectorAll('.qmark.story')].length, stage: STY.stageOf(mainDone()), done: mainDone().size }),
+        // round 27: the big titles, as the page shows them
+        banner: (kind) => { if (kind === 'quest') questBanner(CD.quests.story_19); else zoneBanner('The Drowned Coast', 'Levels 26 to 33', WD.AREAS.find((a) => a.id === 'drowned_coast').blurb); return true; },
         storyStep: (id) => { $('story-pick').value = id; $('story-go').click(); return questLog.stage(id); },
         finishActive: () => { for (const [id, q] of Object.entries(CD.quests)) if (questLog.stage(id) === 'active') {
           const g = q.goal; for (let n = 0; n < (g.count || 1) && questLog.stage(id) === 'active'; n++) {
             if (g.kind === 'reach') questLog.onReach(g.place); else if (g.kind === 'clear') questLog.onClear(g.dungeon);
             else if (g.kind === 'defeat') questLog.onDefeat(g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } });
+            else if (g.kind === 'find') questLog.onFind(id);
           } } afterQuest(); return questLog.tracked().map((t) => t.id + ':' + (t.ready ? 'ready' : 'active')); },
         talkTo: (gid) => { openDialog(gid); return !dialogEl.hidden; },
         setMeter: (v) => { story.meter = v; return story.leaning(); },

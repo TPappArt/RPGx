@@ -22,6 +22,11 @@ THREE_CDN = '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/t
 THREE_LOCAL = HERE / "vendor" / "three.min.js"
 
 
+def _b64(path):
+    import base64
+    return base64.b64encode(pathlib.Path(path).read_bytes()).decode()
+
+
 def _inline_js(text):
     # a script's text must not close its own tag early
     return text.replace("</script", "<\\/script")
@@ -43,6 +48,14 @@ def build(offline=False):
         return m.group(0)
 
     html = re.sub(r"<script([^>]*)></script>", script, page)
+    # (round 27) the fonts and the pictures (art/*.webp, *.png) go inside the page as data
+    FONTS = [("Cinzel", "cinzel.woff", "400 900"), ("Barlow Semi Condensed", "barlow-500.woff", "500"),
+             ("Barlow Semi Condensed", "barlow-600.woff", "600"), ("Barlow Semi Condensed", "barlow-700.woff", "700"),
+             ("JetBrains Mono", "mono-500.woff", "500")]
+    faces = "".join(f'@font-face{{font-family:"{fam}";src:url(data:font/woff;base64,{_b64(HERE / "fonts" / f)}) format("woff");'
+                    f'font-weight:{w};font-style:normal;font-display:block}}' for fam, f, w in FONTS)
+    html = html.replace("<style data-fonts></style>", "<style>" + faces + "</style>")
+    html = re.sub(r'src="(art/[\w.-]+\.(webp|png))"', lambda m: f'src="data:image/{m.group(2)};base64,{_b64(HERE / m.group(1))}"', html)
     OUT.mkdir(exist_ok=True)
     (OUT / "rpgx_movement_lab.html").write_text(html, encoding="utf-8")
     print(f"build/rpgx_movement_lab.html  {len(html.encode('utf-8')) // 1024} KB")

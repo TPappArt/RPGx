@@ -6,6 +6,29 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-11-30 — A proposed name and logo (Wakelands), one gilt look for the interface, the fonts inside the page, an Android app of the Lab (Lab round 27)
+- **Why:** owner (2026-11-30): "ok ui pass. rejig stuff to look more high end. loading screen needs to be a nice map and
+  animqtion,we need a game name and a logo. ispired from new games wow combined with mu qnd gta?. also give me an apk for
+  this".
+- **Decided:**
+  - **Name, proposed:** WAKELANDS, with the world overview's "The Returning Kingdom" as its subtitle. The repo, the
+    folders and the code keep "RPGx" (a rename of those is a separate, later step). The page is called "Wakelands Lab".
+  - **Look:** one gilt frame with faceted corners for every window, gold bevel buttons, a dark ribbon for messages, big
+    centred titles for regions, capitals and finished quests; titles in Cinzel, the rest in Barlow Semi Condensed. The
+    facets tie the gold to the game's low-poly look.
+  - **Fonts and pictures inside the page** (no font server): the app has no network, and the page then looks the same
+    everywhere.
+  - **Loading screen:** a map painted from the land itself (not a hand-drawn picture), so it follows the world as it
+    changes; run `art/make_vista.py` again after the land changes.
+  - **Android app:** a WebView showing the offline page, built with apktool and smali (the Android SDK cannot be fetched
+    here) and signed with uber-apk-signer's fixed debug key, so builds install over each other and keep the saves.
+    Package `com.wakelands.lab`. Not for a store: that needs a real key, made then and kept out of git.
+- **Alternatives considered:** other names (Realmwake, Ancients' Wake, The Returning Kingdom alone); a hand-lettered
+  faceted wordmark (the font gives cleaner letters; the facets went into the frames instead); the existing world-map
+  picture for the loading screen (its small labels and icons are busy at that size); Capacitor or Bubblewrap for the app
+  (both need the Android SDK); a random signing key kept only here (it would be lost with the workspace, and the next
+  build could not install over the last).
+
 ## 2026-11-30 — The main story to step 30; the hidden meter moved by choices; two capitals; the Ancients and nine creature packs in the world (Lab round 26)
 - **Why:** owner (2026-11-30): "quests need some urgency to them. the main story line. build more of ghe story into the
   main questline. create a capital city from one of the lvl 20+ settlements. and ond from a lvl 40 +. Think stormwind

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 27: the Android app of the Lab. One screen: a WebView with the whole game in it (assets/index.html, the offline
+     page), full screen, kept awake while it is up. Rotates with the phone; the game lays itself out for both ways. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.wakelands.lab">
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+        android:hardwareAccelerated="true" android:largeHeap="true" android:allowBackup="true" android:theme="@style/Wakelands">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:screenOrientation="sensor"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
