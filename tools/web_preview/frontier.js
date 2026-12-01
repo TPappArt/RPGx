@@ -17,7 +17,8 @@
 //   Land.ribbons(i, j)    the roads and rivers through it, as strips laid on the ground
 //   Land.props(i, j)      the trees, bushes and rocks on it (always the same ones), and which are solid
 //   Land.segmentAt(x, z)  which of the twelve regions a point is in (-1 out at sea)
-//   Land.deepSea(x, z)    too far out to wade (you turn back)
+//   Land.deepSea(x, z)    too far out to wade (you turn back); round 30: any deep water, a lake's or the sea's
+//   Land.depthAt(x, z)    round 30: how deep the water is there (0 on dry land): the shore is shallow, further out deep
 //   Land.barrierAt(x, z)  round 20: how far into a natural barrier (thicket, hedge, bog, deadfall, ridge) {depth, b}
 // Positions are the Lab's: the Frontier's middle is at `offset` (far past the dungeons).
 // No rendering here: run `node tools/web_preview/test_frontier.js`.
@@ -27,7 +28,12 @@
   const CHUNK = 128;              // metres of ground built (and drawn) as one piece (round 17b: was 64; fewer, bigger pieces: fewer draws)
   const WADE = 1.0;               // water is never deeper than this in the Lab for now: you wade
   const PAD_FADE = 12;            // metres over which a pad blends back into the land
-  const DEEP_M = 60;              // sea this far all round is too deep to wade
+  const DEEP_M = 60;              // sea this far all round is too deep to wade (before round 30's depths)
+  // Round 30 (owner, 2026-12-01: "water bodies have a shore deep whater inaccessible"): content/water30.js gives each
+  // water corner a depth (terrain.depth, decimetres): a shallow shore ~16 m wide, then a drop to ~3.8 m. You can't go
+  // deeper than DEEP_AT; the bottom follows the depth from SHALLOW_TOP down.
+  const DEEP_AT = 1.25;
+  const SHALLOW_TOP = 1.05;
   const ROCK_SLOPE = 0.78;        // steeper than this (normal's y) shows bare rock
   const LAYER = { grass: 1, dirt: 2, sand: 3, rock: 4 };         // textures.py LAYERS
   const BIOME_LAYER = { desert: 'sand', mountain: 'rock', crags: 'rock', badlands: 'dirt', shattered: 'rock', blight: 'dirt', ruins: 'dirt', moor: 'grass' };
@@ -122,6 +128,13 @@
       this.flags = b64(T.flags);
       this.biomes = T.biomes;
       this.levels = T.lakes;
+      // round 30: the water's depth at each corner (null in an older world: wading depth everywhere, deep far out at sea)
+      this.depth = null;
+      if (T.depth) {
+        const db = b64(T.depth);
+        this.depth = new Float32Array(n);
+        for (let k = 0; k < n; k++) this.depth[k] = db[k] / 10;
+      }
       // per corner: how bumpy, how much field / foul land / salt / grove (blended between corners)
       this.rough = new Float32Array(n);
       this.mix = { fields: new Float32Array(n), foul: new Float32Array(n), salt: new Float32Array(n), grove: new Float32Array(n), road: new Float32Array(n) };
@@ -272,7 +285,16 @@
     segment(x, z) { const s = this.segmentAt(x, z); return s >= 0 ? this.segments[s] || null : null; }
     waterAt(x, z) { const v = this.wl[this._corner(x, z)]; return Number.isNaN(v) ? null : v; }
     inHub(x, z, pad = 0) { return !!this.hub && Math.hypot(x - this.hub[0], z - this.hub[1]) < this.hub[2] + pad; }
-    deepSea(x, z) { return !this.inside(x, z) || this.deep[this._corner(x, z)] === 1; }
+    deepSea(x, z) {
+      if (!this.inside(x, z)) return true;
+      if (!this.depth) return this.deep[this._corner(x, z)] === 1;
+      return this.waterAt(x, z) !== null && this._blend(this.depth, x, z) > DEEP_AT;
+    }
+    // round 30: the water's depth at (x, z): 0 on dry land (between corners, blended: the shore slopes in)
+    depthAt(x, z) {
+      if (!this.inside(x, z) || this.waterAt(x, z) === null) return 0;
+      return this.depth ? this._blend(this.depth, x, z) : WADE;
+    }
     // the pad (y, how much of it: 1 on it, fading to 0 at its edge) under (x, z), or null
     // (round 26: a pad whose height is 'clear' only keeps the land's own trees and rocks off, as over a city on a slope;
     // it does not level anything: `clearToo` asks for those as well)
@@ -308,7 +330,13 @@
       const p = this.pad(x, z);
       if (p) y += (p.y - y) * p.t;
       const wl = this.waterAt(x, z);
-      if (wl !== null && y < wl - WADE) y = wl - WADE;
+      if (wl !== null && !this.depth && y < wl - WADE) y = wl - WADE;
+      else if (wl !== null && this.depth) {
+        // round 30: the shore never deeper than its depth; further out the bottom drops to the deep water's depth
+        const dep = Math.max(0.15, this._blend(this.depth, x, z)), floor = wl - dep;
+        const lifted = Math.max(y, floor), t = smooth((dep - SHALLOW_TOP) / 0.8);
+        y = lifted + (floor - lifted) * t;
+      }
       return y;
     }
     // the height at a corner of the drawn grid (kept for a while: everything asks the same corners)
@@ -428,7 +456,7 @@
       lay[t] = layer;
     }
 
-    // Water in chunk (ci, cj): one square per water corner in it ([x, z, size, level]).
+    // Water in chunk (ci, cj): one square per water corner in it ([x, z, size, level, depth]).
     water(ci, cj) {
       const out = [], X0 = this.x0 + ci * CHUNK, Z0 = this.z0 + cj * CHUNK;
       const i0 = Math.ceil((X0 - this.x0) / this.cell - 1e-9), i1 = Math.ceil((X0 + CHUNK - this.x0) / this.cell - 1e-9);
@@ -436,7 +464,7 @@
       for (let j = j0; j < j1 && j <= this.nz; j++) {
         for (let i = i0; i < i1 && i <= this.nx; i++) {
           const v = this.wl[j * (this.nx + 1) + i];
-          if (!Number.isNaN(v)) out.push([this.x0 + i * this.cell, this.z0 + j * this.cell, this.cell * 1.02, v]);
+          if (!Number.isNaN(v)) out.push([this.x0 + i * this.cell, this.z0 + j * this.cell, this.cell * 1.02, v, this.depth ? this.depth[j * (this.nx + 1) + i] : WADE]);
         }
       }
       return out;
@@ -592,7 +620,7 @@
     at(x, z) { return this.land.inside(x, z) ? this.land.at(x, z) : (this.base ? this.base.at(x, z) : null); }
   }
 
-  const api = { Land, Composite, STEP, CHUNK, WADE, SHAPES, TREE, WOODS, ROCKY, BAR_LAYERS, noise, hash2, field };
+  const api = { Land, Composite, STEP, CHUNK, WADE, DEEP_AT, SHAPES, TREE, WOODS, ROCKY, BAR_LAYERS, noise, hash2, field };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxFrontier = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -75,6 +75,18 @@
 
   // ------------------------------------------------------------- found places and tracking
 
+  // Round 30 (owner, 2026-12-01: "put fog of war on the map, just let it peak through the map a bit without any points"):
+  // the Frontier in FOG.cell m squares; a square is seen once you have been within FOG.see m of it. The world map covers
+  // the rest in a fog (app.js) and shows no marks under it. Saved with the atlas, one bit a square.
+  const FOG = (() => {
+    const sg = (W.frontier || {}).segs;
+    if (!sg) return null;
+    const cell = 32, w = sg.nx * sg.cell, h = sg.nz * sg.cell;
+    return { x0: sg.x0, z0: sg.z0, cell, nx: Math.ceil(w / cell), nz: Math.ceil(h / cell), see: 140 };
+  })();
+  const b64of = (bytes) => { let s = ''; for (const v of bytes) s += String.fromCharCode(v); return typeof btoa === 'function' ? btoa(s) : Buffer.from(s, 'binary').toString('base64'); };
+  const bytesOfB64 = (str) => { const s = typeof atob === 'function' ? atob(str) : Buffer.from(str, 'base64').toString('binary'); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+
   class Atlas {
     constructor() {
       this.found = new Set(PLACES.filter((p) => p.known).map((p) => p.id));
@@ -86,6 +98,51 @@
       this.near = [];                   // ids of the places you are at right now (within their finding distance)
       this.events = [];                 // {type: 'atlas', what: 'found' | 'area', place?, area?}
       this._t = 0;
+      // round 30: the fog of war: the squares you have seen (a new game sees round the places it knows)
+      this.fog = FOG ? new Uint8Array(Math.ceil((FOG.nx * FOG.nz) / 8)) : null;
+      this.fogRev = 0;                  // goes up whenever more is seen (the map redraws its fog)
+      for (const p of PLACES) if (this.found.has(p.id)) this.reveal(p.pos[0], p.pos[1], Math.max(FOG ? FOG.see : 0, (p.discover || 0) * 1.5));
+    }
+
+    // round 30: see the squares within r m of (x, z); true if any was new
+    reveal(x, z, r = FOG ? FOG.see : 0) {
+      if (!this.fog) return false;
+      const c = FOG.cell, i0 = Math.max(0, Math.floor((x - r - FOG.x0) / c)), i1 = Math.min(FOG.nx - 1, Math.floor((x + r - FOG.x0) / c));
+      const j0 = Math.max(0, Math.floor((z - r - FOG.z0) / c)), j1 = Math.min(FOG.nz - 1, Math.floor((z + r - FOG.z0) / c));
+      let fresh = false;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          if (Math.hypot(FOG.x0 + (i + 0.5) * c - x, FOG.z0 + (j + 0.5) * c - z) > r + c * 0.5) continue;
+          const k = j * FOG.nx + i;
+          if (this.fog[k >> 3] & (1 << (k & 7))) continue;
+          this.fog[k >> 3] |= 1 << (k & 7);
+          fresh = true;
+        }
+      }
+      if (fresh) this.fogRev++;
+      return fresh;
+    }
+    // round 30: has the square at (x, z) been seen? (anywhere off the Frontier's grid: yes)
+    seen(x, z) {
+      if (!this.fog) return true;
+      const i = Math.floor((x - FOG.x0) / FOG.cell), j = Math.floor((z - FOG.z0) / FOG.cell);
+      if (i < 0 || j < 0 || i >= FOG.nx || j >= FOG.nz) return true;
+      const k = j * FOG.nx + i;
+      return !!(this.fog[k >> 3] & (1 << (k & 7)));
+    }
+    // round 30: how much of the Frontier you have seen (0..1)
+    seenShare() {
+      if (!this.fog) return 1;
+      let n = 0;
+      for (let k = 0; k < FOG.nx * FOG.nz; k++) if (this.fog[k >> 3] & (1 << (k & 7))) n++;
+      return n / (FOG.nx * FOG.nz);
+    }
+    // round 30 (the Lab): see everything, or nothing but round the dig camp
+    clearFog(all) {
+      if (!this.fog) return;
+      this.fog.fill(all ? 255 : 0);
+      if (!all) for (const p of PLACES) if (p.known) this.reveal(p.pos[0], p.pos[1], Math.max(FOG.see, (p.discover || 0) * 1.5));
+      this.fogRev++;
     }
 
     // Call often (it checks four times a second): finds places as you come near and notes the area.
@@ -94,6 +151,7 @@
       if (this._t > 0) return;
       this._t = 0.25;
       this.near = [];
+      this.reveal(pos.x, pos.z);                      // (round 30: the fog clears round you)
       for (const p of PLACES) {
         if (Math.hypot(pos.x - p.pos[0], pos.z - p.pos[1]) >= (p.discover || p.r + 18)) continue;
         this.near.push(p.id);
@@ -124,7 +182,7 @@
     track(id) { this.tracked = id || null; }
     isTracked(id) { return this.tracked === id; }
 
-    save() { return { found: [...this.found], areas: [...this.areas], tracked: this.tracked, stones: [...this.stones] }; }
+    save() { return { found: [...this.found], areas: [...this.areas], tracked: this.tracked, stones: [...this.stones], fog: this.fog ? b64of(this.fog) : undefined }; }
 
     static load(saved) {
       const a = new Atlas();
@@ -132,8 +190,16 @@
       for (const id of Array.isArray(saved.found) ? saved.found : []) if (BY_ID.has(id)) a.found.add(id);
       for (const id of Array.isArray(saved.areas) ? saved.areas : []) if (AREAS.some((x) => x.id === id)) a.areas.add(id);
       const t = saved.tracked;
-      if (typeof t === 'string' && (BY_ID.has(t) || t.startsWith('quest:') || (t.startsWith('ws:') && STONE_BY_ID.has(t.slice(3))))) a.tracked = t;
+      if (typeof t === 'string' && (BY_ID.has(t) || t.startsWith('quest:') || t.startsWith('giver:') || (t.startsWith('ws:') && STONE_BY_ID.has(t.slice(3))))) a.tracked = t;
       for (const id of Array.isArray(saved.stones) ? saved.stones : []) if (STONE_BY_ID.has(id)) a.stones.add(id);
+      // round 30: the fog as saved; a save from before it sees round every place found and every stone touched
+      let fog = null;
+      try { fog = typeof saved.fog === 'string' && a.fog ? bytesOfB64(saved.fog) : null; } catch (e) { fog = null; }
+      if (fog && fog.length === a.fog.length) a.fog.set(fog);
+      else if (a.fog) {
+        for (const p of PLACES) if (a.found.has(p.id)) a.reveal(p.pos[0], p.pos[1], Math.max(FOG.see, (p.discover || 0) * 1.5));
+        for (const s of STONES) if (a.stones.has(s.id)) a.reveal(s.pos[0], s.pos[1], FOG.see);
+      }
       return a;
     }
   }
@@ -399,7 +465,7 @@
   }
   const stone = (id) => STONE_BY_ID.get(id) || null;
 
-  const api = { Atlas, Camps, WorldBosses, areaAt, placeAt, place, targetOf, questSpot, npcsNear, AREAS, PLACES, W,
+  const api = { Atlas, FOG, Camps, WorldBosses, areaAt, placeAt, place, targetOf, questSpot, npcsNear, AREAS, PLACES, W,
     STONES, stone, stoneNear, travelBlock, arrival, STONE_REACH };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxWorld = api;

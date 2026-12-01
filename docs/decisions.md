@@ -6,6 +6,24 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-01 — The map shows what you need, under a fog of war; water has shores and deep water you can't enter (round 30)
+- **Why:** owner (2026-12-01, 10:57): "show on map cities, travel stones, dungeons and quests you already took, and where
+  to go. put fog of war on the map, just let it peak through the map a bit without any points. water bodies have a shore
+  deep whater inaccessible. Add ruins poking out here and there in the water bodies".
+- **Decided:**
+  - The map's picture is repainted from the land with no names or icons baked in (the old one had every name and level
+    painted on it, so it could not hide anything or change). Names and marks are drawn live.
+  - By default the Frontier's map shows towns, castles, waystones and dungeons (in land you have seen), your quests'
+    goals and Where to go; the rest (camps, ruins, lairs, territories, quests on offer) behind "Show everything".
+  - Fog of war over land you have not been within 140 m of; no marks under it, except your quests' goals and Where to go
+    (a quest giver told you where; without them you could not follow a quest into new land). Region names and levels are
+    always shown (they frame the map; levels coloured by how they fit you).
+  - Water: a wading shore ~16 m wide, then deep water (~3.8 m) you can't enter, darker. Anything you need to reach counts
+    as shore, so it is never in deep water and never cut off. Ruins stand only in deep water (looked at, not climbed).
+- **Alternatives considered:** swimming (needs new animation and rules; the owner asked for "inaccessible"); hiding
+  region names under the fog too (then Where to go's "head for the Thornwood" points into a blank); fog that hides your
+  quests' goals (you could not follow a quest into new land).
+
 ## 2026-12-01 — A bar for each path (Fury, Focus, Arcana) that pays for abilities; hit-stop; stagger and finishers (round 29)
 - **Why:** owner (2026-12-01, 04:13), from the combat ideas offered after "the combat also feels a bit meh. ideas?":
   "furry weight finishers sounds good what about rangers?"

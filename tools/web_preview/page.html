@@ -125,6 +125,14 @@ body {
 .wm-head .x-close { margin-left: auto; flex: none; }
 .wm-switch { flex: none; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.28); color: var(--brass); font: 600 13px/1 var(--ui); cursor: pointer; }
 .wm-switch:hover, .wm-switch:focus-visible { color: var(--text); border-color: var(--brass); }
+/* round 30: "Show everything" on the map, and the Where to go rows */
+.wm-all[aria-pressed="true"] { color: #1a1208; background: linear-gradient(180deg, #ffe2a0, #d9a24e); border-color: #ffe2a0; }
+.wm-list h3 .fit { text-transform: none; letter-spacing: 0.02em; font-weight: 700; }
+.wm-row.go { border-left: 3px solid #ffd36b; background: rgba(255, 211, 107, 0.08); }
+.wm-row.go.level { border-left-color: #a8e890; background: rgba(168, 232, 144, 0.07); }
+.wm-row.go.quests { border-left-color: #fff1c9; background: rgba(255, 241, 201, 0.05); }
+.wm-key { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 8px 2px; font: 600 11px/1.2 var(--ui); color: var(--muted); }
+.wm-key span::before { content: ''; display: inline-block; width: 10px; height: 7px; margin-right: 5px; border-radius: 2px; background: var(--k); vertical-align: 1px; }
 .card {
   position: absolute; background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
@@ -1667,6 +1675,13 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>The map, fog and water (round 30)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab30-clear" title="The fog of war lifts off the whole map">Clear the fog</button>
+        <button class="pick" type="button" id="lab30-fog" title="Forget what you have seen: fog everywhere but round the dig camp (it clears again as you walk)">Fog back</button>
+        <button class="pick" type="button" id="lab30-ruins" title="To the shore by the nearest ruins standing in deep water">Ruins in the water</button>
+        <button class="pick" type="button" id="lab30-map" title="The world map: towns, waystones, dungeons, your quests and Where to go">Open the map</button>
+      </div>
       <h3>Fury, Focus, Arcana and finishers (round 29)</h3>
       <div class="chips">
         <button class="pick" type="button" id="lab29-foes" title="Three Sandscar cutthroats at your level, in front of you, coming for you">Foes to fight</button>
@@ -2017,7 +2032,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 
   <section class="worldmap" id="worldmap" hidden aria-label="World map">
     <div class="wm-inner">
-      <header class="wm-head"><h2 id="wm-title">The world</h2><span class="wm-where" id="wm-where"></span><button class="wm-switch" type="button" id="wm-switch" hidden>Show the Frontier</button><button class="x-close" type="button" id="wm-close" aria-label="Close the map" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <header class="wm-head"><h2 id="wm-title">The world</h2><span class="wm-where" id="wm-where"></span><button class="wm-switch" type="button" id="wm-switch" hidden>Show the Frontier</button><button class="wm-switch wm-all" type="button" id="wm-all" aria-pressed="false" title="Camps, ruins, lairs, territories and quests on offer too">Show everything</button><button class="x-close" type="button" id="wm-close" aria-label="Close the map" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <div class="wm-mapbox">
         <canvas id="wm-canvas" width="900" height="888" aria-label="Map of the whole land, north up"></canvas>
         <div class="wm-zoom" role="group" aria-label="Zoom the map">

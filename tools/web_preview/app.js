@@ -1079,10 +1079,22 @@ varying vec3 vDetailPos;
       chunks: new Map(), queue: [], props: {}, propsDirty: false, parts: WORLD.frontier.parts.map((P) => ({ P, group: null, small: /_camp\d+$|^fr_v_/.test(P.id) })),
       at: 0, look: false, seg: -2, safe: null, fog: null, seaAt: 0,
       waterMat: new THREE.MeshStandardMaterial({ color: srgb([0.30, 0.44, 0.45]), roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.82 }),
+      // round 30: the water coloured by its depth (a light shore, the deep water dark) when the land has depths
+      deepMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.1, transparent: true, opacity: 0.86 }),
       roadMat: new THREE.MeshStandardMaterial({ color: srgb([0.50, 0.42, 0.31]), roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       riverMat: new THREE.MeshStandardMaterial({ color: srgb([0.27, 0.42, 0.45]), roughness: 0.3, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     } : null;
     const frEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    // Round 30: the water's colour by its depth (linear, for vertex colours): green-blue at the shore, the usual mid-way,
+    // a dark blue where it is too deep to wade.
+    const WATER_TINT = [[0.3, srgb([0.40, 0.56, 0.50])], [1.05, srgb([0.29, 0.43, 0.45])], [1.6, srgb([0.18, 0.31, 0.38])], [3.8, srgb([0.10, 0.20, 0.29])]];
+    function waterTint(d) {
+      let a = WATER_TINT[0], b = WATER_TINT[WATER_TINT.length - 1];
+      for (let k = 0; k + 1 < WATER_TINT.length; k++) if (d >= WATER_TINT[k][0] && d <= WATER_TINT[k + 1][0]) { a = WATER_TINT[k]; b = WATER_TINT[k + 1]; break; }
+      if (d < WATER_TINT[0][0]) b = a;
+      const t = b[0] > a[0] ? Math.min(1, Math.max(0, (d - a[0]) / (b[0] - a[0]))) : 0;
+      return [a[1].r + (b[1].r - a[1].r) * t, a[1].g + (b[1].g - a[1].g) * t, a[1].b + (b[1].b - a[1].b) * t];
+    }
     function frMesh(pos, material) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -1101,12 +1113,14 @@ varying vec3 vDetailPos;
       group.add(ground);
       const sq = frontier.water(i, j);
       if (sq.length) {
-        const pos = [];
+        const pos = [], col = [], deep = !!frontier.depth;
         for (const [x, z, size, y] of sq) {
           const h = size / 2;
           pos.push(x - h, y, z - h, x - h, y, z + h, x + h, y, z + h, x - h, y, z - h, x + h, y, z + h, x + h, y, z - h);
+          if (deep) for (let v = pos.length - 18; v < pos.length; v += 3) col.push(...waterTint(frontier.depthAt(pos[v], pos[v + 2]) || 0.3));
         }
-        const m = frMesh(pos, fr.waterMat);
+        const m = frMesh(pos, deep ? fr.deepMat : fr.waterMat);
+        if (deep) m.geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         m.renderOrder = 1;
         group.add(m);
       }
@@ -1142,7 +1156,10 @@ varying vec3 vDetailPos;
           const t = (cj * per + ci) * 2 + k, o = (py * P + px) * 4;
           const x = c.x0 + px * 2 + 1, z = c.z0 + py * 2 + 1, wl = frontier.waterAt(x, z);
           const y = (c.pos[t * 9 + 1] + c.pos[t * 9 + 4] + c.pos[t * 9 + 7]) / 3;
-          if (wl !== null && y < wl) { img.data[o] = 79; img.data[o + 1] = 127; img.data[o + 2] = 136; } else {
+          if (wl !== null && y < wl) {
+            const deepHere = frontier.depth && frontier.deepSea(x, z);           // (round 30: deep water darker)
+            img.data[o] = deepHere ? 44 : 79; img.data[o + 1] = deepHere ? 86 : 127; img.data[o + 2] = deepHere ? 108 : 136;
+          } else {
             img.data[o] = Math.min(255, c.col[t * 3] * 1.18); img.data[o + 1] = Math.min(255, c.col[t * 3 + 1] * 1.18); img.data[o + 2] = Math.min(255, c.col[t * 3 + 2] * 1.18);
           }
           img.data[o + 3] = 255;
@@ -1319,7 +1336,7 @@ varying vec3 vDetailPos;
         player.position.x = fr.safe.x; player.position.z = fr.safe.z;
         player.position.y = Math.max(player.position.y, world.groundY(fr.safe.x, fr.safe.z));
         player.velocity = V.make();
-        if (cw.time > fr.seaAt) { fr.seaAt = cw.time + 6; toast('The sea is too deep to wade any further.'); }
+        if (cw.time > fr.seaAt) { fr.seaAt = cw.time + 6; toast(frontier.depth ? 'The water is too deep to go any further.' : 'The sea is too deep to wade any further.'); }
       } else if (!frontier.deepSea(pl.x, pl.z)) fr.safe = V.copy(pl);
     }
     // the region you are in ({name, levels, ...}) or null
@@ -5531,6 +5548,10 @@ varying vec3 vDetailPos;
         const st = WD.stone(id.slice(3));
         return st ? { x: st.pos[0], z: st.pos[1], label: st.name } : null;
       }
+      if (id.startsWith('giver:')) {                            // round 30: someone to talk to (Where to go)
+        const gid = id.slice(6), g = giverAt(gid);
+        return g ? { x: g.x, z: g.z, label: (CD.quest_givers[gid] || {}).name || 'them' } : null;
+      }
       const p = WD.place(id);
       if (!p) return null;
       const m = p.mouth ? p.mouth.enter : null;
@@ -5755,7 +5776,8 @@ varying vec3 vDetailPos;
       wmEl.classList.toggle('travelling', !!wmFrom);
       $('wm-title').textContent = wmFrom ? 'Waystones' : 'The world';
       $('wm-hint').textContent = wmFrom ? 'Pick a waystone you have touched, on the map or in the list, to travel there. Touch more stones out in the land to travel to them too.'
-        : 'Click a place, on the map or in the list, to track it: a gold marker shows the way. Drag to look round; the wheel or + and \u2212 zoom. Gold ! quests, blue ! bounties. Waystones: touch one (G) to travel.';
+        : 'Click a place, on the map or in the list, to track it: a gold marker shows the way. Gold diamonds: quests you took. Pins: where to go next. Land you have not seen lies under fog. Drag to look round; the wheel or + and \u2212 zoom.';
+      $('wm-all').hidden = !!wmFrom;
       if (open === !wmEl.hidden) { if (open) { drawWorldMap(); renderWorldList(); } return; }
       wmEl.hidden = !open;
       if (open) { openPanel(null); setShop(false); closeDialog(); drawWorldMap(); renderWorldList(); freeMouse(); }
@@ -5786,6 +5808,176 @@ varying vec3 vDetailPos;
       ctx.beginPath(); ctx.moveTo(u - 3.6 * s, v + 6 * s); ctx.lineTo(u - 2.8 * s, v - 6 * s); ctx.lineTo(u + 2.4 * s, v - 7 * s); ctx.lineTo(u + 3.6 * s, v + 6 * s); ctx.closePath();
       ctx.fillStyle = here ? '#fff6e4' : known ? '#7fe3dc' : 'rgba(127, 170, 168, 0.55)'; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = '#0d1d1e'; ctx.stroke();
+    }
+    // ---------------------------------------------------------------- round 30: fog, region levels, where to go
+    // Owner, 2026-12-01: "show on map cities, travel stones, dungeons and quests you already took, and where to go. put fog
+    // of war on the map, just let it peak through the map a bit without any points." The Frontier's map now shows towns and
+    // castles, waystones and dungeons in the land you have seen, your quests' goals, and Where to go; the rest (camps, ruins,
+    // lairs, territories, quests on offer) only with "Show everything". Land you have not seen lies under a fog.
+    let wmAll = false;                                          // "Show everything"
+    const CITY = (pl) => pl.kind === 'town' || pl.kind === 'castle' || !!pl.capital;
+    const fogShown = () => !!(atlas.fog && WD.FOG);
+    // the fog: one pixel a 32 m square, blurred up and given a cloudy grain (made again only when you have seen more)
+    const fogPic = { small: null, big: null, cloud: null, rev: -1, of: null };
+    function fogPicture() {
+      const G = WD.FOG;
+      if (!fogPic.small) {
+        fogPic.small = document.createElement('canvas'); fogPic.small.width = G.nx; fogPic.small.height = G.nz;
+        fogPic.big = document.createElement('canvas'); fogPic.big.width = G.nx * 6; fogPic.big.height = G.nz * 6;
+        // the cloud: soft blotches of lighter and darker mist (always the same)
+        const cl = document.createElement('canvas'); cl.width = fogPic.big.width; cl.height = fogPic.big.height;
+        const c2 = cl.getContext('2d');
+        c2.fillStyle = 'rgba(16, 30, 33, 0.82)'; c2.fillRect(0, 0, cl.width, cl.height);
+        let sd = 30;
+        const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+        for (let k = 0; k < 340; k++) {
+          const x = rnd() * cl.width, y = rnd() * cl.height, r = 14 + rnd() * 46, light = rnd() < 0.5;
+          const g = c2.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, light ? 'rgba(70, 92, 96, 0.16)' : 'rgba(6, 14, 16, 0.14)'); g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          c2.fillStyle = g; c2.beginPath(); c2.arc(x, y, r, 0, Math.PI * 2); c2.fill();
+        }
+        fogPic.cloud = cl;
+      }
+      if (fogPic.rev === atlas.fogRev && fogPic.of === atlas) return fogPic.big;
+      fogPic.rev = atlas.fogRev; fogPic.of = atlas;
+      const sc = fogPic.small.getContext('2d'), img = sc.createImageData(G.nx, G.nz);
+      for (let k = 0; k < G.nx * G.nz; k++) img.data[k * 4 + 3] = atlas.fog[k >> 3] & (1 << (k & 7)) ? 0 : 255;
+      sc.putImageData(img, 0, 0);
+      const bc = fogPic.big.getContext('2d');
+      bc.globalCompositeOperation = 'source-over';
+      bc.clearRect(0, 0, fogPic.big.width, fogPic.big.height);
+      bc.imageSmoothingEnabled = true; bc.imageSmoothingQuality = 'high';
+      try { bc.filter = 'blur(5px)'; } catch (e) { /* (an old browser: a harder edge) */ }
+      bc.drawImage(fogPic.small, 0, 0, fogPic.big.width, fogPic.big.height);
+      try { bc.filter = 'none'; } catch (e) { /* */ }
+      bc.globalCompositeOperation = 'source-in';
+      bc.drawImage(fogPic.cloud, 0, 0);
+      bc.globalCompositeOperation = 'source-over';
+      return fogPic.big;
+    }
+    function drawFog(ctx, at) {
+      if (!fogShown()) return;
+      const G = WD.FOG, pic = fogPicture(), [u0, v0] = at(G.x0, G.z0), [u1, v1] = at(G.x0 + G.nx * G.cell, G.z0 + G.nz * G.cell);
+      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(pic, u0, v0, u1 - u0, v1 - v0); ctx.restore();
+    }
+    // a mark shows on the Frontier's map only in land you have seen
+    const seenOnMap = (x, z) => !fogShown() || atlas.seen(x, z);
+    // how a region's levels sit with yours: [colour, words]
+    function fitOf(levels) {
+      const L = progress.level, [lo, hi] = levels;
+      if (L >= lo && L <= hi) return ['#a8e890', 'fits your level'];
+      if (L < lo) return lo - L <= 3 ? ['#ffd36b', 'a little above you'] : ['#ff8f72', 'too strong for you yet'];
+      return ['#b9b2a4', 'below your level'];
+    }
+    // each region's name goes at its most inland point (the corner furthest from its edge), worked out once
+    let regionSpots = null;
+    function frontierRegionSpots() {
+      if (regionSpots || !frontier) return regionSpots || [];
+      const L = frontier, NX = L.nx + 1, n = NX * (L.nz + 1), d = new Int16Array(n).fill(-1), q = [];
+      const segOf = (k) => L.bs[k] >> 4;
+      for (let k = 0; k < n; k++) {
+        const sg = segOf(k);
+        if (sg === 15) continue;
+        const i = k % NX, j = Math.floor(k / NX);
+        const edge = i === 0 || j === 0 || i === L.nx || j === L.nz || segOf(k - 1) !== sg || segOf(k + 1) !== sg || segOf(k - NX) !== sg || segOf(k + NX) !== sg;
+        if (edge) { d[k] = 0; q.push(k); }
+      }
+      for (let h = 0; h < q.length; h++) {
+        const k = q[h], i = k % NX, j = Math.floor(k / NX);
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, c = j + dj;
+          if (a < 0 || c < 0 || a > L.nx || c > L.nz) continue;
+          const kk = c * NX + a;
+          if (d[kk] < 0 && segOf(kk) === segOf(k)) { d[kk] = d[k] + 1; q.push(kk); }
+        }
+      }
+      const best = {};
+      for (let k = 0; k < n; k++) { const sg = segOf(k); if (sg !== 15 && (!best[sg] || d[k] > best[sg].d)) best[sg] = { d: d[k], k }; }
+      regionSpots = Object.entries(best).map(([sg, b]) => {
+        const seg = L.segments[+sg];
+        return seg ? { id: seg.id, x: L.x0 + (b.k % NX) * L.cell, z: L.z0 + Math.floor(b.k / NX) * L.cell } : null;
+      }).filter(Boolean);
+      return regionSpots;
+    }
+    function drawRegionNames(ctx, at, fs) {
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.globalAlpha = wmZoom >= 3 ? 0.5 : 0.92;
+      const W2 = ctx.canvas.width;
+      for (const sp of frontierRegionSpots()) {
+        const a = WD.AREAS.find((x) => x.id === sp.id);
+        if (!a || !a.levels) continue;
+        const [ink] = fitOf(a.levels);
+        let [u, v] = at(sp.x, sp.z);
+        ctx.font = `400 ${Math.round(16 * fs)}px "Marcellus SC", Georgia, serif`;
+        const half = ctx.measureText(a.name).width / 2 + 6 * fs;
+        if (u < 0 || u > W2 || v < 0 || v > ctx.canvas.height) continue;           // (its middle is off the view: not drawn)
+        u = Math.min(W2 - half, Math.max(half, u));                // (never cut off at the map's edge)
+        ctx.lineWidth = 3.6 * fs; ctx.strokeStyle = 'rgba(9, 18, 18, 0.85)'; ctx.strokeText(a.name, u, v - 7 * fs);
+        ctx.fillStyle = atlas.areas.has(a.id) ? '#f6ecd8' : '#d9c8a8'; ctx.fillText(a.name, u, v - 7 * fs);
+        ctx.font = `700 ${Math.round(12 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`;
+        const line = `levels ${a.levels.join('\u2013')}`;
+        ctx.lineWidth = 3.2 * fs; ctx.strokeText(line, u, v + 8 * fs);
+        ctx.fillStyle = ink; ctx.fillText(line, u, v + 8 * fs);
+      }
+      ctx.restore();
+    }
+    // Where to go: the story's next step, the region that fits your level, quests for your level near you.
+    // [{id (what tracking it follows), kind: 'story' | 'level' | 'quests', title, sub, x, z}]
+    function whereToGo() {
+      const out = [], L = progress.level, pos = player.position;
+      const main = questLog.currentMain();
+      if (main) {
+        const q = CD.quests[main], st = questLog.stage(main);
+        if (st === 'offered') {
+          const g = giverAt(q.giver), who = (CD.quest_givers[q.giver] || {}).name || 'them';
+          if (g) out.push({ id: 'giver:' + q.giver, kind: 'story', title: `Story: ${q.name}`, sub: `Talk to ${who}${q.level && q.level > L + 1 ? ` (best at level ${q.level})` : ''}`, x: g.x, z: g.z });
+        } else {
+          const g = WD.targetOf(q, st, pos, giverAt, questLog.following(main));
+          if (g) out.push({ id: 'quest:' + main, kind: 'story', title: `Story: ${q.name}`, sub: st === 'ready' ? `Go back to ${(CD.quest_givers[QuestLogHandIn(main)] || {}).name || 'them'}` : q.goal.label, x: g.x, z: g.z });
+        }
+      }
+      // the region that fits your level (the newest one you are ready for)
+      const fits = WD.AREAS.filter((a) => a.kind !== 'continent' && a.levels && L >= a.levels[0] && L <= a.levels[1]).sort((a, b) => b.levels[0] - a.levels[0]);
+      if (fits.length && !(fits.length === 1 && WD.areaAt(pos.x, pos.z) === fits[0] && out.length)) {
+        const a = fits[0];
+        const far = (p) => Math.hypot(p.pos[0] - pos.x, p.pos[1] - pos.z) - (p.capital ? 1e5 : 0) - (p.kind === 'town' ? 1e4 : 0);
+        const towns = WD.PLACES.filter((p) => p.area === a.id && CITY(p)).sort((p1, p2) => far(p1) - far(p2));      // (its capital, else its nearest town)
+        const stone = WD.STONES.find((st) => st.area === a.id);
+        const to = towns[0] ? { id: towns[0].id, x: towns[0].pos[0], z: towns[0].pos[1], name: towns[0].name } : stone ? { id: 'ws:' + stone.id, x: stone.pos[0], z: stone.pos[1], name: stone.name } : null;
+        if (to) out.push({ id: to.id, kind: 'level', title: `Fits your level: ${a.name}`, sub: `Levels ${a.levels.join('\u2013')} \u00b7 ${WD.areaAt(pos.x, pos.z) === a ? 'you are here' : 'head for ' + to.name}`, x: to.x, z: to.z });
+      }
+      // quests on offer for your level, the nearest giver
+      let best = null;
+      for (const gid of Object.keys(QUEST_GIVERS)) {
+        if (questLog.marker(gid) !== '!' || questLog.markerKind(gid) === 'bounty' || (main && CD.quests[main].giver === gid)) continue;
+        const q = CD.quests[questLog.questOf(gid)], ga = WD.areaAt(...giverXZ(gid)), lv = q && (q.level || (ga && ga.levels ? ga.levels[0] : 0));
+        if (lv && (lv > L + 2 || lv < L - 6)) continue;
+        const g = giverAt(gid);
+        if (!g) continue;
+        const d = Math.hypot(g.x - pos.x, g.z - pos.z);
+        if (!best || d < best.d) best = { gid, g, d, q };
+      }
+      if (best) {
+        const npc = (WD.W.npcs || []).find((n) => n.id === best.gid), pl = npc && npc.place ? WD.place(npc.place) : null;
+        out.push({ id: 'giver:' + best.gid, kind: 'quests', title: `Quests for your level: ${(CD.quest_givers[best.gid] || {}).name || 'someone'}`, sub: `${pl ? pl.name + ' \u00b7 ' : ''}${Math.round(best.d)} m away`, x: best.g.x, z: best.g.z });
+      }
+      return out;
+    }
+    const giverXZ = (gid) => { const g = giverAt(gid); return g ? [g.x, g.z] : [0, 0]; };
+    const QuestLogHandIn = (id) => CD.quests[id].turn_in || CD.quests[id].giver;
+    // a Where to go pin: a tall gold pin with a star (the story), green (your level) or pale (quests)
+    function drawGoPin(ctx, u, v, fs, kind, tracked) {
+      const col = { story: ['#ffd36b', '#8d5a1d'], level: ['#a8e890', '#2c5a22'], quests: ['#fff1c9', '#6d5634'] }[kind];
+      ctx.save();
+      const t = performance.now() / 1000, r = (11 + Math.sin(t * 3) * 1.5) * fs;
+      if (kind === 'story') drawStarBurst(ctx, u, v - 22 * fs, 18 * fs, [255, 210, 90]);
+      ctx.beginPath(); ctx.ellipse(u, v, 7 * fs, 3 * fs, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0, 0, 0, 0.35)'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(u, v); ctx.lineTo(u - 7 * fs, v - 14 * fs); ctx.arc(u, v - 22 * fs, 9 * fs, Math.PI * 0.8, Math.PI * 0.2); ctx.closePath();
+      ctx.fillStyle = col[0]; ctx.fill(); ctx.lineWidth = 2.2 * fs; ctx.strokeStyle = '#1a1208'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(u, v - 22 * fs, 3.6 * fs, 0, Math.PI * 2); ctx.fillStyle = col[1]; ctx.fill();
+      if (tracked) { ctx.beginPath(); ctx.arc(u, v - 10 * fs, r + 8 * fs, 0, Math.PI * 2); ctx.lineWidth = 2.5 * fs; ctx.strokeStyle = 'rgba(255, 211, 107, 0.9)'; ctx.stroke(); }
+      ctx.restore();
     }
     function drawWorldMap() {
       wmFit();
@@ -5841,17 +6033,23 @@ varying vec3 vDetailPos;
         ctx.fill();
       }
       // round 19: whose ground is whose, in the regions you have been to: bandit holds red, beast grounds amber
-      for (const t of onFrontier ? (WD.W.territories || []) : []) {
-        if (!atlas.areas.has(t.area) || !onMap(t.pos[0], t.pos[1])) continue;
+      for (const t of onFrontier && wmAll ? (WD.W.territories || []) : []) {          // (round 30: only with "Show everything")
+        if (!atlas.areas.has(t.area) || !onMap(t.pos[0], t.pos[1]) || !seenOnMap(t.pos[0], t.pos[1])) continue;
         const [u, v] = at(t.pos[0], t.pos[1]);
         ctx.beginPath(); ctx.arc(u, v, Math.max(6 * fs, t.r * k), 0, Math.PI * 2);
         ctx.fillStyle = t.kind === 'bandit_hold' ? 'rgba(214, 72, 52, 0.28)' : 'rgba(232, 160, 60, 0.24)'; ctx.fill();
         ctx.lineWidth = 1.5; ctx.strokeStyle = t.kind === 'bandit_hold' ? 'rgba(255, 120, 96, 0.8)' : 'rgba(255, 200, 120, 0.75)'; ctx.stroke();
       }
+      // round 30: the fog over land you have not seen, then the regions' names and levels (coloured by how they fit you)
+      if (onFrontier) { drawFog(ctx, at); drawRegionNames(ctx, at, fs); }
       ctx.font = `600 ${Math.round(14 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       for (const pl of WD.PLACES) {
-        if (!atlas.has(pl.id) || !onMap(pl.pos[0], pl.pos[1])) continue;
-        const m2 = pl.mouth ? pl.mouth.enter : null, [u, v] = m2 ? at(m2[0], m2[2]) : at(pl.pos[0], pl.pos[1]);
+        if (!onMap(pl.pos[0], pl.pos[1])) continue;
+        const m2 = pl.mouth ? pl.mouth.enter : null, [px, pz] = m2 ? [m2[0], m2[2]] : [pl.pos[0], pl.pos[1]];
+        // (round 30: on the Frontier, towns, castles and dungeons in land you have seen; the rest only with "Show everything")
+        const main = CITY(pl) || pl.kind === 'dungeon';
+        if (onFrontier ? (!seenOnMap(px, pz) || !(atlas.has(pl.id) || main) || (!main && !wmAll) || pl.kind === 'territory' && !wmAll) : !atlas.has(pl.id)) continue;
+        const [u, v] = at(px, pz);
         if (pl.kind === 'dungeon') drawMouth(ctx, u, v - 3 * fs, 0.75 * fs);
         else if (pl.kind === 'castle') drawCastle(ctx, u, v, fs);          // (round 24: castles)
         else if (pl.capital) drawCapital(ctx, u, v, fs);                     // (round 26: the two capitals, bigger, with a crown)
@@ -5863,19 +6061,25 @@ varying vec3 vDetailPos;
         }
         if (atlas.isTracked(pl.id)) { ctx.beginPath(); ctx.arc(u, v, 12 * fs, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd36b'; ctx.stroke(); }
         const label = pl.territory ? `${pl.name} (${pl.holds})` : pl.name;          // (round 19: what holds a territory)
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(label, u + 9 * fs, v);
-        ctx.fillStyle = '#f1e8d8'; ctx.fillText(label, u + 9 * fs, v);
+        // (round 30: towns always named; dungeons once zoomed in a little; the rest closer in)
+        const named = !onFrontier || CITY(pl) || atlas.isTracked(pl.id) || (pl.kind === 'dungeon' ? wmZoom >= 1.5 : wmZoom >= 2.2);
+        if (named) {
+          ctx.font = CITY(pl) && onFrontier ? `700 ${Math.round((pl.capital ? 15.5 : 14) * fs)}px "Barlow Semi Condensed", Arial, sans-serif` : `600 ${Math.round(13 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`;
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(label, u + 9 * fs, v);
+          ctx.fillStyle = pl.kind === 'dungeon' ? '#f0c9a0' : '#f1e8d8'; ctx.fillText(label, u + 9 * fs, v);
+        }
         wmHit.push({ id: pl.id, u, v });
       }
       // round 15c: the waystones: the ones you touched bright (named when you travel), others once you have been there
       for (const st of WD.STONES) {
         const known = atlas.knowsStone(st.id);
-        if (!known && st.area && !atlas.areas.has(st.area)) continue;
+        if (onFrontier ? !(known || seenOnMap(st.pos[0], st.pos[1])) : (!known && st.area && !atlas.areas.has(st.area))) continue;      // (round 30: in land you have seen)
         if (!onMap(st.pos[0], st.pos[1])) continue;
         const [u, v] = at(st.pos[0], st.pos[1]), here = wmFrom && wmFrom.id === st.id;
         drawStone(ctx, u, v, (wmFrom && known ? 1.25 : 0.95) * fs, known, here);
         if (atlas.isTracked('ws:' + st.id)) { ctx.beginPath(); ctx.arc(u, v, 12 * fs, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd36b'; ctx.stroke(); }
-        if (wmFrom && known) {
+        if ((wmFrom && known) || (!wmFrom && onFrontier && wmZoom >= 2.2)) {
+          ctx.font = `600 ${Math.round(12.5 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`;
           ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(here ? 'You are here' : st.name, u + 9 * fs, v);
           ctx.fillStyle = here ? '#fff6e4' : '#9ff0ea'; ctx.fillText(here ? 'You are here' : st.name, u + 9 * fs, v);
         }
@@ -5883,18 +6087,35 @@ varying vec3 vDetailPos;
       }
       // quest goals and givers with something for you
       ctx.font = `700 ${Math.round(16 * fs)}px "Marcellus SC", Georgia, serif`; ctx.textAlign = 'center';
+      // (round 30: the quests you took show wherever their goal is, fog or not: you were told where to go)
       for (const t of questLog.tracked()) {
         const g = WD.targetOf(CD.quests[t.id], questLog.stage(t.id), player.position, giverAt, questLog.following(t.id));
         if (!g || !onMap(g.x, g.z)) continue;
-        const [u, v] = at(g.x, g.z);
-        drawDiamond(ctx, u, v, (atlas.tracked === 'quest:' + t.id ? 8 : 5.5) * fs);
+        const [u, v] = at(g.x, g.z), mine = atlas.tracked === 'quest:' + t.id;
+        drawDiamond(ctx, u, v, (mine ? 8 : 5.5) * fs);
+        if (mine || wmZoom >= 1.6) {
+          ctx.save(); ctx.font = `600 ${Math.round(12 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(9, 20, 20, 0.9)'; ctx.strokeText(t.name, u + 10 * fs, v); ctx.fillStyle = '#ffe7a6'; ctx.fillText(t.name, u + 10 * fs, v);
+          ctx.restore();
+        }
+        wmHit.push({ id: 'quest:' + t.id, u, v });
       }
       for (const gid of Object.keys(QUEST_GIVERS)) {
         const mk = questLog.marker(gid), g = giverAt(gid);
         if (!g || (mk !== '!' && mk !== '?') || !onMap(g.x, g.z)) continue;
+        if (onFrontier && mk === '!' && (!wmAll || !seenOnMap(g.x, g.z))) continue;     // (round 30: quests on offer: "Show everything")
         const [u, v] = at(g.x, g.z), [ink, edge] = giverInk(gid), star = starOf(gid);
         if (star) drawStarBurst(ctx, u, v - 16 * fs, 15 * fs, star);
         ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.strokeText(mk, u, v - 12 * fs); ctx.fillStyle = ink; ctx.fillText(mk, u, v - 12 * fs);
+      }
+      // round 30: where to go (the story's next step, the region for your level, quests for your level)
+      if (onFrontier && !wmFrom) {
+        for (const w of whereToGo()) {
+          if (!onMap(w.x, w.z)) continue;
+          const [u, v] = at(w.x, w.z);
+          drawGoPin(ctx, u, v, fs * (w.kind === 'story' ? 1 : 0.85), w.kind, atlas.isTracked(w.id));
+          wmHit.push({ id: w.id, u, v: v - 18 * fs });
+        }
       }
       const tt = trackTarget();
       if (tt && onMap(tt.x, tt.z)) { const [u, v] = at(tt.x, tt.z); drawDiamond(ctx, u, v, 9 * fs); }
@@ -5940,6 +6161,19 @@ varying vec3 vDetailPos;
         wmList.appendChild(d);
         return;
       }
+      // round 30: where to go, first
+      if (wmFrontier()) {
+        const go = whereToGo();
+        if (go.length) {
+          const h = document.createElement('h3'); h.textContent = 'Where to go'; wmList.appendChild(h);
+          for (const w of go) { const b = trackButton(w.id, w.title, w.sub); b.classList.add('go', w.kind); wmList.appendChild(b); }
+        }
+        // the key to the regions' level colours on the map
+        const key = document.createElement('div'); key.className = 'wm-key';
+        key.innerHTML = '<span style="--k:#a8e890">fits you</span><span style="--k:#ffd36b">a little above</span><span style="--k:#ff8f72">too strong</span><span style="--k:#b9b2a4">below you</span>';
+        key.title = 'The colour of a region\'s levels on the map';
+        wmList.appendChild(key);
+      }
       const known = WD.STONES.filter((st) => atlas.knowsStone(st.id));
       if (known.length) {
         const h = document.createElement('h3'); h.textContent = 'Waystones'; wmList.appendChild(h);
@@ -5954,13 +6188,16 @@ varying vec3 vDetailPos;
         if (!gr.places.length) continue;
         const h = document.createElement('h3');
         h.textContent = `${gr.name} · levels ${gr.levels.join('-')}`;
+        if (wmFrontier() && gr.levels && gr.places.some((pl) => pl.area)) { const [ink, words] = fitOf(gr.levels); const f = document.createElement('span'); f.className = 'fit'; f.style.color = ink; f.textContent = ` · ${words}`; h.appendChild(f); }
         wmList.appendChild(h);
         if (gr.places.length > 6 || WD.W.frontier) {      // round 17: the Frontier: what you found, and how much more there is
-          const found = gr.places.filter((pl) => atlas.has(pl.id));
+          // (round 30: towns, castles and dungeons; everything else with "Show everything")
+          const found = gr.places.filter((pl) => atlas.has(pl.id) && (wmAll || CITY(pl) || pl.kind === 'dungeon'));
           for (const pl of found) wmList.appendChild(trackButton(pl.id, pl.name, (KIND_NAMES[pl.kind] || '') + (pl.levels ? ` · levels ${pl.levels.join('-')}` : '')));
           const d = document.createElement('div'); d.className = 'wm-row unknown';
-          if (found.length < gr.places.length) {
-            d.textContent = `${gr.places.length - found.length} more place${gr.places.length - found.length === 1 ? '' : 's'} not found yet: go and look.`;
+          const counted = gr.places.filter((pl) => wmAll || CITY(pl) || pl.kind === 'dungeon'), left = counted.length - found.length;
+          if (left > 0) {
+            d.textContent = wmAll ? `${left} more place${left === 1 ? '' : 's'} not found yet: go and look.` : `${left} more town${left === 1 ? '' : 's'}, castle${left === 1 ? '' : 's'} or dungeon${left === 1 ? '' : 's'} not found yet.`;
             wmList.appendChild(d);
           }
           continue;
@@ -6023,6 +6260,12 @@ varying vec3 vDetailPos;
     wmCanvas.addEventListener('pointerup', wmUp);
     wmCanvas.addEventListener('pointercancel', wmUp);
     const wmMid = () => [wmCanvas.width / 2, wmCanvas.height / 2];
+    // round 30: "Show everything": camps, ruins, lairs, territories and quests on offer too (in land you have seen)
+    $('wm-all').addEventListener('click', (e) => {
+      wmAll = !wmAll;
+      e.currentTarget.setAttribute('aria-pressed', String(wmAll));
+      drawWorldMap(); renderWorldList(); e.currentTarget.blur();
+    });
     $('wm-zoom-in').addEventListener('click', (e) => { wmZoomAt(1.6, ...wmMid()); e.currentTarget.blur(); });
     $('wm-zoom-out').addEventListener('click', (e) => { wmZoomAt(1 / 1.6, ...wmMid()); e.currentTarget.blur(); });
     $('wm-zoom-me').addEventListener('click', (e) => {
@@ -7859,6 +8102,38 @@ varying vec3 vDetailPos;
       if (narrow()) openPanel(null);
       toast('Lab: your target reels for 8 seconds. F (or the Finish button) ends it.');
     });
+    // (round 30) the fog, the ruins in the water, the map
+    $('lab30-clear').addEventListener('click', (e) => { e.currentTarget.blur(); atlas.clearFog(true); saveGame(); toast('Lab: the fog has lifted off the whole map.'); });
+    $('lab30-fog').addEventListener('click', (e) => { e.currentTarget.blur(); atlas.clearFog(false); atlas.reveal(player.position.x, player.position.z); saveGame(); toast('Lab: fog everywhere but round the dig camp and here. It clears as you walk.'); });
+    $('lab30-ruins').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const spot = ruinShore(player.position);
+      if (!spot) { toast('Lab: no ruins in this world.'); return; }
+      if (narrow()) openPanel(null);
+      teleport([spot.x, world.groundY(spot.x, spot.z) + 0.1, spot.z], spot.yaw, `Lab: the shore by ${spot.n} ruined stones in the water. Walk out: the water gets too deep.`);
+    });
+    $('lab30-map').addEventListener('click', (e) => { e.currentTarget.blur(); openPanel(null); setWorldMap(true); });
+    // the dry shore nearest a ruin in the water (the nearest ruin to `from`), facing it
+    function ruinShore(from) {
+      if (!frontier) return null;
+      let best = null;
+      for (const P of WORLD.frontier.parts) {
+        if (!P.id.startsWith('ruin30_')) continue;
+        const d = Math.hypot(P.centre[0] - from.x, P.centre[2] - from.z);
+        if (!best || d < best.d) best = { P, d };
+      }
+      if (!best) return null;
+      const [cx, , cz] = best.P.centre;
+      let spot = null;
+      for (let r = 6; r < 120 && !spot; r += 3) {
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+          if (frontier.inside(x, z) && frontier.depthAt(x, z) === 0 && !frontier.deepSea(x, z)) { spot = { x, z, yaw: a + Math.PI }; break; }
+        }
+      }
+      if (spot) spot.n = Object.values(best.P.instances).reduce((n, set) => n + set.n, 0);
+      return spot;
+    }
     // (round 28) gear at your level, Heroic-ready gear, wear, coins, the smith's materials, a mount
     {
       const L = () => progress.level;
@@ -8810,6 +9085,16 @@ varying vec3 vDetailPos;
         foes: (n = 3, id = 'sandscar_cutthroat') => spawnFoes(n, id),
         res: () => ({ kind: playerCombat.resKind, res: Math.round(playerCombat.res), name: playerCombat.resSpec() && playerCombat.resSpec().name }),   // (29)
         setRes: (n) => { playerCombat.res = n; return playerCombat.res; },
+        // round 30: the fog, where to go, the water
+        fog: () => ({ share: +atlas.seenShare().toFixed(4), rev: atlas.fogRev, seen: (x, z) => atlas.seen(x, z) }),
+        seen: (x, z) => atlas.seen(x, z),
+        whereToGo: () => whereToGo().map((w) => ({ id: w.id, kind: w.kind, title: w.title, sub: w.sub, x: Math.round(w.x), z: Math.round(w.z) })),
+        water: (x, z) => (frontier ? { depth: +frontier.depthAt(x, z).toFixed(2), deep: frontier.deepSea(x, z), level: frontier.waterAt(x, z) } : null),
+        ruinShore: () => ruinShore(player.position),
+        ruins: () => WORLD.frontier.parts.filter((P) => P.id.startsWith('ruin30_')).map((P) => ({ id: P.id, x: P.centre[0], z: P.centre[2], built: !!(fr && fr.parts.find((pp) => pp.P === P && pp.group)) })),
+        mapMarks: () => wmHit.map((h) => h.id),
+        tracked: () => atlas.tracked,
+        mapAll: (on) => { wmAll = !!on; $('wm-all').setAttribute('aria-pressed', String(wmAll)); if (!wmEl.hidden) { drawWorldMap(); renderWorldList(); } },
         stagger: (secs = 3) => { const t = playerCombat.target || cw.nearestEnemy(playerCombat, { maxDist: 30 }); if (!t) return null; t.health = Math.max(1, t.maxHealth * 0.2); t.staggerUntil = cw.time + secs; cw.stun(t, secs); return t.name; },
         finish: () => { const t = playerCombat.finishable(); return t ? { r: playerCombat.finish(t), who: t.name } : null; },
         foe: () => { const t = playerCombat.target; return t ? { name: t.name, dead: t.dead, hp: Math.round(t.health), staggered: t.staggered() } : null; },
@@ -8822,7 +9107,7 @@ varying vec3 vDetailPos;
         hurt: (n) => { playerCombat.health = Math.max(1, playerCombat.health - n); return Math.round(playerCombat.health); },   // (27c: a potion to drink)
         view: (turn = 0) => { rig.yaw = player.facingYaw + turn; return true; },
         // round 27: the big titles, as the page shows them
-        banner: (kind) => { if (kind === 'quest') questBanner(CD.quests.story_19); else zoneBanner('The Drowned Coast', 'Levels 26 to 33', WD.AREAS.find((a) => a.id === 'drowned_coast').blurb); return true; },
+        banner: (kind) => { if (kind === 'quest') questBanner(CD.quests.story_19); else { const A = WD.AREAS.find((a) => a.id === 'drowned_coast'); zoneBanner(A.name, `Levels ${A.levels[0]} to ${A.levels[1]}`, A.blurb); } return true; },
         storyStep: (id) => { $('story-pick').value = id; $('story-go').click(); return questLog.stage(id); },
         finishActive: () => { for (const [id, q] of Object.entries(CD.quests)) if (questLog.stage(id) === 'active') {
           const g = q.goal; for (let n = 0; n < (g.count || 1) && questLog.stage(id) === 'active'; n++) {

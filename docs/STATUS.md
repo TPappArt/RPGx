@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-12-01 by claude (round 29)
+**Last updated:** 2026-12-01 by claude (round 30)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -220,6 +220,26 @@ Owner: "furry weight finishers sounds good what about rangers?"
   grows with level; the regions re-ordered into one loop with the story following it; a less cluttered map, region
   chapters, town boards; road events, Rift Trials, new kinds of quest. See `docs/decisions.md`.
 
+## Round 30 (2026-12-01): the map, the fog of war, shores and deep water, ruins in the water
+Owner: "do round 30. show on map cities, travel stones, dungeons and quests you already took, and where to go. put fog of
+war on the map, just let it peak through the map a bit without any points. water bodies have a shore deep whater
+inaccessible. Add ruins poking out here and there in the water bodies".
+- **The map** is a new clean picture of the land (`art/make_map30.py`: land, woods, snow, water by depth, rivers, roads,
+  region borders; no names). Over it the page draws towns, castles, waystones and dungeons in the land you have seen; the
+  goals of the quests you took (gold diamonds, named when zoomed in); **Where to go** pins and a list (the story's next
+  step, the region that fits your level, the nearest quests for your level); each region's name and levels, coloured by
+  how they fit you. Camps, ruins, lairs, territories and quests on offer: only with **Show everything**.
+- **Fog of war:** land you have not been within 140 m of lies under a cloudy fog the map shows faintly through, with no
+  marks in it (your quests' goals and Where to go still show: you were told where). Saved per slot (32 m squares); an
+  older save sees round the places it had found and the stones it had touched.
+- **Water:** every lake and the sea has a wading shore about 16 m wide; past it the bottom drops to about 3.8 m and you
+  can't go further ("The water is too deep to go any further"). Deep water is drawn darker (also on the minimap and the
+  map, with a dotted line where it gets deep). Never deep near a town, camp, person, waystone, chest, quest spot or road;
+  everything can still be walked to (checked). 46 groups of ruins (colonnades, a sunken arch, a tower's top, walls) stand
+  out of the deep water, 25 in the sea and 21 in lakes (`content/water30.js`).
+- Lab → Travel → The map, fog and water (clear the fog, fog back, ruins in the water, open the map). Tests
+  `tests/round30.js`; `check_round30.py`.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -231,19 +251,22 @@ Owner: "furry weight finishers sounds good what about rangers?"
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`. Tests in
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`; then the map's picture,
+  `python3 tools/web_preview/art/make_map30.py` (after `water30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
 - `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
   and a bug sweep through most of the game.
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 30: the map (M): Where to go, the fog clearing as you walk, Show everything; Lab → Travel → The
+   map, fog and water → Ruins in the water, then walk out until it is too deep.
 0. Owner playtest of round 29: Lab → Travel → Fury, Focus, Arcana and finishers → Foes to fight; try F on a staggered
    foe as each path.
 0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
    mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
-0. Next to build: round 30 (the regions in a loop, the story following it, a map that shows your level, region chapters,
-   town boards), round 31 (road events, Rift Trials, new kinds of quest); more combat (combos, a parry, foes that ask for
+0. Next to build: round 30's second part (the regions in a loop, the story re-ordered to follow it), round 31 (region
+   chapters, town boards, road events, Rift Trials, new kinds of quest); more combat (combos, a parry, foes that ask for
    different answers) if the owner wants it.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
