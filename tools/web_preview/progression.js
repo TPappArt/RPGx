@@ -137,12 +137,13 @@
       return t;
     }
 
-    save() { return { level: this.level, xp: this.xp, points: this.points, stats: Object.assign({}, this.stats), talents: this.talents.save() }; }
+    save() { return { level: this.level, xp: this.xp, points: this.points, stats: Object.assign({}, this.stats), talents: this.talents.save(), retrains: this.retrains || 0 }; }
 
     static load(saved) {
       const p = new Progress();
       if (!saved || typeof saved !== 'object') return p;
       p.level = Math.max(1, Math.min(P.level_cap, Math.floor(Number(saved.level) || 1)));
+      p.retrains = Math.max(0, Math.min(99, Math.floor(Number(saved.retrains) || 0)));     // (round 28: retraining costs more each time)
       p.xp = p.atCap() ? 0 : Math.max(0, Math.min(p.toNext() - 1, Math.floor(Number(saved.xp) || 0)));
       let spent = 0;
       for (const s of STATS) {

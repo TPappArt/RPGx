@@ -1450,6 +1450,7 @@ varying vec3 vDetailPos;
     // Your stats (progression.js) with the bonuses on what you wear and hold: max health, damage
     // and attack speed with the weapon in hand, move speed, and health back every second.
     function applyStats() {
+      inventory.level = progress.level;                        // (round 28: item levels are measured against yours)
       const e = progress.effects(inventory.gearStats());
       const tf = progress.talents.effects();                   // (round 21: health, damage taken, critical hits, lifesteal)
       e.health = Math.round(e.health * (1 + tf.health));
@@ -1461,7 +1462,7 @@ varying vec3 vDetailPos;
       playerCombat.lifesteal = tf.lifesteal;
       talentTaken = 1 - tf.taken;
       // talents (2026-10-26): the tree of the weapon in hand adds damage or speed; the ability buttons
-      playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w);
+      playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w) * inventory.weaponMult();
       playerCombat.attackRate = () => e.rate * progress.talents.rateFor(playerCombat.weaponId);
       playerCombat.abilityFor = (slot, w) => progress.talents.ability(slot, w);
       playerCombat.bonusRegen = e.regen;
@@ -2252,7 +2253,8 @@ varying vec3 vDetailPos;
         });
         list.appendChild(row);
       }
-      $('derived').innerHTML = `<dt>Health</dt><dd>${e.health}</dd><dt>Melee damage</dt><dd>${pct(e.melee)}</dd>` +
+      $('derived').innerHTML = `<dt>Gear score</dt><dd>${inventory.gearScore()}</dd><dt>Armour</dt><dd>${inventory.armour()}</dd>` +
+        `<dt>Health</dt><dd>${e.health}</dd><dt>Melee damage</dt><dd>${pct(e.melee * inventory.weaponMult())}</dd>` +
         `<dt>Attack speed</dt><dd>${pct(e.rate)}</dd><dt>Staff, wand</dt><dd>${pct(e.magic)}</dd>` +
         `<dt>Move speed</dt><dd>${pct(e.speed)}</dd><dt>Health back</dt><dd>${(Math.round(e.regen * 100) / 100)}/s</dd>`;
     }
@@ -2461,19 +2463,27 @@ varying vec3 vDetailPos;
       const here = WD.placeAt(p.x, p.z, 10);
       return here && here.settled ? here.name : null;
     }
+    // Round 28 (owner: "tax or no we need it"): retraining costs gold, more each time
+    function retrainCost() {
+      const R = CD.retrain || { per_level: 0, growth: 1, cap_per_level: 0 }, L = progress.level;
+      return Math.round(Math.min(R.cap_per_level * L, R.per_level * L * Math.pow(R.growth, progress.retrains || 0)));
+    }
     function renderTalReset() {
-      const town = townHere(), b = $('tal-reset'), spent = progress.talents.spent();
-      b.disabled = !town || !spent;
-      $('tal-reset-note').textContent = town ? (spent ? `You are in ${town}: you can take your points back here.` : '') :
+      const town = townHere(), b = $('tal-reset'), spent = progress.talents.spent(), cost = retrainCost();
+      b.disabled = !town || !spent || inventory.coins < cost;
+      $('tal-reset-note').textContent = town ? (spent ? `You are in ${town}: you can take your points back here for ${cost.toLocaleString('en')} coins${inventory.coins < cost ? ` (you have ${inventory.coins.toLocaleString('en')})` : ''}.` : '') :
         'Talents can be retrained only in a town.';
     }
     setInterval(() => { if (!PANELS.talents.el.hidden) renderTalReset(); }, 1000);
     $('tal-reset').addEventListener('click', () => {
       if (!progress.talents.spent()) return;
       if (!townHere()) { toast('Talents can be retrained only in a town.'); return; }
+      const cost = retrainCost();
+      if (inventory.coins < cost) { toast(`Retraining costs ${cost.toLocaleString('en')} coins: you have ${inventory.coins.toLocaleString('en')}.`); return; }
+      inventory.coins -= cost; progress.retrains = (progress.retrains || 0) + 1; sound.coin(); afterInventory();
       progress.talents.reset();
       playerCombat.abilityLeft = [0, 0, 0, 0];
-      toast('Every talent point is back: spend them again.');
+      toast(`Every talent point is back (${cost.toLocaleString('en')} coins): spend them again.`);
       afterProgress();
       renderTalents();
       renderTalReset();
@@ -2561,9 +2571,11 @@ varying vec3 vDetailPos;
       }
       // (2026-10-26: its own +1 / +2 on top of any Lab test upgrade)
       const lvlOf = (x2, wid) => Math.min(CD.upgrades.max_level, (playerCombat.levels[wid] || 0) + INV.upOf(x2));
-      const s = INV.weaponStats(id, lvlOf(x, id), progress.effects(withIt));
+      // (round 28: x its item level against yours; a broken one hits for half)
+      const multOf = (x2) => INV.ilMult('weapon', INV.ilOf(x2) || inventory.level, inventory.level) * (INV.durOf(x2) <= 0 ? INV.DUR.broken_weapon : 1);
+      const s = INV.weaponStats(id, lvlOf(x, id), progress.effects(withIt), held ? inventory.weaponMult() : multOf(x));
       if (!s) return '';
-      const now = heldId ? INV.weaponStats(heldId, lvlOf(inventory.worn('weapon'), heldId), progress.effects(gear)) : null;
+      const now = heldId ? INV.weaponStats(heldId, lvlOf(inventory.worn('weapon'), heldId), progress.effects(gear), inventory.weaponMult()) : null;
       let compare = '';
       if (!held && now) {
         const d = s.dps - now.dps;
@@ -2578,6 +2590,33 @@ varying vec3 vDetailPos;
         <dt>Upgrade</dt><dd>${s.level ? '+' + s.level : 'none'}</dd>
         <dt>Grows</dt><dd>${scales.replace('Grows with ', 'with ')}</dd>
       </dl>${compare}${abilitiesLine(id)}`;
+    }
+    // Round 28: "Item level 34", ▲ / ▼ against what you wear in its slot, and how worn it is.
+    function ilLine(x, where) {
+      const id = INV.idOf(x);
+      if (!INV.isGear(id)) return '';
+      const il = INV.ilOf(x) || inventory.level, d = INV.durOf(x), c = where === 'held' || where === 'worn' ? 0 : cmpWorn(x);
+      const arrow = c > 0 ? ' <i class="cmp up" title="Better than what you wear">▲</i>' : c < 0 ? ' <i class="cmp down" title="Worse than what you wear">▼</i>' : '';
+      const wear = d >= 100 ? '' : d <= 0 ? ' · <i class="wear broken">Broken: a smith mends it</i>' : ` · <i class="wear${d <= INV.DUR.warn ? ' low' : ''}">Worn ${Math.round(d)}%</i>`;
+      return `<span class="ilv">Item level ${il}${arrow}${wear}</span>`;
+    }
+    // How good a piece is, to set beside what you wear: armour by what it stops (its item level and + count), a weapon by
+    // its damage a second in your hands; bonuses count a little. 1 better, -1 worse, 0 the same or not comparable.
+    function gearPower(x) {
+      const id = INV.idOf(x), it = CD.items[id], m = INV.modOf(x), il = INV.ilOf(x) || inventory.level;
+      const st = INV.statsOf(x), bonus = Object.values(st).reduce((a, b) => a + b, 0);
+      if (INV.durOf(x) <= 0) return 0;
+      if (it.kind === 'armour') return it.armour * (1 + INV.UP.armour * ((m && m.u) || 0)) * INV.ilMult('armour', il, inventory.level) + bonus * 3;
+      const s = INV.weaponStats(id, Math.min(CD.upgrades.max_level, (playerCombat.levels[id] || 0) + INV.upOf(x)), progress.effects(inventory.gearStats()), INV.ilMult('weapon', il, inventory.level));
+      return s ? s.dps * (1 + bonus * 0.02) : 0;
+    }
+    function cmpWorn(x) {
+      const id = INV.idOf(x), it = CD.items[id];
+      if (!it || !INV.isGear(id) || !inventory.allowed(id)) return 0;
+      const slot = it.kind === 'weapon' ? 'weapon' : it.slot, worn = inventory.worn(slot);
+      if (!worn) return 1;
+      const a = gearPower(x), b = gearPower(worn);
+      return a > b * 1.01 ? 1 : a < b * 0.99 ? -1 : 0;
     }
     // The talent abilities a weapon gets (2026-10-26: they replace the weapon's own special; round 21: four buttons).
     function abilitiesLine(id) {
@@ -2594,14 +2633,15 @@ varying vec3 vDetailPos;
     // what a click does in a small line at the foot
     function itemText(x, where = 'bag') {
       const id = INV.idOf(x), it = CD.items[id];
-      const head = `<b class="${rarityCls(x)}">${itemName(x)}</b>${rarityLine(x)}`;
+      const head = `<b class="${rarityCls(x)}">${itemName(x)}</b>${rarityLine(x)}${ilLine(x, where)}`;
       const m = INV.modOf(x), legend = m && m.leg ? `<p class="legend">${CD.legendary[m.leg].text}</p>` : '';
       const money = (where === 'buy' ? `Costs ${INV.priceOf(id)} coins.` : `The trader pays ${INV.sellPrice(x)} coins.`) +
         (inventory.allowed(id) ? '' : ` Not for a ${CD.talents.classes[inventory.cls].name}.`);       // (round 14b: paths)
       const desc = (t) => (t ? `<p class="desc">${t}</p>` : '');
       const foot = (...bits) => `<p class="foot">${bits.filter(Boolean).join(' ')}</p>`;
       if (it.kind === 'armour') {
-        return `${head}<dl class="wstats"><dt>Slot</dt><dd>${CD.slot_names[it.slot]}</dd><dt>Armour</dt><dd><b>${Math.round(it.armour * (1 + INV.UP.armour * INV.upOf(x)))}</b></dd></dl>` +
+        const arm = INV.durOf(x) <= 0 ? 0 : Math.round(it.armour * (1 + INV.UP.armour * INV.upOf(x)) * INV.ilMult('armour', INV.ilOf(x) || inventory.level, inventory.level));
+        return `${head}<dl class="wstats"><dt>Slot</dt><dd>${CD.slot_names[it.slot]}</dd><dt>Armour</dt><dd><b>${arm}</b></dd></dl>` +
           desc(it.text) + foot(money);
       }
       if (it.kind === 'weapon') {
@@ -2636,6 +2676,12 @@ varying vec3 vDetailPos;
       const it = CD.items[id], rc = rarityCls(x);
       b.className = 'tile' + (it.kind === 'armour' ? ' set-' + it.set : '') + (rc ? ' ' + rc : '') + (extraClass ? ' ' + extraClass : '');
       b.innerHTML = IC.iconOf(x) + `<span class="lbl">${label || itemName(x)}</span>` + (n > 1 ? `<span class="n">${n}</span>` : '');
+      // (round 28: better or worse than what you wear; how worn a piece is)
+      if (INV.isGear(id)) {
+        const c = where === 'worn' || where === 'held' ? 0 : cmpWorn(x), d = INV.durOf(x);
+        if (c) b.insertAdjacentHTML('beforeend', `<i class="cmp ${c > 0 ? 'up' : 'down'}" aria-hidden="true">${c > 0 ? '▲' : '▼'}</i>`);
+        if (d < 100) { b.classList.add(d <= 0 ? 'broken' : d <= INV.DUR.warn ? 'worn-low' : 'worn'); b.style.setProperty('--wear', `${Math.max(0, d)}%`); }
+      }
       const m = INV.modOf(x);
       b.title = itemName(x) + (m && (m.r !== 'grey' || m.u) ? ` (${CD.progression.rarities[m.r].name}: ${INV.statText(INV.statsOf(x))})` : '');
       const show = () => { $('item-detail').innerHTML = itemText(x, where); };
@@ -2687,7 +2733,8 @@ varying vec3 vDetailPos;
     function renderBag() {
       $('bag-coins').textContent = inventory.coins;
       const a = inventory.armour();
-      $('armour-sum').innerHTML = a ? `Armour <b>${a}</b> · you take <b>${Math.round((1 - inventory.damageTaken()) * 100)}%</b> less damage` : 'No armour worn';
+      $('armour-sum').innerHTML = (a ? `Armour <b>${a}</b> · you take <b>${Math.round((1 - inventory.damageTaken()) * 100)}%</b> less damage` : 'No armour worn') +
+        ` · Gear score <b>${inventory.gearScore()}</b>`;
       // what you hold and wear: the weapon first, then the five armour slots
       const gear = $('gear-slots');
       gear.textContent = '';
@@ -2697,7 +2744,7 @@ varying vec3 vDetailPos;
       gear.appendChild(wt);
       for (const slot of INV.SLOTS) {
         const id = inventory.equipped[slot];
-        const b = tile(inventory.worn(slot), 1, '', id ? null : CD.slot_names[slot], slot);
+        const b = tile(inventory.worn(slot), 1, '', id ? null : CD.slot_names[slot], slot, 'worn');
         if (id) b.addEventListener('click', () => { inventory.unequip(slot); afterInventory(); });
         gear.appendChild(b);
       }
@@ -2822,7 +2869,7 @@ varying vec3 vDetailPos;
         if (!T.blue_pool) continue;
         const d = Math.hypot(actor.ch.position.x - p.x, actor.ch.position.z - p.z);
         if (d > SHOP_BLUE.away) shopBlue.delete(T.id);
-        else if (d <= SHOP_BLUE.near && !shopBlue.has(T.id)) shopBlue.set(T.id, INV.rollShopBlue(T, shopBlueAll ? () => 0 : Math.random));
+        else if (d <= SHOP_BLUE.near && !shopBlue.has(T.id)) shopBlue.set(T.id, INV.rollShopBlue(T, shopBlueAll ? () => 0 : Math.random, levelHere()));
       }
     }
     function renderShop() {
@@ -2863,6 +2910,23 @@ varying vec3 vDetailPos;
         shopTab === 'smith' ? 'Each step costs more, and the better the piece, the rarer the materials: pelts, plates and horns from the wilds, then beast trophies, world boss trophies and raid trophies.' :
         'Point at something (or tap its name) to see what it is worth.';
       if (shopTab === 'smith') {
+        // round 28 (owner: "tax or no we need it"): mend everything you wear, first
+        const rc = inventory.repairCost();
+        if (rc.all) {
+          const r = document.createElement('div');
+          r.className = 'ware mend';
+          r.innerHTML = `${IC.slotIcon('chest')}<span>Mend everything you wear<small class="cost">${inventory.worst() <= 0 ? 'something is broken' : `the most worn at ${Math.floor(inventory.worst())}%`}</small></span><small>${rc.all.toLocaleString('en')}</small>`;
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = 'Mend'; b.disabled = inventory.coins < rc.all;
+          b.addEventListener('click', () => {
+            const res = inventory.repair();
+            if (res === 'coins') toast(`Not enough coins: mending costs ${rc.all.toLocaleString('en')}.`);
+            else if (typeof res === 'number') { toast(`Mended, for ${res.toLocaleString('en')} coins: everything you wear is as good as new.`); sound.equip('steel'); sound.coin(); }
+            inventory.events.length = 0; afterInventory();
+          });
+          r.appendChild(b);
+          list.appendChild(r);
+        }
         // round 14b: what you wear and hold first, then the gear in your bag
         const places = ['weapon', ...CD.armour_slots].filter((sl) => inventory.equipped[sl]).concat(inventory.bag.map((e, i) => i).filter((i) => INV.upgradeCost(inventory.bag[i]) || INV.ITEMS[inventory.bag[i].id].kind === 'weapon' || INV.ITEMS[inventory.bag[i].id].kind === 'armour'));
         if (!places.length) list.innerHTML = '<p>Nothing to work on: wear, hold or carry a weapon or a piece of armour.</p>';
@@ -2871,14 +2935,31 @@ varying vec3 vDetailPos;
           if (!x) continue;
           const c = INV.upgradeCost(x), why = inventory.upgradeBlock(where);
           const mats = c ? `${c.count} ${CD.smith.tier_names[c.tier]} (you have ${inventory.materials(c.tier)})` : '';
-          const price = c ? `${c.gold} coins · ${mats}` : `as good as a smith can make it`;
+          // (round 28: up to +9; from +6 the forge can fail: the gold and materials go, the piece stays)
+          const odds = c && c.chance < 1 ? ` · works ${Math.round(c.chance * 100)}% of the time` : '';
+          const price = c ? `${c.gold.toLocaleString('en')} coins · ${mats}${odds}` : `as good as a smith can make it`;
           row(x, '', c ? `Make +${c.to}` : 'Done', () => {
             const r = inventory.upgrade(where);
             if (r === 'coins') toast('Not enough coins.');
             else if (r === 'materials') toast(`Not enough materials: ${mats}.`);
+            else if (r && r.failed) { toast(`The forge failed: ${itemName(inventory.gearAt(where))} stays +${r.to - 1}. The coins and materials are gone.`); sound.equip('iron'); }
             else if (r && r.to) { toast(`${itemName(inventory.gearAt(where))}: the smith's work is done.`); sound.equip(INV.ITEMS[x.id].set || 'steel'); sound.coin(); }
             afterInventory();
           }, !why, typeof where === 'number' ? '' : '(worn)');
+          // (round 28: roll a green, blue or purple piece's bonuses again)
+          const rf = inventory.reforgeCost(where);
+          if (rf !== null) {
+            const b2 = document.createElement('button');
+            b2.type = 'button'; b2.className = 'reforge'; b2.textContent = 'Reroll'; b2.disabled = inventory.coins < rf;
+            b2.title = `Roll its bonuses again: ${rf.toLocaleString('en')} coins`;
+            b2.addEventListener('click', () => {
+              const r = inventory.reforge(where);
+              if (r === 'coins') toast(`Not enough coins: ${rf.toLocaleString('en')}.`);
+              else if (r && r.s) { toast(`${itemName(inventory.gearAt(where))}: ${INV.statText(INV.statsOf(inventory.gearAt(where)))} now (${r.gold.toLocaleString('en')} coins).`); sound.equip('iron'); sound.coin(); }
+              afterInventory();
+            });
+            list.lastChild.insertBefore(b2, list.lastChild.querySelector('button'));
+          }
           // (the cost under the name: it is long)
           const cost = document.createElement('small');
           cost.className = 'cost' + (why ? ' short' : '');
@@ -2921,11 +3002,41 @@ varying vec3 vDetailPos;
           r.querySelector('span').addEventListener('click', show);
           list.appendChild(r);
         }
+        // round 28 (owner: "mounts use a few different ones"): the town's stables, at the toolseller
+        if (T.shop === (BU_ ? BU_.shop : 'tools')) {
+          const h = document.createElement('p'); h.className = 'ware-head'; h.textContent = 'The stables: ride by yourself once you run out of a fight';
+          list.appendChild(h);
+          for (const M of INV.MOUNTS) {
+            const owned = inventory.mounts.includes(M.id), riding = inventory.mount === M.id, low = progress.level < M.level;
+            const r = document.createElement('div');
+            r.className = 'ware mount' + (owned ? ' owned' : '');
+            r.innerHTML = `${MOUNT_ICON}<span>${M.name}<small class="cost">${M.speed >= 2 ? 'swift, ' : ''}${Math.round((M.speed - 1) * 100)}% faster · from level ${M.level}</small></span><small>${owned ? '' : M.price.toLocaleString('en')}</small>`;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = riding ? 'Yours' : owned ? 'Ride this' : low ? `Level ${M.level}` : 'Buy';
+            b.disabled = riding || (!owned && (low || inventory.coins < M.price));
+            b.addEventListener('click', () => {
+              if (owned) { inventory.mount = M.id; if (ride.on) dismount(); toast(`You ride the ${M.name} now.`); saveGame(); renderShop(); return; }
+              const res = inventory.buyMount(M.id, progress.level);
+              if (res === 'coins') toast(`Not enough coins: the ${M.name} costs ${M.price.toLocaleString('en')}.`);
+              else if (res === 'level') toast(`The ${M.name} is for level ${M.level} and up.`);
+              else if (res === 'ok') { toast(`The ${M.name} is yours${inventory.mount === M.id ? '' : ' (choose it here to ride it)'}. Run for a couple of seconds out of a fight and you are up on it; Z gets on or off.`); sound.coin(); sound.equip('leather'); }
+              inventory.events.length = 0; afterInventory(); saveGame();
+            });
+            r.appendChild(b);
+            const show = () => { $('shop-detail').innerHTML = `<b>${M.name}</b><p class="desc">${M.text}</p><p class="foot">${Math.round((M.speed - 1) * 100)}% faster than running. From level ${M.level}.${owned ? ' Yours.' : ` ${M.price.toLocaleString('en')} coins.`}</p>`; };
+            r.addEventListener('mouseenter', show);
+            r.querySelector('span').addEventListener('click', show);
+            list.appendChild(r);
+          }
+        }
         const tid = T.id || 'home';
         for (const id of T.stock) {
           if (!inventory.allowed(id)) continue;             // (round 14b: only what your path can use)
-          const price = INV.priceOf(id), limited = shopStock.limited(id), left = shopStock.left(tid, id);
-          row(id, price, limited && !left ? 'Sold out' : 'Buy', () => {
+          // (round 28: gear green at the town's level, priced for it)
+          const il = inventory.stampIl || progress.level, shown = INV.isGear(id) ? INV.shopPiece(id, il, () => 0.99) : id;
+          const price = INV.shopPrice(id, il), limited = shopStock.limited(id), left = shopStock.left(tid, id);
+          row(shown, price, limited && !left ? 'Sold out' : 'Buy', () => {
             const r = INV.buy(inventory, id, T, shopStock, tid);
             if (r === 'coins') toast('Not enough coins.');
             else if (r === 'full') toast('Your bag is full.');
@@ -3067,6 +3178,7 @@ varying vec3 vDetailPos;
     // What's in reach: a loot bag, a weapon on the ground, a chest or the trader. G (or the button in
     // the middle of the screen) acts on it.
     const interactEl = $('interact'), interactText = $('interact-text');
+    const heroicEl = $('interact-heroic');                // (round 28: a dungeon's Heroic door)
     let inReach = null, reachTimer = 0;
     function updateReach(dt) {
       reachTimer -= dt;
@@ -3132,6 +3244,15 @@ varying vec3 vDetailPos;
       }
       inReach = playerCombat.dead || travelling ? null : best;
       interactEl.hidden = !inReach;
+      // (round 28: a dungeon's Heroic door, for a gear score of its top level)
+      const hero = inReach && inReach.kind === 'cave' ? DUNGEONS[inReach.dungeon] : null;
+      heroicEl.hidden = !hero;
+      if (hero) {
+        const need = DN.heroicNeed(hero), have = inventory.gearScore(), ok = have >= need;
+        const html = ok ? `Heroic<small>foes ${DN.HEROIC} levels up, better loot</small>` : `Heroic<small>needs gear score ${need} (yours ${have})</small>`;
+        if (heroicEl.dataset.html !== html) { heroicEl.dataset.html = html; $('heroic-text').innerHTML = html; }
+        heroicEl.disabled = !ok;
+      }
       if (inReach) {
         const html = inReach.kind === 'trader' ? `Talk to ${inReach.trader.name.split(' ')[0]}` :
           inReach.kind === 'quest' ? `Talk to ${QUEST_GIVERS[inReach.giver].name.split(' ')[0]}` :
@@ -3194,6 +3315,7 @@ varying vec3 vDetailPos;
       return (CD.bosses[s.spec.base || s.spec.id] || {}).name || 'Its keeper';
     }
     function interact() {
+      if (ride.on) dismount();                             // (round 28: off the mount to talk, gather, open, travel)
       if (!inReach) { gatherHint(); return; }
       if (inReach.kind === 'chest' && guardOf(inReach)) { toast(`The chest is locked. ${guardOf(inReach)} has the key: bring them down first.`); return; }
       if (inReach.kind === 'trader') { shopTab = 'buy'; shopTrader = inReach.trader; setShop(true); return; }
@@ -3218,6 +3340,14 @@ varying vec3 vDetailPos;
       reachTimer = 0;
     }
     interactEl.addEventListener('click', (e) => { interact(); e.currentTarget.blur(); });
+    function enterHeroic() {
+      if (!inReach || inReach.kind !== 'cave') return;
+      const D = DUNGEONS[inReach.dungeon], need = DN.heroicNeed(D);
+      if (inventory.gearScore() < need) { toast(`${D.name} Heroic asks for gear score ${need}: yours is ${inventory.gearScore()}. Wear gear of a higher item level.`); return; }
+      if (ride.on) dismount();
+      enterDen(inReach.dungeon, true);
+    }
+    heroicEl.addEventListener('click', (e) => { enterHeroic(); e.currentTarget.blur(); });
 
     // ---------------------------------------------------------------- quests (quests.js)
     // Talk to a quest giver (G, or the button in the middle): what they say depends on the quest's
@@ -3332,6 +3462,7 @@ varying vec3 vDetailPos;
         // (round 26: a quest that ends with a choice: a button for each way to settle it; what you choose moves the hidden
         // meter, and they answer you before the story goes on)
         const settle = (c) => {
+          inventory.stampIl = INV.clampIl(Math.max(1, (CD.quests[id] && CD.quests[id].level) || progress.level));   // (round 28: rewards at the quest's level)
           const r = questLog.handIn(id, inventory, progress);
           if (r === 'full') { openDialog(giver, 'full'); return; }
           if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }
@@ -3372,6 +3503,7 @@ varying vec3 vDetailPos;
             if (!first) first = b;
           }
         } else first = button(B.hand_in, true, () => {
+          inventory.stampIl = INV.clampIl(Math.max(1, (CD.quests[id] && CD.quests[id].level) || progress.level));   // (round 28: rewards at the quest's level)
           const r = questLog.handIn(id, inventory, progress);
           if (r === 'full') { openDialog(giver, 'full'); return; }
           if (r !== 'ok') { afterQuest(); openDialog(giver, null, id); return; }        // (round 18: you sold what you were to bring)
@@ -3679,7 +3811,7 @@ varying vec3 vDetailPos;
     $('lab-unbuild').addEventListener('click', (e) => {
       let n = 0;
       for (const p of builds.pieces.slice().sort((u, v) => v.y - u.y)) {
-        for (const x of (p.items || []).slice()) inventory.add(x.r ? { id: x.id, r: x.r, s: x.s, u: x.u || 0, leg: x.leg || null } : x.id, x.n);
+        for (const x of (p.items || []).slice()) inventory.add(x.r || x.il ? { id: x.id, r: x.r || 'grey', s: x.s || {}, u: x.u || 0, leg: x.leg || null, il: x.il || 0, d: x.d } : x.id, x.n);
         for (const [id, k] of Object.entries(BU.PIECES[p.type].cost)) inventory.add(id, k);
         n++;
       }
@@ -3941,6 +4073,7 @@ varying vec3 vDetailPos;
     $('lv-reset').addEventListener('click', () => { progress = new PR.Progress(); afterProgress(); toast('Back to level 1, with 5 in every stat.'); });
     $('opt-approach').addEventListener('change', (e) => { playerCombat.autoApproach = e.target.checked; saveCombatSettings(); });
     $('opt-retarget').addEventListener('change', (e) => { playerCombat.autoTarget = e.target.checked; saveCombatSettings(); });
+    $('opt-ride').addEventListener('change', (e) => { settings.autoRide = e.target.checked; if (!e.target.checked) dismount(); saveCombatSettings(); });
     const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
     // Difficulty buttons (combat_data.json "difficulties")
     const difficultyButtons = {};
@@ -3982,6 +4115,7 @@ varying vec3 vDetailPos;
       $('up-plus').disabled = lvl >= u.max_level;
       $('opt-approach').checked = playerCombat.autoApproach;
       $('opt-retarget').checked = playerCombat.autoTarget;
+      $('opt-ride').checked = settings.autoRide !== false;
       $('weapon-name').textContent = held && held.leg ? CD.legendary[held.leg].name : w.name;
       const heldKey = id + (held && held.leg ? ':' + held.leg : '') + (held && held.u ? '+' + held.u : '');
       if ($('weapon-icon').dataset.id !== heldKey) { $('weapon-icon').dataset.id = heldKey; $('weapon-icon').innerHTML = held ? IC.iconOf(held) : IC.itemIcon(id); }
@@ -4729,7 +4863,12 @@ varying vec3 vDetailPos;
           case 'miss': if (e.target === playerCombat) floatText(player.position, 'Dodged', 'note', 2.2); break;
           case 'fx': spawnFx(e); break;
           case 'death':
-            if (e.who === playerCombat) toast('You were defeated. Back on your feet in a moment.');
+            if (e.who === playerCombat) {
+              // (round 28, owner: "tax or no we need it": falling wears everything you wear; any smith mends it)
+              const broke = inventory.wear(INV.DUR.death);
+              inventory.events.length = 0; afterInventory();
+              toast(`You were defeated. Back on your feet in a moment. Your gear wears (${INV.DUR.death}%)${broke.length ? ': something broke, see a smith' : ''}.`);
+            }
             else {
               // (round 13: a boss fight tells its own end: the dungeon, the raid, the world bosses)
               if (e.who === bossActive) { bossActive = null; if (!e.who.bossFight) toast(`${e.who.name} falls! His loot lies where he fell.`); }
@@ -4741,7 +4880,7 @@ varying vec3 vDetailPos;
               }
               questLog.onDefeat(e.who);
               if (questLog.events.length) afterQuest();
-              const loot = INV.lootFor(e.who, cw.random, { cls: inventory.cls });   // (round 13: an elite's drop is better; 14d: for your path)
+              const loot = INV.lootFor(e.who, cw.random, { cls: inventory.cls, heroic: !!(den.active && den.heroic) });   // (round 13: an elite's drop is better; 14d: for your path; 28: at its level)
               if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
             }
             break;
@@ -5127,12 +5266,13 @@ varying vec3 vDetailPos;
       }
       return a ? V.make(a.entry[0], world.groundY(a.entry[0], a.entry[1]) + 0.2, a.entry[1]) : V.make(...S.PLAYER_START);
     }
-    function enterDen(id = 'sandscar_den') {
+    function enterDen(id = 'sandscar_den', heroic = false) {
       const D = DUNGEONS[id];
       if (!D) return;
       if (den.active) leaveDen(true);
-      travel(D.name, D.lines[denLine++ % D.lines.length], () => {
-        den.enter(id);
+      travel(heroic ? `${D.name}: Heroic` : D.name, D.lines[denLine++ % D.lines.length], () => {
+        den.enter(id, heroic);
+        if (heroic) setTimeout(() => toast(`Heroic: everything in here is ${DN.HEROIC} levels tougher, and so is what it drops.`), 4200);
         handleCombatEvents();                // their bodies, before the screen lifts
         setDenLook(true, id);
         cw.respawnPoint = denArrival();
@@ -5205,7 +5345,7 @@ varying vec3 vDetailPos;
           story.flags.add('raid_done');                          // (round 14: the warden at the gate knows)
           if (D.raid_chest) {
             const c = D.raid_chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);
-            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls, il: levelHere(true), level: levelHere(true) }));
             setTimeout(() => note('A golden chest stands where the shadow was.'), 3200);
           }
           setTimeout(() => toast(`${D.name} is cleared. Whatever was at the bottom is gone, for now.`), 6200);
@@ -5216,7 +5356,7 @@ varying vec3 vDetailPos;
           // round 9: the chief's treasure stands in the hall now, in a golden chest
           if (D.chest) {
             const c = D.chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);    // (the floor is flat)
-            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls, il: levelHere(true), level: levelHere(true) }));
             setTimeout(() => note('A golden chest stands at the back of the hall.'), 2600);
           }
           // 2026-10-26: and the way on, to the beast's lair (the dungeon is cleared when it falls)
@@ -5226,7 +5366,7 @@ varying vec3 vDetailPos;
           toast(ev.line || `${B ? B.name : 'The beast'} falls.`); sound.quest(true);
           if (D.beast_chest) {
             const c = D.beast_chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);
-            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls }));
+            pickups.addChest(at, c.yaw, INV.rollLoot(c.table, cw.random, { cls: inventory.cls, il: levelHere(true), level: levelHere(true) }));
             setTimeout(() => note('A golden chest stands behind its bed.'), 2600);
           }
           setTimeout(() => toast(`${D.name} is cleared.`), 4400);
@@ -5766,7 +5906,8 @@ varying vec3 vDetailPos;
         for (const st of dest) {
           const b = document.createElement('button');
           b.type = 'button'; b.className = 'wm-row stone';
-          b.innerHTML = `<b>${st.name}</b><small>${stoneWhere(st)}</small>`;
+          const f = fareOf(wmFrom, st);                       // (round 28: a fare)
+          b.innerHTML = `<b>${st.name}</b><small>${stoneWhere(st)} · <span class="coin">${f}</span>${inventory.coins < f ? ' (you have ' + inventory.coins + ')' : ''}</small>`;
           b.addEventListener('click', () => travelTo(st));
           wmList.appendChild(b);
         }
@@ -5901,11 +6042,21 @@ varying vec3 vDetailPos;
       }
       setWorldMap(true, st);
     }
+    // Round 28 (owner: "tax or no we need it"): a fare at the waystones, by how far and your level
+    function fareOf(from, to) {
+      const F = CD.fares || { base: 0, per_km: 0, level_step: 0 };
+      if (!from || !to) return 0;
+      const km = Math.hypot(from.pos[0] - to.pos[0], from.pos[1] - to.pos[1]) / 1000;
+      return Math.round((F.base + F.per_km * km) * (1 + F.level_step * (progress.level - 1)));
+    }
     function travelTo(st) {
       const why = WD.travelBlock({ fighting: playerCombat.inCombat(), inDungeon: den.active, dead: playerCombat.dead });
       if (why) { toast(why); return false; }
+      const fare = fareOf(wmFrom, st);
+      if (fare > inventory.coins) { toast(`The fare to ${st.name} is ${fare} coins: you have ${inventory.coins}.`); return false; }
+      if (fare) { inventory.coins -= fare; sound.coin(); afterInventory(); }
       const a = WD.arrival(st);
-      return travel(st.name, 'The stone hums, and the land folds round you.', () => {
+      return travel(st.name, fare ? `The stone takes its fare (${fare} coins), hums, and the land folds round you.` : 'The stone hums, and the land folds round you.', () => {
         teleport([a.x, world.groundY(a.x, a.z) + 0.2, a.z], a.yaw);
         cw.respawnPoint = landRespawn(player.position);
         saveGame();
@@ -7354,6 +7505,8 @@ varying vec3 vDetailPos;
       voice.stop();
       progress = PR.Progress.load(data.progress);
       progress.events.length = 0;
+      inventory.level = progress.level;
+      inventory.stampMissing(progress.level);                  // (round 28: gear from before item levels gets yours)
       // (round 21: the talent trees changed: an older game's points come back to spend)
       if (progress.talents.migrated) setTimeout(() => toast('The talents have changed: two trees for your path, to level 60. Your points are back to spend (K).'), 2600);
       closeDialog();
@@ -7673,6 +7826,46 @@ varying vec3 vDetailPos;
     }
     ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
     $('pp-back').addEventListener('click', () => { closePathPick(); if (!pathLook) openPanel('wardrobe'); });
+    // (round 28) gear at your level, Heroic-ready gear, wear, coins, the smith's materials, a mount
+    {
+      const L = () => progress.level;
+      const setOf = () => { const C = (CD.talents.classes || {})[inventory.cls]; return C ? C.armour[C.armour.length - 1] : 'leather'; };
+      $('lab28-set').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        for (const sl of CD.armour_slots) { inventory.add(INV.shopPiece(setOf() + '_' + sl, L()), 1); inventory.equip(setOf() + '_' + sl); }
+        const w = inventory.equipped.weapon || CD.start.weapon;
+        inventory.add(INV.shopPiece(w, L()), 1); inventory.equipAt(inventory.bag.length - 1, true);
+        inventory.events.length = 0; afterInventory();
+        toast(`Lab: a green ${setOf()} set and a ${itemName(w)} at item level ${L()}, worn. Gear score ${inventory.gearScore()}.`);
+      });
+      $('lab28-hero').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        for (const sl of CD.armour_slots.concat(['weapon'])) if (inventory.equipped[sl]) inventory.ils[sl] = INV.clampIl(L() + 6);
+        inventory.events.length = 0; afterInventory();
+        toast(`Lab: everything you wear is item level ${INV.clampIl(L() + 6)}. Gear score ${inventory.gearScore()} (empty slots count 0).`);
+      });
+      $('lab28-wear').addEventListener('click', (e) => { e.currentTarget.blur(); inventory.wear(80); inventory.events.length = 0; afterInventory(); toast(`Lab: your gear is worn (the most worn at ${Math.floor(inventory.worst())}%). A smith mends it: Upgrade tab, Mend.`); });
+      $('lab28-coins').addEventListener('click', (e) => { e.currentTarget.blur(); inventory.coins += 10000; afterInventory(); toast(`Lab: ${inventory.coins.toLocaleString('en')} coins.`); });
+      $('lab28-trophies').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        for (const id of [].concat(...CD.smith.tiers)) inventory.add(id, 20);
+        inventory.events.length = 0; afterInventory(); toast('Lab: 20 of every material the smith asks for.');
+      });
+      const sel = $('lab28-mount');
+      for (const M of INV.MOUNTS) { const o = document.createElement('option'); o.value = M.id; o.textContent = `${M.name} (level ${M.level})`; sel.appendChild(o); }
+      $('lab28-ride').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (!inventory.mounts.includes(sel.value)) inventory.mounts.push(sel.value);
+        inventory.mount = sel.value; ride.hold = 0; dismount();
+        if (narrow()) openPanel(null);
+        setTimeout(() => { if (!mountUp()) toast('Lab: it is yours; out of a fight and out of a dungeon you get on (Z, or just run).'); else toast(`Lab: up on the ${INV.mountOf(sel.value).name}. Z gets off; running out of a fight puts you back up.`); saveGame(); }, 60);
+      });
+      $('lab28-stables').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        $('shop-go').click();
+        setTimeout(() => toast('Lab: the toolseller in any town keeps the stables (G to talk to her; the mounts are in her list).'), 400);
+      });
+    }
     // (27c) a whole armour set on your character, a look only: to check belts, bands and hair under helmets on every body
     for (const [id, b] of Object.entries(MODEL.bases)) {
       const o = document.createElement('option'); o.value = id; o.textContent = `${MODEL.raceNames[b.race]}, ${b.gender}`;
@@ -7822,7 +8015,9 @@ varying vec3 vDetailPos;
       if (e.code === 'KeyK') togglePanel('talents');
       if (e.code === 'Tab') nextTarget();
       if (e.code === 'KeyX') clearTarget();
+      if (e.code === 'KeyZ') toggleRide();                 // (round 28: get on or off your mount by hand)
       if (e.code === 'KeyG') interact();
+      if (e.code === 'KeyY' && !heroicEl.hidden) enterHeroic();              // (round 28: a dungeon's Heroic door)
       if (e.code === 'Digit5' || e.code === 'Numpad5') drinkSlot(0);      // (round 21: the potions moved to 5 and 6)
       if (e.code === 'Digit6' || e.code === 'Numpad6') drinkSlot(1);
       if (e.code === 'KeyN') sound.toggle();
@@ -8249,7 +8444,126 @@ varying vec3 vDetailPos;
     // reported) and kept in the browser's console.
     const frameErrors = new Set();
     function questTick(dt) { questLog.tick(dt); }                 // (round 19: bounties come back)
-    const SAFE_UPDATES = [updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    // Round 28: the item level a piece gets where you are: your level, kept inside the region's (or the dungeon's) levels;
+    // `loot` adds a Heroic dungeon's bonus.
+    function levelHere(loot = false) {
+      const L = progress.level;
+      if (den.active) {
+        const D = DUNGEONS[den.id], [lo, hi] = (D && D.levels) || [L, L];
+        return INV.clampIl(Math.max(lo, Math.min(hi, L)) + (loot && den.heroic ? INV.IL.heroic_bonus : 0));
+      }
+      const a = WD.areaAt(player.position.x, player.position.z);
+      return INV.clampIl(a && a.levels ? Math.max(a.levels[0], Math.min(a.levels[1], L)) : Math.min(L, 6));
+    }
+    let gearFight = false, wornShown = -1;
+    function updateGear() {
+      if (mode !== 'play') return;
+      inventory.stampIl = levelHere();
+      // a fight over: everything you wear wears a little (a smith mends it)
+      const fighting = playerCombat.inCombat();
+      if (gearFight && !fighting && !playerCombat.dead) {
+        const broke = inventory.wear(INV.DUR.fight);
+        if (broke.length) { inventory.events.length = 0; afterInventory(); toast(`${broke.map((sl) => itemName(inventory.worn(sl))).join(' and ')} broke: a smith can mend it.`); }
+      }
+      gearFight = fighting;
+      // the anvil by your portrait while something is badly worn
+      const w = Math.floor(inventory.worst());
+      if (w !== wornShown) {
+        wornShown = w;
+        const el = $('me-worn');
+        el.hidden = w > INV.DUR.warn;
+        el.classList.toggle('broken', w <= 0);
+        el.title = w <= 0 ? 'Something you wear is broken: a smith mends it (Upgrade tab, Mend).' : `Your gear is worn (${w}%): a smith mends it.`;
+      }
+    }
+    // ---------------------------------------------------------------- mounts (round 28)
+    const MOUNT_ICON = '<svg class="mount-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20l2-6-3-2 3-5 4-3 2 2 4 1 3 3-2 2-3-1-1 3 2 6h-2l-2-5-3 1-1 4z"/></svg>';
+    // Owner, 2026-12-01: "mounts use a few different ones, we need to think how to make it auto mount after running for a
+    // few pases out of combat so yhat its not annoying". Bought at the toolseller's stables in any town (CD.mounts): run
+    // for CD.mounts.auto_after seconds out of a fight and you are up on the one you chose; a fight, a dungeon, gathering,
+    // building or talking puts you down again. Z gets on or off by hand (after getting off by hand it waits a few seconds
+    // before it puts you up again). The mount is the creature's own model, at its scale, running under you.
+    const MOUNT_DATA = CD.mounts || { auto_after: 2, kinds: [] };
+    const ride = { on: false, k: 0, runFor: 0, hold: 0, vis: null };
+    // the top of its back over the middle of its body (most of the body's own points there: spikes and a mane stick up past it)
+    function saddleOf(v, scale) {
+      const g = v.mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex;
+      const bi = v.sp.joints.findIndex((j) => j.n === 'body'), body = v.sp.joints[bi];
+      const bz = body ? body.p[2] : 0, ys = [];
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        if (Math.abs(x) < 0.2 && Math.abs(z - bz) < 0.3 && (bi < 0 || si.getX(i) === bi)) ys.push(y);
+      }
+      ys.sort((a, b) => a - b);
+      return (ys.length ? ys[Math.floor(ys.length * 0.75)] : (body ? body.p[1] + 0.3 : 0.9)) * scale;
+    }
+    // how far forward of its middle you sit (a little behind the shoulders)
+    function seatOf(v, scale) { const f = v.sp.joints.find((j) => j.n === 'leg_fl'); return f ? -0.2 * f.p[2] * scale : 0; }
+    function mountVis(id) {
+      if (ride.vis && ride.vis.id === id) return ride.vis;
+      if (ride.vis) scene.remove(ride.vis.v.root);
+      const M = INV.mountOf(id);
+      if (!M || !CREATURES.species[M.creature]) return (ride.vis = null);
+      const v = buildCreature(M.creature);
+      v.root.scale.setScalar(M.scale);
+      v.mesh.castShadow = true;
+      scene.add(v.root);
+      return (ride.vis = { id, v, M, saddle: saddleOf(v, M.scale), seat: seatOf(v, M.scale), scale: M.scale, speed: M.speed || 1.5 });
+    }
+    function rideBlocked() {
+      return mode !== 'play' || den.active || playerCombat.dead || playerCombat.inCombat() || travelling || !!building || !!gathering || !playerActor.vis;
+    }
+    function mountUp() {
+      if (ride.on || !inventory.mount || rideBlocked()) return false;
+      if (!mountVis(inventory.mount)) return false;
+      ride.on = true; ride.runFor = 0;
+      ride.vis.v.root.visible = true;
+      sound.equip('leather');
+      return true;
+    }
+    function dismount(hold = 0) {
+      ride.runFor = 0;
+      if (hold) ride.hold = hold;
+      if (!ride.on) return;
+      ride.on = false;
+      sound.equip('leather');
+    }
+    function toggleRide() {
+      if (ride.on) { dismount(8); return; }
+      if (!inventory.mount) { toast('You have no mount yet: the toolseller\'s stables in any town sell them, from level 20.'); return; }
+      if (rideBlocked()) { toast(playerCombat.inCombat() ? 'Not in a fight.' : den.active ? 'Not in here.' : 'Not now.'); return; }
+      ride.hold = 0; mountUp();
+    }
+    function updateRide(dt) {
+      if (ride.on && (rideBlocked() || !inventory.mount || inventory.mount !== (ride.vis && ride.vis.id))) dismount();
+      ride.hold = Math.max(0, ride.hold - dt);
+      if (!ride.on) {
+        const speed = player.getHorizontalSpeed(), running = speed > 3.2 && player.state !== S.STATE.AIR;
+        ride.runFor = settings.autoRide !== false && inventory.mount && running && !ride.hold && !rideBlocked() ? ride.runFor + dt : 0;
+        if (ride.runFor >= MOUNT_DATA.auto_after) mountUp();
+      }
+      ride.k += ((ride.on ? 1 : 0) - ride.k) * (1 - Math.exp(-12 * dt));
+      if (!ride.on && ride.k < 0.02) { ride.k = 0; if (ride.vis) ride.vis.v.root.visible = false; }
+      if (playerActor.anim) playerActor.anim.riding = ride.k;
+    }
+    // each frame, with you: the mount under you, running at your speed; you up in the saddle
+    function placeRide(a, dt) {
+      const R = ride.vis;
+      if (!R) return;
+      const r = a.vis.root.position, speed = player.getHorizontalSpeed();
+      const fy = a.ch.facingYaw;
+      R.v.root.position.set(r.x - Math.sin(fy) * R.seat, r.y, r.z - Math.cos(fy) * R.seat);     // (you sit a little behind its shoulders)
+      R.v.visual.rotation.y = fy;
+      R.v.root.visible = ride.k > 0.02;
+      const state = speed > 4 ? 'run' : speed > 0.4 ? 'walk' : 'idle';
+      poseCreature(R.v, state, cw.time, { speed: speed / R.scale, act: 0, hit: 0, seed: 3, deadFor: 0 });
+      const lift = Math.max(0, R.saddle - (a.anim.hipsRestY || 0.95) + 0.06);
+      const bob = speed > 0.5 ? 0.035 * Math.sin(cw.time * (5 + speed * 0.9)) : 0;
+      r.y += ride.k * (lift + bob);
+      a.anim.rideBob = bob;
+      R.v.root.scale.setScalar(R.scale * (0.6 + 0.4 * ride.k));     // (it grows in under you as you get up)
+    }
+    const SAFE_UPDATES = [updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -8362,6 +8676,12 @@ varying vec3 vDetailPos;
         // round 27c: dress the player as any body in any armour (for a sheet of looks), seen from the front
         dress: (base, wear, skin = 0) => { setLook(playerActor, { base, skin, name: '', armour: wear || {} }); rig.yaw = player.facingYaw; return { body: playerActor.vis.bodyTris, gear: playerActor.vis.gearTris }; },
         savedLook: () => gameSnapshot().look,   // (27c: the save keeps your own body while the Lab shows another)
+        mount: (id, up = true) => { if (!inventory.mounts.includes(id)) inventory.mounts.push(id); inventory.mount = id; ride.hold = 0; return up ? mountUp() : true; },   // (28: a mount, for a test)
+        riding: () => ({ on: ride.on, k: +ride.k.toFixed(2), id: ride.vis && ride.vis.id, saddle: ride.vis && +ride.vis.saddle.toFixed(2), runFor: +ride.runFor.toFixed(2), speed: +player.getHorizontalSpeed().toFixed(2) }),
+        provoke: () => { playerCombat.lastFight = cw.time; playerCombat.engaged = true; return playerCombat.inCombat(); },   // (28: a fight starts, for a test)
+        denInfo: () => ({ id: den.active ? den.id : null, heroic: !!den.heroic, levels: cw.combatants.filter((c) => c.den && !c.dead).map((c) => c.level) }),
+        fare: (a, b) => fareOf(WD.stone(a), WD.stone(b)),
+        stoneTravel: (a, b) => { atlas.touchStone(a); atlas.touchStone(b); wmFrom = WD.stone(a); const before = inventory.coins; const ok = travelTo(WD.stone(b)); return { ok, paid: before - inventory.coins }; },
         give: (x, n = 1) => { const ok = inventory.add(x, n); afterInventory(); return ok; },   // (28a: an item in the bag, for a test)
         hurt: (n) => { playerCombat.health = Math.max(1, playerCombat.health - n); return Math.round(playerCombat.health); },   // (27c: a potion to drink)
         view: (turn = 0) => { rig.yaw = player.facingYaw + turn; return true; },
@@ -8482,6 +8802,7 @@ varying vec3 vDetailPos;
         // (round 13: a person boss leaping, `lift` m up: bossfight.js)
         a.vis.root.position.set(p.x + (c.x - p.x) * alpha, p.y + (c.y - p.y) * alpha + ((a.combatant && a.combatant.lift) || 0), p.z + (c.z - p.z) * alpha);
         a.vis.visual.rotation.y = a.ch.facingYaw;
+        if (a === playerActor && (ride.on || ride.k > 0.002)) placeRide(a, dt);            // (round 28: up on your mount)
         if (a.vis.dummy) {
           // Dummies wobble on their post when hit.
           const k = a.combatant ? a.combatant.hitFlash / 0.25 : 0;
@@ -8499,7 +8820,7 @@ varying vec3 vDetailPos;
       guard('shots', updateProjectiles);
       guard('effects', () => updateEffects(dt));
       guard('warnings', () => updateTelegraphs(dt));
-      player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed;     // Swiftwind Brew, Agility
+      player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed * (ride.on && ride.vis ? ride.vis.speed : 1);     // Swiftwind Brew, Agility, a mount
       const rp = playerActor.vis.root.position;
       follow.position = V.make(rp.x, rp.y, rp.z);
       if (settings.follow && playing) followCamera(dt);

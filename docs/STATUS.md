@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-12-01 by claude (round 28a)
+**Last updated:** 2026-12-01 by claude (round 28)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -192,6 +192,17 @@ button onto the actual portal."
   (`content/stones28.js`).
 - The bag's item details in parts, smaller; a dungeon is left at its portal (walking in takes you out).
 - Tests `tests/round28a.js`, browser check `check_round28.py`. The app is version 30.
+
+## Round 28 (2026-12-01): item levels, gold that matters, taxes, mounts, the forge to +9, Heroic dungeons
+- **Item levels** on all gear (the level of what gave it), measured against yours; ▲ / ▼ against what you wear; gear score.
+- **Gold:** coins and prices grow with level; shops sell green gear at their town's level.
+- **Taxes:** gear wears (falling, fighting) and smiths mend it for gold; waystone fares; paid retraining.
+- **The smith to +9** (it can fail from +6) and **Reroll** for bonuses.
+- **Mounts** at every toolseller's stables (3 from level 20, 4 swift from level 40); you get on by yourself after two
+  seconds of running out of a fight and off when a fight starts; Z by hand; Options → Ride by yourself.
+- **Heroic dungeons** (Y at the way in) for a gear score of the dungeon's top level: 5 levels up, loot too.
+- Lab → Travel → Gear, gold and mounts. Tests `tests/round28.js`; `check_round28.py`. The app is version 31.
+
 - **Decided for round 28 on** (owner: "add proposal 1,2,3,4 and 5. tax or no we need it"): item levels and gear score
   with Heroic dungeons; mounts (several kinds; you mount by yourself after running a few seconds out of combat); the smith
   to +9 with a chance to fail; repairs, waystone fares and paid retraining; shops at their town's level and gold that
@@ -216,6 +227,10 @@ button onto the actual portal."
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
+   mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
+0. Next to build: round 29 (the regions in a loop, the story following it, a map that shows your level, region chapters,
+   town boards), round 30 (road events, Rift Trials, new kinds of quest); combat ideas wait for the owner's pick.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →

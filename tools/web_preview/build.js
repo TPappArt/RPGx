@@ -324,7 +324,8 @@
     takeOut(p, inv, index) {
       const x = p.items && p.items[index];
       if (!x) return 0;
-      const item = x.r ? { id: x.id, r: x.r, s: x.s, u: x.u || 0, leg: x.leg || null } : x.id;
+      // (round 28: a piece keeps its item level and wear in a crate)
+      const item = x.r || x.il ? { id: x.id, r: x.r || 'grey', s: x.s || {}, u: x.u || 0, leg: x.leg || null, il: x.il || 0, d: x.d === undefined ? 100 : x.d } : x.id;
       const got = inv.add(item, x.n);
       x.n -= got;
       if (!x.n) p.items.splice(index, 1);
@@ -358,6 +359,8 @@
   function copyEntry(e) {
     const o = { id: e.id, n: e.n };
     if (e.r) { o.r = e.r; o.s = Object.assign({}, e.s); if (e.u) o.u = e.u; if (e.leg) o.leg = e.leg; }
+    if (e.il) o.il = e.il;                                 // (round 28: item level and wear)
+    if (e.d !== undefined && e.d < 100) o.d = e.d;
     return o;
   }
   // How many more of `id` the bag takes (round 21b: its own bag's room: inventory.js roomFor).

@@ -50,6 +50,9 @@
     return null;
   }
 
+  const HEROIC = ((DATA && DATA.item_level) || {}).heroic_bonus || 5;
+  // Round 28: the gear score a dungeon's Heroic door asks for (its top level)
+  const heroicNeed = (d) => (d && d.levels ? d.levels[1] : 99);
   class Dungeon {
     constructor(cw) {
       this.cw = cw;
@@ -71,27 +74,31 @@
     get arrival() { const a = this.spec.arrive.pos; return worldAt(this.spec, a[0], a[2], a[1]); }
 
     // Fill a dungeon (everything from an earlier visit is cleared away first).
-    enter(id) {
+    // Round 28 (owner: "add proposal 1": Heroic dungeons): `heroic` fills it with foes HEROIC levels higher (their drops
+    // come at that level, and a little more: inventory.js lootFor).
+    enter(id, heroic = false) {
       this.clear();
       const d = DUNGEONS[id];
       if (!d) return false;
       this.id = id;
       this.spec = d;
       this.active = true;
+      this.heroic = !!heroic;
+      const up = this.heroic ? HEROIC : 0;
       d.rooms.forEach((spec, index) => {
         if (!spec.spawns) return;
         const room = { spec, index, centre: worldAt(d, spec.x, spec.z), members: [], awake: false, cleared: false };
         if (spec.kind === 'raid' || spec.kind === 'final') {
           // round 13: a raid guardian (or the Shade at the bottom), in its own room
           const [x, z, yaw] = spec.spawns[0];
-          const fight = new B.BossFight(this, room, spec.fight, spec.level);
+          const fight = new B.BossFight(this, room, spec.fight, spec.level + up);
           room.members.push(fight.spawn([d.origin[0] + x, d.origin[1], d.origin[2] + z], yaw));
           this.fights.push(fight);
           this.raidFights.push(fight);
         } else if (spec.kind === 'lair' || spec.boss) {
           // the chief in the last hall; past it (2026-10-26) the beast in its lair, last of all
           const [x, z, yaw] = spec.spawns[0];
-          const fight = new B.BossFight(this, room, spec.kind === 'lair' ? spec.beast : spec.boss, spec.level);
+          const fight = new B.BossFight(this, room, spec.kind === 'lair' ? spec.beast : spec.boss, spec.level + up);
           room.members.push(fight.spawn([d.origin[0] + x, d.origin[1], d.origin[2] + z], yaw));
           this.fights.push(fight);
           if (spec.kind === 'lair') this.beastFight = fight;
@@ -100,7 +107,7 @@
           spec.foes.forEach((foe, k) => {
             const [x, z, yaw] = spec.spawns[k];
             const c = this.cw.spawn(foe, [d.origin[0] + x, d.origin[1], d.origin[2] + z],
-              { yaw, leash: spec.r + d.leash, group: room.members, level: spec.level });
+              { yaw, leash: spec.r + d.leash, group: room.members, level: spec.level + up });
             this._toughen(c);
             c.den = room;
             room.members.push(c);
@@ -113,13 +120,13 @@
         const spec = { id: 'loner' + (k + 1), lone: true, x: ln.x, z: ln.z, r: ln.r || 6 };
         const room = { spec, index: -1, centre: worldAt(d, ln.x, ln.z), members: [], awake: false, cleared: false };
         const c = this.cw.spawn(ln.foe, [d.origin[0] + ln.x, d.origin[1], d.origin[2] + ln.z],
-          { yaw: ln.yaw, leash: spec.r + d.leash, group: room.members, level: ln.level });
+          { yaw: ln.yaw, leash: spec.r + d.leash, group: room.members, level: ln.level + up });
         this._toughen(c);
         c.den = room;
         room.members.push(c);
         this.rooms.push(room);
       });
-      this.events.push({ type: 'den', what: 'enter', id });
+      this.events.push({ type: 'den', what: 'enter', id, heroic: this.heroic });
       return true;
     }
 
@@ -138,6 +145,7 @@
       const id = this.id;
       this.clear();
       this.active = false;
+      this.heroic = false;
       this.id = null;
       this.events.push({ type: 'den', what: 'leave', id });
     }
@@ -331,7 +339,7 @@
     enter(id) { return super.enter(id || 'sandscar_den'); }
   }
 
-  const api = { Dungeon, Den, inside, worldAt, DUNGEONS, BossFight: B.BossFight, BeastFight: B.BossFight };
+  const api = { Dungeon, Den, inside, worldAt, DUNGEONS, BossFight: B.BossFight, BeastFight: B.BossFight, HEROIC, heroicNeed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxDungeon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

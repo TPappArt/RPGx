@@ -439,6 +439,10 @@
 
   // Keeps per-character animation state; `joints` maps name -> {rotation:{x,y,z}, position:{y}}.
   // After process(), `spin` (model turn, radians) and `lunge` (model forward offset, m) are set.
+  // Round 28: up on a mount: thighs forward and out round its back, knees bent down its sides, a little lean forward
+  const RIDE_POSE = { HipL: [-1.3, 0.06, 0.4], HipR: [-1.3, -0.06, -0.4], KneeL: [1.5, 0, 0], KneeR: [1.5, 0, 0], _footL: 0.3, _footR: 0.3, Hips: [0, 0, 0] };
+  const RIDE_KEYS = ['HipL', 'HipR', 'KneeL', 'KneeR', '_footL', '_footR', 'Hips'];
+
   class CharacterAnimator {
     constructor(character, joints, hipsRestY) {
       this.character = character; this.joints = joints; this.hipsRestY = hipsRestY;
@@ -540,6 +544,12 @@
         }
       }
 
+      // (round 28) riding: the legs round the mount's back, the body rocking with its stride (`rideBob`, set by the page)
+      if (this.riding > 0.01) {
+        overlay(pose, RIDE_POSE, this.riding, RIDE_KEYS);
+        addTo(pose, 'Spine', [0.1 * this.riding + (this.rideBob || 0) * 0.6, 0, 0]);
+        pose._bob = (pose._bob || 0) * (1 - this.riding);
+      }
       // 5. finish: the head keeps looking ahead; feet stay flat (or roll off the toes)
       if (!(c && c.dead)) {
         const hipsY = pose.Hips ? pose.Hips[1] : 0, spineY = pose.Spine ? pose.Spine[1] : 0;

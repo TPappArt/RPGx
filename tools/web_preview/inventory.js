@@ -60,6 +60,31 @@
     return m;
   }
   const rarityOf = (x) => (modOf(x) ? modOf(x).r : 'grey');
+  // Round 28 (owner, 2026-12-01: "add proposal 1": item levels): a piece of gear keeps `il`, the level of what gave it
+  // (a foe, a quest, a shop's town), and `d`, how worn it is (100 new, 0 broken; "tax or no we need it"). Both ride
+  // along with the piece wherever it goes (bag, worn, a crate, a loot bag, the save). A weapon's damage and a piece's
+  // armour are measured against your level: x growth for each level it stands above you, the other way below.
+  const IL = DATA.item_level || { weapon_growth: 1, armour_growth: 1, behind: 0, ahead: 0, price_step: 0, coin_step: 0, tier_bonus: {}, heroic_bonus: 0, max: 70 };
+  const DUR = DATA.durability || { death: 0, fight: 0, broken_weapon: 1, repair_share: 0, warn: 0 };
+  const clampIl = (v) => Math.max(1, Math.min(IL.max || 70, Math.round(v)));
+  const MOUNTS = (DATA.mounts && DATA.mounts.kinds) || [];
+  const mountOf = (id) => MOUNTS.find((m) => m.id === id) || null;
+  const ilOf = (x) => (x && typeof x === 'object' && Number(x.il) > 0 ? clampIl(x.il) : 0);
+  const durOf = (x) => (x && typeof x === 'object' && x.d !== undefined && x.d !== null ? Math.max(0, Math.min(100, Number(x.d) || 0)) : 100);
+  // how much stronger (or weaker) a piece of item level `il` is than one at your level `level` ('weapon' or 'armour')
+  function ilMult(kind, il, level) {
+    if (!il || !level) return 1;
+    const g = kind === 'weapon' ? IL.weapon_growth : IL.armour_growth;
+    return Math.pow(g, Math.max(-IL.behind, Math.min(IL.ahead, il - level)));
+  }
+  const ilPrice = (il) => 1 + (IL.price_step || 0) * Math.max(0, (il || 1) - 1);
+  // a gear entry's item level and wear, copied onto `o` (bag entries, crates, loot bags)
+  function carry(o, x) {
+    if (!x || typeof x !== 'object' || !isGear(o.id || x.id)) return o;
+    if (ilOf(x)) o.il = ilOf(x);
+    if (x.d !== undefined && x.d !== null && durOf(x) < 100) o.d = Math.round(durOf(x) * 10) / 10;
+    return o;
+  }
   // Round 14b: what the smith asks to take a piece from +u to +u+1 (items_data.py SMITH):
   // {to, gold, tier, count} or null (not gear, or as good as a smith can make it).
   const SM = DATA.smith || { max: 0, tiers: [], rarity_rank: {}, set_rank: {} };
@@ -70,10 +95,12 @@
     if (u >= SM.max) return null;
     const make = it.kind === 'weapon' ? (it.price >= 120 ? 2 : it.price >= 80 ? 1 : 0) : (SM.set_rank[it.set] || 0);
     const rank = u + (SM.rarity_rank[m.r] || 0) + make;
-    const tier = Math.min(SM.tiers.length - 1, Math.floor(rank / 2));
+    // (round 28: past +5 the forge: iron and beast trophies for +6 and +7, a world boss's for +8 and +9, and it can fail)
+    const tier = u >= 5 ? Math.min(SM.tiers.length - 1, u >= 7 ? 2 : 1) : Math.min(SM.tiers.length - 1, Math.floor(rank / 2));
     const base = m.leg ? Math.max(it.price, 140) : it.price;
-    return { to: u + 1, gold: Math.round(base * (SM.gold + SM.gold_step * (u + 1)) * (RARITY[m.r] ? RARITY[m.r].price : 1)),
-      tier, count: 2 + (rank % 2) + (u >= 3 ? 1 : 0) };
+    const chance = (SM.chance || {})[u + 1] || 1;
+    return { to: u + 1, gold: Math.round(base * (SM.gold + SM.gold_step * (u + 1)) * (RARITY[m.r] ? RARITY[m.r].price : 1) * ilPrice(ilOf(x)) * (u >= 5 ? 2 : 1)),
+      tier, count: 2 + (rank % 2) + (u >= 3 ? 1 : 0), chance };
   }
   const upOf = (x) => { const m = modOf(x); return m && m.u ? m.u : 0; };
   // An item's name: "Iron Kettle Helm +1", "Cinderwake +2" (2026-10-26)
@@ -113,8 +140,8 @@
     if (mod.leg) o.leg = mod.leg;
     return o;
   }
-  const entry = (id, mod) => withMod({ id, n: 1 }, mod);
-  const copyItem = (x) => (typeof x === 'string' ? x : withMod({ id: x.id }, modOf(x) || { r: x.r || 'grey', s: x.s || {} }));
+  const entry = (id, mod, il = 0, d = 100) => carry(withMod({ id, n: 1 }, mod), { id, il, d });
+  const copyItem = (x) => (typeof x === 'string' ? x : carry(withMod({ id: x.id }, modOf(x) || { r: x.r || 'grey', s: x.s || {} }), x));
 
   class Inventory {
     constructor() {
@@ -131,6 +158,12 @@
       this.buffs = {};                                     // kind -> {until, value} (potions at work)
       this.events = [];                                    // {type: 'gain'|'equip'|'unequip'|'weapon'|'belt'|'use'|'buy'|'sell'|'drop'|'full', ...}
       this.cls = null;                                     // round 14b: your path (from the talents); limits what you wear and hold
+      this.ils = {};                                       // round 28: slot (or 'weapon') -> the worn piece's item level
+      this.durs = {};                                      // round 28: slot (or 'weapon') -> how worn it is (100 new, 0 broken)
+      this.level = 1;                                      // your level (the page keeps it up to date)
+      this.stampIl = 0;                                    // the item level a piece gets when it has none (where you are)
+      this.mounts = [];                                    // round 28: the mounts you own (DATA.mounts.kinds ids)
+      this.mount = null;                                   // the one you ride
     }
 
     static starting() {
@@ -194,13 +227,15 @@
           if (!left) break;
         }
       }
+      // (round 28: a piece of gear that comes without an item level gets the level of where you are, or yours)
+      const il = isGear(id) ? (ilOf(x) || clampIl(this.stampIl || this.level || 1)) : 0;
       while (left > 0 && this.hasPlace(id)) {
         const k = stacks(id) ? Math.min(left, stackOf(id)) : 1;
-        L.push(withMod({ id, n: k }, mod));
+        L.push(il ? carry(withMod({ id, n: k }, mod), { id, il, d: durOf(x) }) : withMod({ id, n: k }, mod));
         left -= k;
       }
       const got = n - left;
-      if (got) this.events.push(mod ? { type: 'gain', id, n: got, r: mod.r, u: mod.u || 0, leg: mod.leg || null } : { type: 'gain', id, n: got });
+      if (got) this.events.push(mod ? { type: 'gain', id, n: got, r: mod.r, u: mod.u || 0, leg: mod.leg || null, il } : { type: 'gain', id, n: got, il });
       if (left) this.events.push({ type: 'full', id, n: left, bag: which });
       return got;
     }
@@ -244,7 +279,7 @@
     gearAt(where) {
       if (typeof where === 'number') { const e = this.bag[where]; return e && isGear(e.id) ? e : null; }
       const id = this.equipped[where];
-      return id ? Object.assign({ id }, this.mods[where] || {}) : null;
+      return id ? Object.assign({ id }, this.mods[where] || {}, { il: this.ils[where] || 0, d: this.durs[where] === undefined ? 100 : this.durs[where] }) : null;
     }
     // How many materials of a smith's tier you carry.
     materials(tier) { return (SM.tiers[tier] || []).reduce((n, id) => n + this.count(id), 0); }
@@ -257,18 +292,106 @@
       return null;
     }
     // Pay and make it one + better (it stays where it is: worn, held or in the bag). Returns the cost or a reason.
-    upgrade(where) {
+    upgrade(where, random = Math.random) {
       const x = this.gearAt(where), c = upgradeCost(x), why = this.upgradeBlock(where);
       if (why) return why;
       this.coins -= c.gold;
       let left = c.count;
       const mats = (SM.tiers[c.tier] || []).slice().sort((a, b) => priceOf(a) - priceOf(b));   // the cheapest first
       for (const id of mats) { if (!left) break; left -= this.remove(id, Math.min(left, this.count(id))); }
+      // (round 28: from +6 the forge can fail: the gold and the materials are gone, the piece stays as it was)
+      if (c.chance < 1 && random() >= c.chance) {
+        this.events.push({ type: 'upgrade_fail', id: x.id, u: c.to, gold: c.gold, tier: c.tier, count: c.count, chance: c.chance, where });
+        return Object.assign({ failed: true }, c);
+      }
       const m = Object.assign({ r: 'grey', s: {} }, modOf(x) || {}, { u: c.to });
       if (typeof where === 'number') Object.assign(this.bag[where], m);
       else this.mods[where] = m;
       this.events.push({ type: 'upgrade', id: x.id, u: c.to, gold: c.gold, tier: c.tier, count: c.count, where });
       return c;
+    }
+    // Round 28: buy a mount (from the stables, at its level); the first one is the one you ride. 'ok' | 'have' | 'level' | 'coins'.
+    buyMount(id, level) {
+      const M = mountOf(id);
+      if (!M) return 'unknown';
+      if (this.mounts.includes(id)) return 'have';
+      if ((level || this.level) < M.level) return 'level';
+      if (this.coins < M.price) return 'coins';
+      this.coins -= M.price;
+      this.mounts.push(id);
+      if (!this.mount) this.mount = id;
+      this.events.push({ type: 'mount', id, price: M.price });
+      return 'ok';
+    }
+    // Round 28: roll a green, blue or purple piece's bonuses again (not a legendary or a named one) for gold.
+    reforgeCost(where) {
+      const x = this.gearAt(where), m = modOf(x);
+      if (!x || !m || m.leg || !['green', 'blue', 'purple'].includes(m.r)) return null;
+      return Math.max(1, Math.round(sellPrice(x) * ((DATA.reforge || {}).share || 1.5)));
+    }
+    reforge(where, random = Math.random) {
+      const x = this.gearAt(where), gold = this.reforgeCost(where);
+      if (gold === null) return 'no';
+      if (this.coins < gold) return 'coins';
+      const old = modOf(x), fresh = rollMod(x.id, old.r, random);
+      const m = Object.assign({}, old, { s: fresh.s });
+      this.coins -= gold;
+      if (typeof where === 'number') { this.bag[where].s = Object.assign({}, m.s); }
+      else this.mods[where] = m;
+      this.events.push({ type: 'reforge', id: x.id, gold, s: m.s, where });
+      return { gold, s: m.s };
+    }
+    // Round 28: wear. `points` off everything you wear (or the given slots); returns the slots that broke just now.
+    wear(points, slots = null) {
+      const broke = [];
+      for (const slot of slots || SLOTS.concat(['weapon'])) {
+        if (!this.equipped[slot]) continue;
+        const was = this.durs[slot] === undefined ? 100 : this.durs[slot];
+        const now = Math.max(0, Math.round((was - points) * 10) / 10);
+        this.durs[slot] = now;
+        if (was > 0 && now <= 0) broke.push(slot);
+      }
+      if (broke.length) this.events.push({ type: 'broke', slots: broke });
+      return broke;
+    }
+    dur(slot) { return this.durs[slot] === undefined ? 100 : this.durs[slot]; }
+    // The most worn piece you wear (0..100), for the warning by your portrait.
+    worst() { let w = 100; for (const s of SLOTS.concat(['weapon'])) if (this.equipped[s]) w = Math.min(w, this.dur(s)); return w; }
+    // What mending everything you wear costs (and each piece's share).
+    repairCost() {
+      let all = 0; const each = {};
+      for (const slot of SLOTS.concat(['weapon'])) {
+        const x = this.gearAt(slot);
+        if (!x || x.d >= 100) continue;
+        const c = Math.max(1, Math.round(priceOf(x.id) * (RARITY[rarityOf(x)] || RARITY.grey).price * ilPrice(ilOf(x)) * DUR.repair_share * (100 - x.d) / 100));
+        each[slot] = c; all += c;
+      }
+      return { all, each };
+    }
+    repair() {
+      const c = this.repairCost();
+      if (!c.all) return 'none';
+      if (this.coins < c.all) return 'coins';
+      this.coins -= c.all;
+      for (const slot of Object.keys(c.each)) this.durs[slot] = 100;
+      this.events.push({ type: 'repair', gold: c.all, slots: Object.keys(c.each) });
+      return c.all;
+    }
+    // Round 28: your gear score: the average item level of the five armour slots and the weapon (an empty one counts 0).
+    gearScore() {
+      const slots = SLOTS.concat(['weapon']);
+      return Math.round(slots.reduce((n, s) => n + (this.equipped[s] ? (this.ils[s] || this.level || 1) : 0), 0) / slots.length);
+    }
+    // The held weapon's damage, x its item level against yours, halved while it is broken.
+    weaponMult() {
+      if (!this.equipped.weapon) return 1;
+      return ilMult('weapon', this.ils.weapon || this.level, this.level) * (this.dur('weapon') <= 0 ? DUR.broken_weapon : 1);
+    }
+    // Round 28: a piece that has no item level yet (a save from before round 28) gets `level`.
+    stampMissing(level) {
+      const L = clampIl(level || 1);
+      for (const e of this.bag) if (isGear(e.id) && !e.il) e.il = L;
+      for (const s of SLOTS.concat(['weapon'])) if (this.equipped[s] && !this.ils[s]) this.ils[s] = L;
     }
 
     // Wear the armour piece (or take up the weapon) at bag position `index`; whatever was in that
@@ -281,21 +404,23 @@
       const it = e && itemOf(e.id);
       if (it && !force && !this.allowed(e.id)) { this.events.push({ type: 'refused', id: e.id, cls: this.cls }); return false; }
       if (it && it.kind === 'weapon') {
-        const old = this.equipped.weapon, oldMod = this.mods.weapon;
+        const old = this.equipped.weapon, oldMod = this.mods.weapon, oldIl = this.ils.weapon || 0, oldD = this.dur('weapon');
         this.bag.splice(index, 1);
         this.equipped.weapon = e.id;
         this.mods.weapon = modOf(e);
-        if (old) this.bag.splice(index, 0, entry(old, oldMod));
+        this.ils.weapon = ilOf(e) || this.level; this.durs.weapon = durOf(e);
+        if (old) this.bag.splice(index, 0, entry(old, oldMod, oldIl, oldD));
         this.events.push({ type: 'weapon', id: e.id, old });
         return true;
       }
       if (it && it.kind === 'consumable') return this.toBelt(e.id) >= 0;
       if (!it || it.kind !== 'armour') return false;
-      const old = this.equipped[it.slot], oldMod = this.mods[it.slot];
+      const old = this.equipped[it.slot], oldMod = this.mods[it.slot], oldIl = this.ils[it.slot] || 0, oldD = this.dur(it.slot);
       this.bag.splice(index, 1);
       this.equipped[it.slot] = e.id;
       this.mods[it.slot] = modOf(e);
-      if (old) this.bag.splice(index, 0, entry(old, oldMod));
+      this.ils[it.slot] = ilOf(e) || this.level; this.durs[it.slot] = durOf(e);
+      if (old) this.bag.splice(index, 0, entry(old, oldMod, oldIl, oldD));
       this.events.push({ type: 'equip', id: e.id, slot: it.slot, old });
       return true;
     }
@@ -312,10 +437,11 @@
       const old = this.equipped.weapon;
       const i = this.bag.findIndex((e) => e.id === id);
       if (i >= 0) return this.equipAt(i, force);
-      const oldMod = this.mods.weapon;
+      const oldMod = this.mods.weapon, oldIl = this.ils.weapon || 0, oldD = this.dur('weapon');
       this.equipped.weapon = id;
       this.mods.weapon = null;
-      if (old && this.bag.length < this.bagSize() && !this.count(old)) this.bag.push(entry(old, oldMod));
+      this.ils.weapon = clampIl(this.stampIl || this.level || 1); this.durs.weapon = 100;
+      if (old && this.bag.length < this.bagSize() && !this.count(old)) this.bag.push(entry(old, oldMod, oldIl, oldD));
       this.events.push({ type: 'weapon', id, old });
       return true;
     }
@@ -355,7 +481,7 @@
       if (!e) return [];
       L.splice(index, 1);
       const items = [];
-      for (let k = 0; k < e.n; k++) items.push(e.r !== undefined ? copyItem(e) : e.id);
+      for (let k = 0; k < e.n; k++) items.push(e.r !== undefined || e.il ? copyItem(e) : e.id);
       for (let i = 0; i < this.belt.length; i++) if (this.belt[i] && !this.count(this.belt[i])) this.belt[i] = null;
       this.events.push(e.r !== undefined ? { type: 'drop', id: e.id, n: e.n, r: e.r } : { type: 'drop', id: e.id, n: e.n });
       return items;
@@ -369,9 +495,10 @@
       const id = this.equipped[slot];
       if (!id || slot === 'weapon') return false;
       if (this.bag.length >= this.bagSize()) { this.events.push({ type: 'full', id, n: 1, bag: 'bag' }); return false; }
-      this.bag.push(entry(id, this.mods[slot]));
+      this.bag.push(entry(id, this.mods[slot], this.ils[slot] || 0, this.dur(slot)));
       this.equipped[slot] = null;
       this.mods[slot] = null;
+      delete this.ils[slot]; delete this.durs[slot];
       this.events.push({ type: 'unequip', id, slot });
       return true;
     }
@@ -381,7 +508,8 @@
       for (const s of SLOTS) {
         if (!this.equipped[s]) continue;
         const u = (this.mods[s] && this.mods[s].u) || 0;                 // a +1 / +2 piece gives more
-        a += itemOf(this.equipped[s]).armour * (1 + UP.armour * u);
+        if (this.dur(s) <= 0) continue;                                   // (round 28: a broken piece gives nothing)
+        a += itemOf(this.equipped[s]).armour * (1 + UP.armour * u) * ilMult('armour', this.ils[s] || this.level, this.level);
       }
       return Math.round(a);
     }
@@ -401,7 +529,7 @@
       for (const k of STAT_KEYS) out[k] = 0;
       for (const slot of SLOTS.concat(['weapon'])) {
         const m = this.equipped[slot] && this.mods[slot];
-        if (m) { const s = upStats(m, this.equipped[slot]); for (const k of STAT_KEYS) out[k] += s[k] || 0; }
+        if (m && this.dur(slot) > 0) { const s = upStats(m, this.equipped[slot]); for (const k of STAT_KEYS) out[k] += s[k] || 0; }
       }
       return out;
     }
@@ -410,7 +538,7 @@
       const id = this.equipped[slot];
       if (!id) return null;
       const m = this.mods[slot];
-      return m ? withMod({ id }, m) : { id, r: 'grey', s: {} };
+      return carry(m ? withMod({ id }, m) : { id, r: 'grey', s: {} }, { id, il: this.ils[slot] || 0, d: this.dur(slot) });
     }
 
     // Which armour set each slot shows ({slot: 'iron' | null}).
@@ -439,9 +567,11 @@
     save() {
       const mods = {};
       for (const [k, m] of Object.entries(this.mods)) if (m && this.equipped[k]) mods[k] = withMod({}, m);
-      return { coins: this.coins, bag: this.bag.map((e) => (e.r ? [e.id, e.n, e.r, Object.assign({}, e.s), e.u || 0, e.leg || null] : [e.id, e.n])),
+      // (round 28: a gear entry also keeps its item level and wear, the 7th and 8th of its row)
+      return { coins: this.coins, bag: this.bag.map((e) => (e.r || e.il ? [e.id, e.n, e.r || null, e.r ? Object.assign({}, e.s) : null, e.u || 0, e.leg || null, e.il || 0, durOf(e)] : [e.id, e.n])),
         mats: this.mats.map((e) => [e.id, e.n]), big: this.bigBag ? 1 : 0,
-        equipped: Object.assign({}, this.equipped), mods, belt: this.belt.slice() };
+        equipped: Object.assign({}, this.equipped), mods, belt: this.belt.slice(), ils: Object.assign({}, this.ils), durs: Object.assign({}, this.durs),
+        mounts: this.mounts.slice(), mount: this.mount };
     }
 
     static load(saved) {
@@ -453,11 +583,12 @@
       inv.mats = [];
       // (round 21b: a save from before the materials bag has its materials and tools in the bag: they move across,
       // stacked again; an old bag of 24 places always fits the materials bag's 30)
-      for (const [id, n, r, st, u, leg] of (saved.mats || []).concat(saved.bag || [])) {
+      for (const [id, n, r, st, u, leg, il, d] of (saved.mats || []).concat(saved.bag || [])) {
         if (!itemOf(id) || !(n > 0)) continue;
         if (isMat(id)) { inv.add(id, stacks(id) ? Math.floor(n) : 1); continue; }
-        const mod = modOf({ id, r, s: st, u, leg });
-        inv.bag.push(mod ? entry(id, mod) : { id, n: Math.min(n, stacks(id) ? stackOf(id) : 1) });
+        const mod = modOf({ id, r: r || undefined, s: st || {}, u, leg });
+        const e = mod ? entry(id, mod) : { id, n: Math.min(n, stacks(id) ? stackOf(id) : 1) };
+        inv.bag.push(carry(e, { id, il, d }));
       }
       inv.bag = inv.bag.slice(0, inv.bagSize());
       for (const s of SLOTS) {
@@ -470,7 +601,11 @@
       for (const slot of SLOTS.concat(['weapon'])) {
         const m = saved.mods && saved.mods[slot];
         if (m && inv.equipped[slot]) inv.mods[slot] = modOf({ id: inv.equipped[slot], r: m.r, s: m.s, u: m.u, leg: m.leg });
+        if (inv.equipped[slot] && saved.ils && saved.ils[slot]) inv.ils[slot] = clampIl(saved.ils[slot]);
+        if (inv.equipped[slot] && saved.durs && saved.durs[slot] !== undefined) inv.durs[slot] = durOf({ d: saved.durs[slot] });
       }
+      inv.mounts = Array.isArray(saved.mounts) ? saved.mounts.filter((id) => mountOf(id)) : [];
+      inv.mount = inv.mounts.includes(saved.mount) ? saved.mount : (inv.mounts[0] || null);
       if (Array.isArray(saved.belt)) {
         inv.belt = inv.belt.map((_, i) => (itemOf(saved.belt[i]) && itemOf(saved.belt[i]).kind === 'consumable' ? saved.belt[i] : null));
       }
@@ -574,7 +709,9 @@
     if (!t) return { coins: 0, items: [] };
     const [lo, hi] = t.coins;
     const tier = opts.tier || tierOf(t);
-    const out = { coins: Math.round((lo + Math.floor(random() * (hi - lo + 1))) * (opts.tier === 'elite' ? 2 : 1)), items: [] };
+    // (round 28: coins grow with the foe's level, and gear comes at its item level, opts.il)
+    const coinK = opts.level ? 1 + (IL.coin_step || 0) * Math.max(0, opts.level - 1) : 1;
+    const out = { coins: Math.round((lo + Math.floor(random() * (hi - lo + 1))) * (opts.tier === 'elite' ? 2 : 1) * coinK), items: [] };
     const green = DATA.progression.green_chance[t.zone || 'world'] || 0;
     const [up1, up2] = UP.chance[tier] || [0, 0];
     const gear = (id, e) => {
@@ -583,11 +720,12 @@
       if (!e.rarity && itemOf(id).kind === 'weapon' && random() < (UP.epic[tier] || 0)) r = 'purple';
       const roll = random();
       const u = e.u !== undefined ? e.u : roll < up2 ? 2 : roll < up1 ? 1 : 0;
-      return withUp(rollMod(id, r, random, e.stats), Math.min(UP.drop_max || UP.max, u));
+      const x = withUp(rollMod(id, r, random, e.stats), Math.min(UP.drop_max || UP.max, u));
+      return opts.il ? carry(typeof x === 'string' ? { id: x, r: 'grey', s: {} } : x, { id, il: opts.il }) : x;
     };
     for (const e of t.items) {
       if (random() >= e.chance) continue;
-      if (e.legendary_of) { const it = legendaryItem(e.legendary_of[Math.floor(random() * e.legendary_of.length) % e.legendary_of.length]); if (it) out.items.push(it); continue; }
+      if (e.legendary_of) { const it = legendaryItem(e.legendary_of[Math.floor(random() * e.legendary_of.length) % e.legendary_of.length]); if (it) out.items.push(opts.il ? carry(it, { id: it.id, il: opts.il }) : it); continue; }
       if (e.set) { const set = setFor(e.set, opts.cls, random); out.items.push(gear(e.slot ? set + '_' + e.slot : randomPiece(set, random), e)); continue; }   // (round 25: `slot`, one piece)
       if (e.weapon_of) { const ws = weaponsFor(e.weapon_of, opts.cls); out.items.push(gear(ws[Math.floor(random() * ws.length) % ws.length], e)); continue; }
       const [a, b] = e.count || [1, 1];
@@ -610,16 +748,22 @@
     const table = lootTableFor(combatant);
     if (!table) return null;
     // (round 18: group leaders, chiefs and beasts, world bosses and the raid now and then drop a named weapon)
+    // (round 28: what it drops comes at its level, a little more for a tougher one; a Heroic dungeon's more again)
+    const baseTier = DATA.loot[table] ? tierOf(DATA.loot[table]) : 'world';
+    const myTier = combatant.elite ? (combatant.chief ? 'chief' : 'elite') : baseTier;
+    const lvl = combatant.level || 1;
+    const il = clampIl(lvl + ((IL.tier_bonus || {})[myTier] || 0) + (opts.heroic ? IL.heroic_bonus || 0 : 0));
+    opts = Object.assign({}, opts, { il, level: lvl });
     const named = (out, tier) => {
       const chance = (DATA.named_drop || {})[tier] || 0;
-      if (chance && random() < chance) { const it = namedFor(combatant.level || 1, random, opts.cls); if (it) out.items.push(it); }
+      if (chance && random() < chance) { const it = namedFor(combatant.level || 1, random, opts.cls); if (it) out.items.push(carry(it, { id: it.id, il })); }
       return out;
     };
-    if (!combatant.elite) return named(rollLoot(table, random, opts), DATA.loot[table] ? tierOf(DATA.loot[table]) : 'world');
+    if (!combatant.elite) return named(rollLoot(table, random, opts), baseTier);
     const E = (combatant.chief && DATA.levels && DATA.levels.chief) || (DATA.levels && DATA.levels.elite) || {};    // (round 20: a chief)
     const out = rollLoot(table, random, Object.assign({}, opts, { tier: 'elite' }));
     for (let k = 1; k < (E.rolls || 1); k++) out.items.push(...rollLoot(table, random, Object.assign({}, opts, { tier: 'elite' })).items);
-    return named(out, combatant.chief ? 'chief' : 'elite');
+    return named(out, myTier);
   }
 
   // ------------------------------------------------------------- things to pick up and open
@@ -774,7 +918,17 @@
 
   const priceOf = (id) => (itemOf(id) ? itemOf(id).price : 0);
   // What the trader pays for one: a share of the price, more for green and blue pieces.
-  const sellPrice = (x) => Math.max(1, Math.floor(priceOf(idOf(x)) * DATA.sell_share * RARITY[rarityOf(x)].price * (1 + UP.price * upOf(x))));
+  const sellPrice = (x) => Math.max(1, Math.floor(priceOf(idOf(x)) * DATA.sell_share * RARITY[rarityOf(x)].price * (1 + UP.price * upOf(x)) * (isGear(idOf(x)) ? ilPrice(ilOf(x)) : 1)));
+  // Round 28 (owner: shops at their town's level): a shop sells its gear green, with the bonus its set or weapon is made
+  // for, at item level `il`; this is its price.
+  const shopPrice = (id, il) => (isGear(id) ? Math.round(priceOf(id) * (RARITY.green ? RARITY.green.price : 1) * ilPrice(il)) : priceOf(id));
+  // the piece a shop hands you: green, its own stat, at `il`
+  function shopPiece(id, il, random = Math.random) {
+    if (!isGear(id)) return id;
+    const it = itemOf(id), stat = it.kind === 'armour' ? ((DATA.set_stats || {})[it.set] || [])[0] : mainStat(id);
+    const x = rollMod(id, 'green', random, stat ? [stat] : undefined);
+    return carry(typeof x === 'string' ? { id, r: 'grey', s: {} } : x, { id, il });
+  }
 
   // Round 24 (owner, 2026-11-30: "too many potions. sellers sell 2 with a recharge timer"): each trader has only
   // DATA.potion_stock.per_kind of each draught, tonic and brew; each one you buy comes back `restock` seconds after you
@@ -824,9 +978,9 @@
     if (!trader.stock.includes(id)) return 'unknown';
     if (itemOf(id).kind === 'tool' && inv.count(id)) return 'have';         // (round 16: one of each tool is all you need)
     if (stock && stock.left(traderId, id, now) <= 0) return 'out';
-    const price = priceOf(id);
+    const il = clampIl(inv.stampIl || inv.level || 1), price = shopPrice(id, il);
     if (inv.coins < price) return 'coins';
-    if (!inv.add(id, 1)) { inv.events.pop(); return 'full'; }
+    if (!inv.add(shopPiece(id, il), 1)) { inv.events.pop(); return 'full'; }
     inv.coins -= price;
     if (stock) stock.take(traderId, id, now);
     inv.events.push({ type: 'buy', id, price });
@@ -835,12 +989,13 @@
 
   // Round 20: a shop's blue piece on offer ({x: the piece, price}: app.js rolls it when you come near). `blue_pool`:
   // what it may be (items_data.blue_pool); the chance and markup: DATA.shop_blue.
-  function rollShopBlue(trader, random) {
+  function rollShopBlue(trader, random, il = 0) {
     const SB = DATA.shop_blue || { chance: 0.1, markup: 1.25 };
     const pool = (trader.blue_pool || []).filter((id) => itemOf(id) && isGear(id));
     if (!pool.length || random() >= SB.chance) return null;
     const id = pool[Math.floor(random() * pool.length)];
-    return { x: rollMod(id, 'blue', random), price: Math.round(priceOf(id) * (RARITY.blue ? RARITY.blue.price : 1) * (SB.markup || 1)) };
+    const x = rollMod(id, 'blue', random);
+    return { x: il ? carry(x, { id, il: clampIl(il) }) : x, price: Math.round(priceOf(id) * (RARITY.blue ? RARITY.blue.price : 1) * (SB.markup || 1) * ilPrice(il)) };
   }
   function buyOffer(inv, offer) {
     if (!offer || offer.sold) return 'unknown';
@@ -870,13 +1025,13 @@
   // how often, per second, reach, the special at its upgrade level. `effects` = progression.js
   // Progress.effects(gear) of the player as they would be holding it (Strength for melee, Intellect
   // for staff and wand, Agility for speed); `level` = its upgrade (+0..+5).
-  function weaponStats(id, level = 0, effects = null) {
+  function weaponStats(id, level = 0, effects = null, mult = 1) {
     const w = DATA.weapons[id];
     if (!w) return null;
     const U = DATA.upgrades, sp = DATA.specials[w.special];
     const P = DATA.progression;
     const statK = !effects ? 1 : P.melee.indexOf(id) >= 0 ? effects.melee : P.magic.indexOf(id) >= 0 ? effects.magic : 1;
-    const hit = w.damage * (1 + U.damage_per_level * level) * statK;
+    const hit = w.damage * (1 + U.damage_per_level * level) * statK * mult;
     const every = w.interval / (effects ? effects.rate : 1);
     const upgraded = level >= U.special_level;
     return {
@@ -889,7 +1044,8 @@
 
   const api = { Inventory, Pickups, rollLoot, rollMod, lootTableFor, lootFor, upStats, statsOf, upgradeCost, classAllows, buy, sell, priceOf, sellPrice, PICK_RANGE, ITEMS, SLOTS,
     rollShopBlue, buyOffer, ShopStock,
-    idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf };
+    idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf,
+    ilOf, durOf, ilMult, ilPrice, shopPrice, shopPiece, carry, clampIl, IL, DUR, MOUNTS, mountOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxInventory = api;
 })(typeof window !== 'undefined' ? window : globalThis);
