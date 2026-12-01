@@ -369,6 +369,12 @@
     lightning_strike: { style: 'cast', variant: 0 }, meteor: { style: 'staff', variant: 0 },
   };
 
+  // Round 29: the finishers (a Warrior's leaping blow, a Ranger's heavy shot, a Mage's shatter)
+  const FINISH_CLIPS = { melee: { style: 'overhead', variant: 0, jump: true }, ranged: { kick: 2.4 }, magic: { style: 'cast', variant: 0 } };
+  // ... and a staggered foe reeling: bent over, knees giving, swaying
+  const REEL_POSE = { Spine: [0.42, 0, 0.08], Head: [0.25, 0, 0], ShoulderL: [-0.2, 0, 0.35], ShoulderR: [-0.25, 0, -0.4], ElbowL: [-0.5, 0, 0], ElbowR: [-0.6, 0, 0],
+    HipL: [-0.35, 0, 0.12], HipR: [-0.2, 0, -0.1], KneeL: [0.65, 0, 0], KneeR: [0.5, 0, 0], _bob: -0.1 };
+
   const SPIN_POSE = { Spine: [0.12, 0, 0], ShoulderR: [-1.45, 0, -0.75], ShoulderL: [-1.3, 0, 0.75], ElbowR: [0, 0, 0],
     ElbowL: [-0.2, 0, 0], HandR: [1.3, 0, 0], HipL: [-0.3, 0, 0.15], KneeL: [0.5, 0, 0], HipR: [0.1, 0, -0.15],
     KneeR: [0.45, 0, 0], _bob: -0.1 };
@@ -404,7 +410,7 @@
       return { pose: clipPose(variantOf(a.style, a.variant), a.t, a.hitAt, a.duration, neutral), spin: 0 };
     }
     const v = a.values || {};
-    const info = SPECIAL_CLIPS[a.id] || { style: a.style };
+    const info = a.id === 'finisher' ? FINISH_CLIPS[a.finish] || FINISH_CLIPS.melee : SPECIAL_CLIPS[a.id] || { style: a.style };
     if (info.spin) {
       const k = smooth(Math.min(a.t, a.duration - a.t) / 0.12);
       return { pose: blendPose(neutral, SPIN_POSE, k), spin: TAU * smooth(a.t / a.duration) };
@@ -544,6 +550,12 @@
         }
       }
 
+      // (round 29) a staggered foe reels, swaying, until it is finished or gets its feet back
+      if (c && c.staggerUntil > time && !c.dead) {
+        const k = clamp((c.staggerUntil - time) / 0.25, 0, 1) * clamp((time - (c.staggerUntil - 3)) / 0.2, 0, 1);
+        overlay(pose, REEL_POSE, k, null);
+        addTo(pose, 'Spine', [0, 0.12 * Math.sin(time * 2.6) * k, 0.1 * Math.sin(time * 1.9) * k]);
+      }
       // (round 28) riding: the legs round the mount's back, the body rocking with its stride (`rideBob`, set by the page)
       if (this.riding > 0.01) {
         overlay(pose, RIDE_POSE, this.riding, RIDE_KEYS);

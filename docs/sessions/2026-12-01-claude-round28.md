@@ -1,4 +1,4 @@
-# Session 2026-12-01 — Round 28: the region plate, the phone layout, the waystones' stone, the bag's text, the dungeon portal (28a); the loop, gold and mounts (28, in progress)
+# Session 2026-12-01 — Round 28: the region plate, the phone layout, the waystones' stone, the bag's text, the dungeon portal (28a); the loop, gold and mounts (28); Fury, weight and finishers (29)
 
 ## What changed
 ### 28a
@@ -72,6 +72,39 @@ how to make it auto mount after running for a few pases out of combat so yhat it
 - **Lab:** Menu → Travel → **Gear, gold and mounts**: gear at my level, Heroic-ready gear, wear my gear down, coins
   +10,000, the smith's materials, any mount to ride, the stables.
 
+### 29: Fury, Focus and Arcana; weight; finishers (the owner's pick of the combat ideas)
+Owner (04:13): "furry weight finishers sounds good what about rangers?"
+- **Each path's bar,** under your life, filled by fighting and spent by your abilities (`combat_data.json` `resource`):
+  - **Fury** (a Warrior, red): +9 an ordinary hit, +6 more on a crit, +5 when you are hit.
+  - **Focus** (a Ranger, green): +7 an ordinary hit, +6 more on a crit, +6 more from 12 m or further (it rewards keeping
+    your distance); -4 when you are hit. Starts at 30.
+  - **Arcana** (a Mage, blue): +8 an ordinary hit, +12 more on a crit. Starts at 30.
+  - An ability's hit gives a quarter of an ordinary one (a Mage's 30%). Out of a fight the bar fades.
+  - The ability buttons cost 0 (the first, which gives 12 to 14 back), 25, 40 and 70 (the ultimate). Each button shows
+    its cost and dims while you have too little; pressing it then says "Not enough Fury: 40 needed".
+- **Weight** (`combat_data.json` `weight`): a hit you land stops the world for a blink (45 ms; a crit or an ability's hit
+  85 ms; a Ranger's or a Mage's ordinary shots only on a crit, so a quick bow doesn't stutter); a crit or an ability's
+  hit kicks the view; a crit throws an ordinary foe back 0.7 m.
+- **Stagger and finishers:** a foe at a quarter of its health or less (an elite or a chief at 15%) that takes a crit or
+  an ability's hit, or any hit below 10%, staggers for 3 seconds: it reels (bent over, swaying), "Staggered" floats up,
+  the target frame says "Staggered: finish it (F)", an F diamond hangs over it and the **Finish** button comes up (on a
+  phone above the ability buttons, left of Target, Dash and Jump). Your ordinary hits hold off it. **F** (or the
+  button) ends it:
+  - a **Warrior** leaps to it and brings the weapon down ("Finished");
+  - a **Ranger** slows the world while drawing one heavy shot ("Deadeye");
+  - a **Mage** freezes it and shatters it ("Shattered", a frost ring).
+  You are hard to hurt while you do it; it heals you 12% of your health and gives 35 to your bar; it throws the others
+  near it back. Bosses never stagger.
+- F still uses the first ability when there is nothing to finish.
+- **Lab:** Menu → Travel → **Fury, Focus, Arcana and finishers**: foes to fight (three Sandscar cutthroats at your level),
+  fill my bar, stagger my target.
+
+## What to test (29)
+1. Lab → Travel → Fury, Focus, Arcana and finishers → Foes to fight. Fight: watch the bar under your life fill; the
+   ability buttons show their cost.
+2. Hit them hard when they are low: one staggers; press F (or tap Finish). Try it as a Warrior, a Ranger and a Mage.
+3. Feel the hits: a blink of a stop on each hit, a kick on a crit.
+
 ## What to test (28)
 1. Lab → Travel → Gear, gold and mounts → Gear at my level, then open the bag: "Item level", ▲ and ▼, the gear score.
 2. Fight a bit, fall once, or press Wear my gear down: the anvil by your portrait; a smith's Upgrade tab → Mend.
@@ -107,6 +140,13 @@ how to make it auto mount after running for a few pases out of combat so yhat it
   the smith, fares, retraining, the Heroic door, the Lab section); `combat_data.json` (`item_level`, `durability`,
   `fares`, `retrain`, `reforge`, `mounts`, `smith.max` 9 and `chance`, `gear_upgrades.max` 9, `upgrades.max_level` 9).
   New test hooks: `__rpgx.mount`, `riding`, `provoke`, `denInfo`, `fare`, `stoneTravel`.
+- Round 29: `combat.js` (the bar: `resKind`, `res`, `gain`, `abilityCost`; `useAbility` needs it; stagger in
+  `dealDamage`; `finishable`, `finish`, the `finisher` special; ordinary hits hold off a staggered foe), `anim.js`
+  (the finishers' clips, a staggered foe reeling), `app.js` (the bar under your life, the costs on the buttons, the
+  Finish button and marker, hit-stop and slow motion in the frame loop, the view kick, the events, the Lab section,
+  `spawnFoes`), `page.html`, `combat_data.json` (`resource`, `weight`). Test hooks: `__rpgx.foes`, `res`, `setRes`,
+  `stagger`, `finish`, `foe`, `hp`. Tests: `tests/round29.js`; `check_round29.py` (each path's bar fills, the Finish
+  button on a stagger, F finishes and heals; on a phone the button clear of the touch buttons, a tap finishes).
 - Tests: `tests/round28.js` (item levels on loot and their effect, coins by level, item level and wear kept through
   wearing, dropping and saving, a save from before round 28, wear and repairs, the forge to +9 and its failures,
   reforging, shops at the town's level); `check_round28.py` also: gear score, the item level in the bag, the anvil and
@@ -116,7 +156,7 @@ how to make it auto mount after running for a few pases out of combat so yhat it
   buttons; the menu between the ring and your frame; the bag's height; the item details; a dungeon left through its
   portal). The other node tests, `check_page.py` ×3, `check_round25.py`, `check_round26.py`, `check_round27.py` and
   `sweep_check.py` still pass.
-- Published as version 46 of the Lab page (28a), version 47 (28); the app is version 31 ("Lab round 28").
+- Published as version 46 of the Lab page (28a), version 47 (28), version 48 (29); the app is version 32 ("Lab round 29").
 
 ## Known issues / not done yet
 - Next: round 29 (the regions re-ordered into a loop, the story following it, a map that shows your level, region
@@ -125,10 +165,14 @@ how to make it auto mount after running for a few pases out of combat so yhat it
   Numbers to tune in `combat_data.json` `item_level`.
 - The mounts are the creatures' own bodies with no saddle; the rider's legs go partly into the bigger ones.
 - A Heroic run is not kept if you leave the page while inside (you come back to the normal dungeon).
-- The owner asked for combat ideas; they are listed in the conversation, waiting for the owner's pick.
+- Combat: the owner picked Fury, weight and finishers (round 29). Still open from the list: combos (three swings and a
+  finisher), the shield parry, enemies that ask for different answers (shield-bearers, chargers, casters, elites with a
+  twist).
+- The finishers use the existing swings (the leap slam, the heavy shot's recoil, the cast); no new animations yet.
 
 ## Files touched
 `tools/web_preview/page.html`, `app.js`, `dungeon.js`, `data/world.json`, `data/env.json`, `content/stones28.js` (new),
 `tests/round28a.js` (new), `check_round28.py` (new); round 28: `inventory.js`, `anim.js`, `progression.js`, `saves.js`,
-`build.js`, `combat_data.json`, `tests/round28.js` (new); `tools/android/app/apktool.yml`; `docs/STATUS.md`,
+`build.js`, `combat_data.json`, `tests/round28.js` (new); round 29: `combat.js`, `anim.js`, `app.js`, `page.html`,
+`combat_data.json`, `tests/round29.js` (new), `check_round29.py` (new); `tools/android/app/apktool.yml`; `docs/STATUS.md`,
 `docs/decisions.md`, `docs/board.md`, this note.

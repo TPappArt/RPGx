@@ -6,6 +6,22 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-01 — A bar for each path (Fury, Focus, Arcana) that pays for abilities; hit-stop; stagger and finishers (round 29)
+- **Why:** owner (2026-12-01, 04:13), from the combat ideas offered after "the combat also feels a bit meh. ideas?":
+  "furry weight finishers sounds good what about rangers?"
+- **Decided:**
+  - Each path fills its own bar by fighting: a Warrior's Fury from hitting and being hit; a Ranger's Focus from hitting,
+    more from 12 m or further, less when hit (it rewards keeping distance); a Mage's Arcana from hitting, most from
+    crits. The ability buttons cost 0, 25, 40 and 70; the first gives some back. Abilities keep their cooldowns too.
+  - Weight: a short hit-stop on the player's hits (ranged ordinary shots only on a crit, so fast bows don't stutter), a
+    view kick on heavy hits, crit knockback on ordinary foes.
+  - A foe at 25% or less (elites 15%) hit by a crit or an ability, or any hit under 10%, staggers 3 s; the player's
+    ordinary hits hold off it so the finisher is the way to end it; F or the Finish button finishes it (heals 12%,
+    +35 bar); bosses never stagger. Rangers: a slow-motion Deadeye shot; Mages: a shatter; Warriors: a leap and slam.
+- **Alternatives considered:** one shared mana bar for all paths (less flavour); finishers that kill bosses (too
+  strong); letting ordinary hits kill a staggered foe (the finisher would rarely matter); hit-stop on every ranged shot
+  (stutters with fast bows).
+
 ## 2026-12-01 — The loop and gold: item levels, mounts, the forge to +9, taxes, the regions in a loop (round 28 on); the waystone's stone only at waystones (round 28a)
 - **Why:** owner (2026-12-01, 00:41): "gameplay looop feels a bit stale, gold has almost no use. things are all over the
   place. please think of how to improve"; after the proposal (`claude/round-28-proposal.md` on the claude.ai project),

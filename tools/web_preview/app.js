@@ -1451,6 +1451,9 @@ varying vec3 vDetailPos;
     // and attack speed with the weapon in hand, move speed, and health back every second.
     function applyStats() {
       inventory.level = progress.level;                        // (round 28: item levels are measured against yours)
+      // (round 29: your path's bar: Fury, Focus or Arcana; it starts where the path says)
+      const rk = CD.resource && CD.resource.kinds[inventory.cls] ? inventory.cls : null;
+      if (playerCombat.resKind !== rk) { playerCombat.resKind = rk; playerCombat.res = rk ? CD.resource.kinds[rk].start || 0 : 0; }
       const e = progress.effects(inventory.gearStats());
       const tf = progress.talents.effects();                   // (round 21: health, damage taken, critical hits, lifesteal)
       e.health = Math.round(e.health * (1 + tf.health));
@@ -2511,14 +2514,14 @@ varying vec3 vDetailPos;
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'sp-btn';
       btn.setAttribute('aria-label', `Ability ${slot + 1}${slot === 3 ? ' (the ultimate)' : ''}`);
-      btn.innerHTML = `<span class="cd"></span><span class="sp-ico"></span><span class="sp-name"></span><span class="sp-key key">${key}</span>`;
+      btn.innerHTML = `<span class="cd"></span><span class="sp-ico"></span><span class="sp-name"></span><span class="sp-key key">${key}</span><span class="sp-cost"></span>`;
       btn.addEventListener('click', () => { useSpecial(slot); btn.blur(); });
       $('abil-row').appendChild(btn);
       const tbtn = document.createElement('button');
       tbtn.type = 'button'; tbtn.className = 'tbtn locked'; tbtn.dataset.action = 'ab' + slot;
-      tbtn.innerHTML = `<span class="cd"></span><span class="t-ico"></span><span></span>`;
+      tbtn.innerHTML = `<span class="cd"></span><span class="t-ico"></span><span></span><span class="t-cost"></span>`;
       $('t-abil').appendChild(tbtn);
-      return { btn, cd: btn.children[0], ico: btn.children[1], name: btn.children[2], tbtn, tcd: tbtn.children[0], tico: tbtn.children[1], tname: tbtn.children[2] };
+      return { btn, cd: btn.children[0], ico: btn.children[1], name: btn.children[2], cost: btn.children[4], tbtn, tcd: tbtn.children[0], tico: tbtn.children[1], tname: tbtn.children[2], tcost: tbtn.children[3] };
     });
     let abilityKey = '';
     function syncAbilityButtons() {
@@ -4182,6 +4185,7 @@ varying vec3 vDetailPos;
     function useSpecial(slot = 0) {
       const result = playerCombat.useAbility(slot);
       if (SPECIAL_MESSAGES[result]) note(SPECIAL_MESSAGES[result]);
+      if (result === 'resource') { const K = playerCombat.resSpec(); note(`Not enough ${K.name}: ${playerCombat.abilityCost(slot)} needed`); }
       if (result === 'none') note(abilityLabel(slot).title || 'No ability on that button yet');
     }
     function nextTarget() {
@@ -4840,6 +4844,7 @@ varying vec3 vDetailPos;
           case 'damage': {
             const t = e.target;
             hitFx(e);
+            weightOf(e);                                     // (round 29: the hit's weight)
             const cls = e.target === playerCombat ? 'hurt' : (e.kind === 'bleed' || e.kind === 'burn') ? 'dot' : e.crit ? 'crit' : e.kind === 'special' ? 'special' : '';
             floatText(t.ch.position, (e.target === playerCombat ? '−' : '') + e.amount + (e.crit ? '!' : ''), cls, t.ch.def.capsule_height + 0.1);
             if (e.target === playerCombat) sound.hit(false);
@@ -4856,7 +4861,24 @@ varying vec3 vDetailPos;
             if (e.kind === 'whirlwind') e.who.spin = cw.time;           // you spin round with it (as Vesh's Sand Whirl)
             procFx(e);
             break;
-          case 'stun': floatText(e.who.ch.position, 'Stunned', 'note', e.who.ch.def.capsule_height + 0.55); break;
+          case 'stun': if (!e.who.staggered()) floatText(e.who.ch.position, 'Stunned', 'note', e.who.ch.def.capsule_height + 0.55); break;
+          case 'stagger':     // (round 29) a weakened foe reels: finish it
+            floatText(e.who.ch.position, 'Staggered', 'crit', e.who.ch.def.capsule_height + 0.55);
+            sound.thump(e.who.ch.position);
+            break;
+          case 'finish_start':
+            if (e.kind === 'ranged') slowMo = 0.5;          // a Ranger's shot: the world slows while you draw
+            break;
+          case 'finisher': {
+            const W = CD.weight, at = e.at;
+            hitStop = Math.max(hitStop, W ? W.hitstop.finisher : 0.15);
+            shake = Math.max(shake, W ? W.kick.finisher : 0.2);
+            sound.thump(at); sound.hit(true, true);
+            spawnFx({ fx: 'ring', at, radius: 3.2, color: e.kind === 'magic' ? 'chain' : e.kind === 'ranged' ? 'steel' : 'fire' });
+            if (e.kind === 'magic') spawnFx({ fx: 'ring', at, radius: 1.6, color: 'chain' });
+            floatText(at, e.kind === 'magic' ? 'Shattered' : e.kind === 'ranged' ? 'Deadeye' : 'Finished', 'crit', e.target.ch.def.capsule_height + 0.9);
+            break;
+          }
           case 'immune':      // a beast roaring between its phases, or under the ground
             if (cw.time - immuneShown > 0.8) { immuneShown = cw.time; floatText(e.target.ch.position, 'No effect', 'note', e.target.ch.def.capsule_height + 0.3); }
             break;
@@ -7826,6 +7848,17 @@ varying vec3 vDetailPos;
     }
     ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
     $('pp-back').addEventListener('click', () => { closePathPick(); if (!pathLook) openPanel('wardrobe'); });
+    // (round 29) foes to fight, a full bar, a staggered target
+    $('lab29-foes').addEventListener('click', (e) => { e.currentTarget.blur(); const n = spawnFoes(3); if (narrow()) openPanel(null); toast(n.length ? `Lab: ${n.length} ${n[0]}s at your level, coming for you. Hit hard when they are low: they stagger, and F finishes them.` : 'Lab: no room for them here.'); });
+    $('lab29-fill').addEventListener('click', (e) => { e.currentTarget.blur(); const K = playerCombat.resSpec(); if (!K) { toast('Lab: choose a path first.'); return; } playerCombat.res = CD.resource.max; toast(`Lab: your ${K.name} is full.`); });
+    $('lab29-stagger').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const t = playerCombat.target && !playerCombat.target.boss ? playerCombat.target : null;
+      if (!t) { toast('Lab: pick a foe first (not a boss): Foes to fight, then Tab.'); return; }
+      t.health = Math.max(1, t.maxHealth * 0.2); t.staggerUntil = cw.time + 8; cw.stun(t, 8);
+      if (narrow()) openPanel(null);
+      toast('Lab: your target reels for 8 seconds. F (or the Finish button) ends it.');
+    });
     // (round 28) gear at your level, Heroic-ready gear, wear, coins, the smith's materials, a mount
     {
       const L = () => progress.level;
@@ -8009,7 +8042,7 @@ varying vec3 vDetailPos;
       if (e.code === 'KeyV') togglePanel('settings', 'weapons');
       if (e.code === 'KeyT') togglePanel('settings', 'tune');
       if (e.code === 'KeyB') setBuild(true);                // round 16: build (with a Builder's Hammer); was "back to the start"
-      if (e.code === 'KeyF') useSpecial(0);              // (the old keys still work for the first two)
+      if (e.code === 'KeyF') { if (!tryFinish()) useSpecial(0); }      // (round 29: F finishes a staggered foe; else the first ability)
       if (e.code === 'KeyR') useSpecial(1);
       for (let k = 0; k < 4; k++) if (e.code === 'Digit' + (k + 1) || e.code === 'Numpad' + (k + 1)) useSpecial(k);      // (round 21: 1 to 4)
       if (e.code === 'KeyK') togglePanel('talents');
@@ -8264,7 +8297,7 @@ varying vec3 vDetailPos;
 
     // ---------------------------------------------------------------- main loop
     const stateText = $('state-text'), stateDot = $('state-dot'), speedText = $('speed-text');
-    let last = performance.now(), accumulator = 0, hudTimer = 0, fpsFrames = 0, fpsTime = 0, fps = 0;
+    let last = performance.now(), accumulator = 0, hudTimer = 0, fpsFrames = 0, fpsTime = 0, fps = 0, gameDt = 0;
     let firstFrame = true;
     // For the browser smoke tests (and curious owners in the console): a read-only peek at the game.
     window.RPGxLabState = { get player() { return player.position; }, get people() { return [...areaPeople.keys()]; },
@@ -8299,6 +8332,96 @@ varying vec3 vDetailPos;
       const enraged = b.wild && b.wild.enraged;
       return { phase: 0, label: b.stunLeft > 0 ? 'Stunned' : enraged ? 'Enraged' : 'Hostile', mechanic: b.stunLeft > 0 ? 'stunned' : null, markAt: null, hint: null };
     }
+    // ---------------------------------------------------------------- round 29: Fury / Focus / Arcana, weight, finishers
+    // Owner, 2026-12-01: "furry weight finishers sounds good what about rangers?". Each path has its own bar under your
+    // life (CD.resource): a Warrior's Fury fills as you hit and are hit; a Ranger's Focus fills as you hit, more from
+    // far off, and drops when you are hit; a Mage's Arcana fills as you hit, most from crits. Abilities spend it (the
+    // first is free and fills it). Weight (CD.weight): every hit you land stops the world for a blink, a crit or an
+    // ability's hit longer and kicks the view, and throws an ordinary foe back. A weakened foe hit hard staggers: it
+    // reels and glows, and F (or the Finish button) ends it: a Warrior leaps in for one blow, a Ranger slows the world
+    // for one heavy shot, a Mage freezes it and shatters it; you get health and a good part of your bar back.
+    const resBar = $('res-bar'), resFill = $('res-fill'), resText = $('res-text');
+    let resShown = '', hitStop = 0, slowMo = 0;
+    function updateResHud() {
+      const pc = playerCombat, K = pc.resSpec();
+      const key = K ? `${K.name}|${Math.round(pc.res)}` : '';
+      if (key === resShown) return;
+      resShown = key;
+      resBar.hidden = !K;
+      if (!K) return;
+      resBar.style.setProperty('--res', K.color);
+      $('app').style.setProperty('--res', K.color);
+      resFill.style.width = (pc.res / CD.resource.max * 100) + '%';
+      resText.textContent = `${K.name} ${Math.round(pc.res)}`;
+      resBar.classList.toggle('full', pc.res >= CD.resource.max - 0.5);
+      resBar.title = K.name === 'Fury' ? 'Fury: fills as you hit and as you are hit; your abilities spend it. It fades out of a fight.' :
+        K.name === 'Focus' ? 'Focus: fills as you hit, more from 12 m or further; being hit costs some. Your abilities spend it.' :
+        'Arcana: fills as you hit, most from a crit; your abilities spend it. It fades out of a fight.';
+    }
+    // the Finish button and the marker over the foe you can finish
+    const finishBtn = $('finish-btn');
+    const finishMark = (() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const g = cv.getContext('2d');
+      g.translate(32, 32); g.rotate(Math.PI / 4);
+      g.fillStyle = '#2a0c06'; g.strokeStyle = '#ffb04a'; g.lineWidth = 5;
+      g.fillRect(-17, -17, 34, 34); g.strokeRect(-17, -17, 34, 34);
+      g.rotate(-Math.PI / 4); g.fillStyle = '#ffe7c4'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('F', 0, 1);
+      const tex = new THREE.CanvasTexture(cv);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+      sp.scale.set(0.7, 0.7, 1); sp.visible = false; sp.renderOrder = 10;
+      scene.add(sp);
+      return sp;
+    })();
+    let finishFor = null;
+    function updateFinish() {
+      const t = mode === 'play' && !playerCombat.dead ? playerCombat.finishable() : null;
+      finishFor = t;
+      if (finishBtn.hidden === !!t) $('app').classList.toggle('can-finish', !!t);
+      finishBtn.hidden = !t;
+      finishMark.visible = !!t;
+      if (t) {
+        const p = t.ch.position;
+        finishMark.position.set(p.x, p.y + t.ch.def.capsule_height + 0.75 + 0.08 * Math.sin(cw.time * 6), p.z);
+        const s = 0.62 + 0.08 * Math.sin(cw.time * 9);
+        finishMark.scale.set(s, s, 1);
+        const txt = t.name || '';
+        if ($('finish-text').textContent !== txt) $('finish-text').textContent = txt;
+      }
+    }
+    function tryFinish() {
+      if (!finishFor) return false;
+      const r = playerCombat.finish(finishFor);
+      if (r === 'ok') { if (ride.on) dismount(); return true; }
+      return r === 'busy';
+    }
+    finishBtn.addEventListener('click', (e) => { tryFinish(); e.currentTarget.blur(); });
+    finishBtn.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; e.preventDefault(); e.stopPropagation(); tryFinish(); });
+    // weight: called for every hit (from handleEvents)
+    function weightOf(e) {
+      const W = CD.weight;
+      if (!W || e.source !== playerCombat || e.target === playerCombat) return;
+      if (e.kind === 'bleed' || e.kind === 'burn' || e.kind === 'finisher') return;
+      const ranged = playerCombat.fightKind() !== 'melee';
+      const heavy = e.crit || e.kind === 'special';
+      const stop = ranged ? (e.crit ? W.hitstop.ranged_crit : 0) : heavy ? W.hitstop.heavy : W.hitstop.hit;
+      hitStop = Math.max(hitStop, stop);
+      if (heavy) shake = Math.max(shake, e.crit ? W.kick.crit : W.kick.heavy);
+    }
+    // (round 29, Lab) foes to try the weight and finishers on: `n` of `id` at your level, in front of you, coming for you
+    function spawnFoes(n = 3, id = 'sandscar_cutthroat') {
+      const fwd = player.getFacingDirection(), out = [];
+      for (let k = 0; k < n; k++) {
+        const side = (k - (n - 1) / 2) * 2.4, x = player.position.x + fwd.x * 7 + fwd.z * side, z = player.position.z + fwd.z * 7 - fwd.x * side;
+        const c = cw.spawn(id, [x, world.groundY(x, z) + 0.05, z], { yaw: Math.atan2(-fwd.x, -fwd.z), leash: 40, despawn: true, level: progress.level });
+        if (!c) continue;
+        cw.becomeHostile(c, playerCombat);
+        out.push(c.name);
+      }
+      handleCombatEvents();
+      if (out.length && !playerCombat.target) playerCombat.engage(cw.nearestEnemy(playerCombat, { maxDist: 20 }));
+      return out;
+    }
     const STATE_LABEL = { neutral: 'Neutral', hostile: 'Hostile', returning: 'Leaving' };
     const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     function updateCombatHud() {
@@ -8315,7 +8438,13 @@ varying vec3 vDetailPos;
         b.cd.style.setProperty('--cd', (cdShare * 100) + '%');
         b.tcd.style.setProperty('--cd', (cdShare * 100) + '%');
         b.btn.classList.toggle('ready', !!sp && cdShare <= 0);
+        // (round 29: what it costs from your bar, dimmed while you have too little)
+        const cost = sp ? pc.abilityCost(slot) : 0, poor = cost > pc.res + 1e-6;
+        const ct = cost ? String(cost) : '';
+        if (b.cost.textContent !== ct) { b.cost.textContent = ct; b.tcost.textContent = ct; }
+        b.btn.classList.toggle('poor', poor); b.tbtn.classList.toggle('poor', poor);
       }
+      updateResHud();
       const b = bossActive && !bossActive.dead ? bossActive : null;
       bossBar.hidden = !b;
       if (b) {
@@ -8351,7 +8480,7 @@ varying vec3 vDetailPos;
         targetFrame.title = t.isDummy ? t.name : `${t.name}: ${label}, ${Math.ceil(t.health)} / ${t.maxHealth}`;
         targetFill.style.width = Math.max(0, t.health / t.maxHealth * 100) + '%';
         targetText.textContent = t.isDummy ? 'Never falls' : `${Math.ceil(t.health)} / ${t.maxHealth}`;
-        targetExtra.textContent = t.isDummy ? dpsText(t) : (t.stunLeft > 0 ? 'Stunned' : '');
+        targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: finish it (F)' : (t.stunLeft > 0 ? 'Stunned' : '');
       }
       const st = arena.status();
       let html = '';
@@ -8563,7 +8692,7 @@ varying vec3 vDetailPos;
       a.anim.rideBob = bob;
       R.v.root.scale.setScalar(R.scale * (0.6 + 0.4 * ride.k));     // (it grows in under you as you get up)
     }
-    const SAFE_UPDATES = [updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    const SAFE_UPDATES = [updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -8678,6 +8807,13 @@ varying vec3 vDetailPos;
         savedLook: () => gameSnapshot().look,   // (27c: the save keeps your own body while the Lab shows another)
         mount: (id, up = true) => { if (!inventory.mounts.includes(id)) inventory.mounts.push(id); inventory.mount = id; ride.hold = 0; return up ? mountUp() : true; },   // (28: a mount, for a test)
         riding: () => ({ on: ride.on, k: +ride.k.toFixed(2), id: ride.vis && ride.vis.id, saddle: ride.vis && +ride.vis.saddle.toFixed(2), runFor: +ride.runFor.toFixed(2), speed: +player.getHorizontalSpeed().toFixed(2) }),
+        foes: (n = 3, id = 'sandscar_cutthroat') => spawnFoes(n, id),
+        res: () => ({ kind: playerCombat.resKind, res: Math.round(playerCombat.res), name: playerCombat.resSpec() && playerCombat.resSpec().name }),   // (29)
+        setRes: (n) => { playerCombat.res = n; return playerCombat.res; },
+        stagger: (secs = 3) => { const t = playerCombat.target || cw.nearestEnemy(playerCombat, { maxDist: 30 }); if (!t) return null; t.health = Math.max(1, t.maxHealth * 0.2); t.staggerUntil = cw.time + secs; cw.stun(t, secs); return t.name; },
+        finish: () => { const t = playerCombat.finishable(); return t ? { r: playerCombat.finish(t), who: t.name } : null; },
+        foe: () => { const t = playerCombat.target; return t ? { name: t.name, dead: t.dead, hp: Math.round(t.health), staggered: t.staggered() } : null; },
+        hp: () => ({ hp: Math.round(playerCombat.health), max: playerCombat.maxHealth }),
         provoke: () => { playerCombat.lastFight = cw.time; playerCombat.engaged = true; return playerCombat.inCombat(); },   // (28: a fight starts, for a test)
         denInfo: () => ({ id: den.active ? den.id : null, heroic: !!den.heroic, levels: cw.combatants.filter((c) => c.den && !c.dead).map((c) => c.level) }),
         fare: (a, b) => fareOf(WD.stone(a), WD.stone(b)),
@@ -8761,7 +8897,11 @@ varying vec3 vDetailPos;
 
       // The world only moves while you play (the main menu and character creation pause it).
       const playing = mode === 'play' && !travelling;      // (a loading screen stops the world too)
-      accumulator = playing ? accumulator + dt : 0;
+      // (round 29: a hit's weight stops the world for a blink; a Ranger's finisher slows it)
+      const timeScale = hitStop > 0 ? 0.05 : slowMo > 0 ? 0.35 : 1;
+      hitStop = Math.max(0, hitStop - dt); slowMo = Math.max(0, slowMo - dt);
+      gameDt = dt * timeScale;
+      accumulator = playing ? accumulator + dt * timeScale : 0;
       if (playing) {
         played += dt;
         autosaveIn -= dt;
@@ -8809,7 +8949,7 @@ varying vec3 vDetailPos;
           a.vis.joints.Hips.rotation.x = Math.sin(cw.time * 26) * 0.12 * k;
           return;
         }
-        a.anim.process(dt);
+        a.anim.process(gameDt);
         a.vis.model.rotation.y = a.anim.spin || 0;
         // Vesh Sandscar's Sand Whirl: one fast turn (dungeon.js sets c.spin when it lands)
         const spun = a.combatant && a.combatant.spin ? cw.time - a.combatant.spin : 9;

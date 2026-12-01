@@ -1,6 +1,6 @@
 # STATUS — RPGx at a glance
 
-**Last updated:** 2026-12-01 by claude (round 28)
+**Last updated:** 2026-12-01 by claude (round 29)
 **Current phase:** the browser Lab (playable prototype); the Godot game is to be rebuilt from it later
 
 ## Read this first: what happened on 2026-11-29
@@ -203,6 +203,17 @@ button onto the actual portal."
 - **Heroic dungeons** (Y at the way in) for a gear score of the dungeon's top level: 5 levels up, loot too.
 - Lab → Travel → Gear, gold and mounts. Tests `tests/round28.js`; `check_round28.py`. The app is version 31.
 
+## Round 29 (2026-12-01): Fury, Focus and Arcana; weight; finishers
+Owner: "furry weight finishers sounds good what about rangers?"
+- Each path has a bar under your life (Warrior **Fury**: fills as you hit and are hit; Ranger **Focus**: fills as you hit,
+  more from 12 m or further, drops when hit; Mage **Arcana**: fills as you hit, most from crits). Ability buttons cost
+  0 / 25 / 40 / 70 of it (the first fills it).
+- **Weight:** a blink of hit-stop on your hits (longer on crits and abilities; ranged only on crits), a view kick, crits
+  throw ordinary foes back.
+- **Finishers:** a weakened foe hit hard staggers for 3 s (never a boss); F or the Finish button ends it (Warrior leap
+  and slam, Ranger slow-motion Deadeye shot, Mage shatter): it heals you 12% and fills your bar by 35.
+- Lab → Travel → Fury, Focus, Arcana and finishers. Tests `tests/round29.js`; `check_round29.py`. The app is version 32.
+
 - **Decided for round 28 on** (owner: "add proposal 1,2,3,4 and 5. tax or no we need it"): item levels and gear score
   with Heroic dungeons; mounts (several kinds; you mount by yourself after running a few seconds out of combat); the smith
   to +9 with a chance to fail; repairs, waystone fares and paid retraining; shops at their town's level and gold that
@@ -227,10 +238,13 @@ button onto the actual portal."
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 29: Lab → Travel → Fury, Focus, Arcana and finishers → Foes to fight; try F on a staggered
+   foe as each path.
 0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
    mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
-0. Next to build: round 29 (the regions in a loop, the story following it, a map that shows your level, region chapters,
-   town boards), round 30 (road events, Rift Trials, new kinds of quest); combat ideas wait for the owner's pick.
+0. Next to build: round 30 (the regions in a loop, the story following it, a map that shows your level, region chapters,
+   town boards), round 31 (road events, Rift Trials, new kinds of quest); more combat (combos, a parry, foes that ask for
+   different answers) if the owner wants it.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →

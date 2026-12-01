@@ -51,6 +51,11 @@
 
   // ------------------------------------------------------------- one fighter (combatant.gd)
 
+  // Round 29 (owner, 2026-12-01: "furry weight finishers sounds good what about rangers?"): each path's bar (Fury,
+  // Focus, Arcana) and the weight of a hit: stagger and finishers (DATA.resource, DATA.weight).
+  const RES = DATA.resource || null;
+  const WT = DATA.weight || null;
+
   class Combatant {
     constructor(ch, cw, profile) {
       this.ch = ch;
@@ -109,6 +114,53 @@
       this.lifesteal = 0;               // share of all damage dealt that heals you
       this.guardUntil = 0;              // a ward (Stand Fast, Arcane Ward, the ultimates): until then ...
       this.guardCut = 0;                // ... this share of every hit is taken off
+      // Round 29
+      this.resKind = null;              // player: 'melee' | 'ranged' | 'magic' (the path's bar: Fury, Focus, Arcana); set by the page
+      this.res = 0;                     // player: how full it is (0..RES.max)
+      this.staggerUntil = 0;            // a foe: reeling until then (it can be finished)
+    }
+
+    // Round 29: the path's bar
+    resSpec() { return RES && this.resKind ? RES.kinds[this.resKind] || null : null; }
+    gain(n) { if (this.resSpec() && n) this.res = Math.max(0, Math.min(RES.max, this.res + n)); }
+    abilityCost(slot) { return this.resSpec() ? (RES.cost[slot] || 0) : 0; }
+    staggered(now = this.cw.time) { return !this.dead && this.staggerUntil > now; }
+    // 'melee', 'ranged' or 'magic': how the held weapon fights (a finisher's kind and reach)
+    fightKind() { const w = this.weapon(); return !w || w.kind === 'melee' ? 'melee' : (this.weaponId === 'staff' || this.weaponId === 'wand') ? 'magic' : 'ranged'; }
+    finishReach() { return WT ? WT.finish_reach[this.fightKind()] || 7 : 7; }
+    // The staggered foe you can finish now (your target first, else the nearest in reach), or null.
+    finishable() {
+      if (!this.isPlayer || this.dead || !WT) return null;
+      const reach = this.finishReach(), now = this.cw.time;
+      if (this.target && this.target.staggered(now) && this.inReach(this.target, reach) && this.cw.hostile(this, this.target)) return this.target;
+      let best = null, bd = 1e9;
+      for (const e of this.cw.enemiesOf(this)) {
+        if (!e.staggered(now) || !this.inReach(e, reach)) continue;
+        const d = edgeDist(this.ch, e.ch);
+        if (d < bd) { bd = d; best = e; }
+      }
+      return best;
+    }
+    // Round 29: one blow that ends a staggered foe ('ok', 'none', 'busy', 'blocked'): a Warrior leaps to it and
+    // brings the weapon down; a Ranger looses one heavy shot; a Mage freezes it and shatters it.
+    finish(target = this.finishable()) {
+      if (!this.isPlayer || this.isDisabled()) return 'blocked';
+      if (this.action && this.action.type === 'special') return 'busy';
+      if (!target || !target.staggered()) return 'none';
+      const kind = this.fightKind();
+      if (this.target !== target) this.engage(target);
+      const to = flat(V.sub(target.ch.position, this.ch.position)), d = edgeDist(this.ch, target.ch);
+      if (kind === 'melee' && d > 1.2 && V.len(to) > 1e-6) this.ch.forceDash(to, Math.max(8, (d - 0.9) / 0.22), 0.22);   // the leap
+      target.staggerUntil = Math.max(target.staggerUntil, this.cw.time + 1.5);      // it waits for the blow
+      this.cw.stun(target, 1.5);
+      this.cw.guard(this, 0.9, 1.0);                                                   // you are hard to hurt while you do it
+      this.action = {
+        type: 'special', id: 'finisher', impl: 'finisher', slot: -1, power: 1, refund: 0, style: this.attack().style, t: 0,
+        duration: kind === 'melee' ? 0.72 : 0.62, values: { hit_at: kind === 'melee' ? 0.34 : 0.3 }, finish: kind,
+        target, aim: V.len(to) > 1e-6 ? V.norm(to) : this.ch.getFacingDirection(), hits: new Set(), fired: 0,
+      };
+      this.cw.events.push({ type: 'finish_start', who: this, target, kind });
+      return 'ok';
     }
 
     get isPlayer() { return this.behaviour === 'player'; }
@@ -256,6 +308,7 @@
       const sp = this.ability(slot);
       if (!sp) return 'none';
       if (this.abilityLeft[slot] > 0) return 'cooldown';
+      if (this.abilityCost(slot) > this.res + 1e-6) return 'resource';            // (round 29: Fury, Focus, Arcana)
       const reach = this.attack().reach + (sp.values.reach_bonus || 0);
       let target = this.target && !this.target.dead ? this.target : null;
       if (sp.spec.needs_target) {
@@ -270,6 +323,7 @@
       }
       this.queuedSpecialUntil = 0;
       this.abilityLeft[slot] = sp.cooldown;
+      if (this.resSpec()) { this.res -= this.abilityCost(slot); if (slot === 0) this.gain(this.resSpec().builder || 0); }
       let duration = sp.spec.duration;
       if (sp.id === 'flurry') duration = 0.1 + sp.values.hits * sp.values.gap + 0.15;
       const aim = target ? flat(V.sub(target.ch.position, this.ch.position)) : this.ch.getFacingDirection();
@@ -304,6 +358,9 @@
         this.health = Math.min(this.maxHealth, this.health + this.maxHealth * R.regen_rate * cw.diff().player_regen * dt);
       }
       if (this.bonusRegen > 0 && this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + this.bonusRegen * dt);
+      // (round 29) out of a fight the bar fades
+      const K = this.resSpec();
+      if (K && !this.inCombat() && now - this.lastFight > K.decay_after && this.res > 0) this.res = Math.max(0, this.res - K.decay * dt);
       if (this.isDummy && this.state !== 'neutral' && now - this.lastFight > R.dummy_reset) {
         this.health = this.maxHealth;
         this.state = 'neutral';
@@ -331,6 +388,7 @@
       }
       const fighting = this.isPlayer ? this.engaged : this.state === 'hostile';
       if (!fighting || !this.target || this.target.hidden) return;
+      if (this.isPlayer && this.target.staggered(now)) return;          // (round 29: a reeling foe waits for its finisher)
       const atk = this.attack();
       if (!atk) return;
       if (this.swingLeft <= 1e-6 && this.canHit(this.target, atk)) this._startAttack(atk);
@@ -362,9 +420,10 @@
 
     _land(atk, target) {
       if (!target || target.dead) return;
+      if (this.isPlayer && target.staggered()) return;       // (round 29: a reeling foe is left for its finisher)
       if (atk.kind === 'melee') {
         if (this.inReach(target, atk.reach + R.melee_grace)) {
-          const dealt = this.cw.dealDamage(this, target, atk.damage);
+          const dealt = this.cw.dealDamage(this, target, atk.damage, { basic: true });
           if (this.proc) this.cw.procHit(this, target, this.proc, dealt);
           if (dealt && atk.stunChance && !target.dead && this.cw.random() < atk.stunChance) this.cw.stun(target, atk.stunTime);
         } else this.cw.events.push({ type: 'miss', who: this, target });
@@ -397,6 +456,22 @@
       // ... and a ward on you (Stand Fast, Arcane Ward, the survival ultimates)
       const ward = () => { if (v.guard) cw.guard(this, v.guard, v.guard_time || 5); };
       switch (a.impl || a.id) {
+        case 'finisher': {          // round 29
+          const t = a.target;
+          if (!once(v.hit_at) || !t || t.dead) break;
+          t.staggerUntil = 0;
+          cw.dealDamage(this, t, t.health + t.maxHealth, { roll: false, kind: 'finisher' });
+          cw.heal(this, this.maxHealth * ((RES && RES.finish_heal) || 0.1));
+          this.gain((RES && RES.finish_gain) || 0);
+          // the blow throws the others near it back (a Mage's shatter slows them: the page shows the frost)
+          for (const e of enemies()) {
+            if (e === t || e.dead || e.isDummy || e.boss) continue;
+            if (flatDist(e.ch.position, t.ch.position) > 4) continue;
+            e.ch.applyKnockback(V.sub(e.ch.position, t.ch.position), 2.2);
+          }
+          cw.events.push({ type: 'finisher', who: this, target: t, kind: a.finish, at: V.copy(t.ch.position) });
+          break;
+        }
         case 'sweep':
           // round you (shape 'ring') or in front (shape 'cone', `angle` wide): Shockwave, Cleave ...
           if (once(v.hit_at)) {
@@ -826,13 +901,32 @@
         tgt.dps.total += amount;
         tgt.dps.last = now;
       }
-      this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit' });
+      this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit', basic: !!opts.basic });
       // round 21: the talents' lifesteal (a share of every hit you deal heals you; not bleeding or burning)
       if (src && src !== tgt && src.lifesteal > 0 && !src.dead && opts.kind !== 'bleed' && opts.kind !== 'burn') this.heal(src, amount * src.lifesteal);
       if (src && src !== tgt && !src.dead) this.provoke(tgt, src);
+      // round 29: your bar fills from your hits (and changes when you are hit)
+      const kind = opts.kind || 'hit';
+      if (src && src !== tgt && src.isPlayer && src.resSpec() && (kind === 'hit' || kind === 'special')) {
+        const K = src.resSpec();
+        let g = opts.basic ? K.on_hit : K.on_hit * (K.ability_share || 0);
+        if (crit) g += K.on_crit || 0;
+        if (K.far && flatDist(src.ch.position, tgt.ch.position) >= K.far_from) g += K.far;
+        src.gain(g);
+      }
+      if (tgt.isPlayer && tgt.resSpec() && src && src !== tgt && tgt.resSpec().on_hurt) tgt.gain(tgt.resSpec().on_hurt);
       if (tgt.health <= 0) {
         if (tgt.isDummy) tgt.health = tgt.maxHealth;      // dummies never fall over
         else this.kill(tgt, src);
+      } else if (WT && src && src.isPlayer && !tgt.isPlayer && !tgt.isDummy && !tgt.boss && kind !== 'bleed' && kind !== 'burn') {
+        // round 29: weight. A crit throws an ordinary foe back; a weakened one hit hard staggers (and can be finished).
+        if (crit && !tgt.elite && tgt.ch.applyKnockback) tgt.ch.applyKnockback(V.sub(tgt.ch.position, src.ch.position), WT.crit_push);
+        const frac = tgt.health / tgt.maxHealth, at = tgt.elite ? WT.stagger_elite : WT.stagger_at;
+        if (frac <= at && (crit || !opts.basic || frac <= WT.stagger_always) && !tgt.staggered(now)) {
+          tgt.staggerUntil = now + WT.stagger_time;
+          this.stun(tgt, WT.stagger_time);
+          this.events.push({ type: 'stagger', who: tgt, by: src });
+        }
       }
       return amount;
     }
@@ -986,8 +1080,9 @@
     }
 
     _projectileHit(p, c) {
+      if (p.basic && p.owner && p.owner.isPlayer && c.staggered()) { this.events.push({ type: 'impact', at: V.copy(p.pos), kind: p.kind, target: c }); return; }   // (round 29)
       const low = p.low && c.health < c.maxHealth * p.low.health;
-      const dealt = this.dealDamage(p.owner, c, p.damage * (low ? p.low.bonus : 1), { kind: p.dmgKind });
+      const dealt = this.dealDamage(p.owner, c, p.damage * (low ? p.low.bonus : 1), { kind: p.dmgKind, basic: p.basic });
       if (dealt && p.lifesteal && p.owner && !p.owner.dead) this.heal(p.owner, dealt * p.lifesteal);
       if (p.stun && !c.dead) this.stun(c, p.stun);
       if (p.basic && p.owner && p.owner.proc && !p.owner.dead) this.procHit(p.owner, c, p.owner.proc, dealt);
