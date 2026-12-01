@@ -67,7 +67,8 @@ async def run():
         # into another region on foot: its title
         await page.evaluate("window.__rpgx.teleport(-1060, 440)"); await page.wait_for_timeout(2500)
         z = await page.evaluate("({ on: !document.getElementById('zone-banner').hidden, name: document.getElementById('zone-name').textContent, sub: document.getElementById('zone-sub').textContent })")
-        check(z['on'] and z['name'] == 'The Drowned Coast' and 'Levels 26' in z['sub'], f"coming into a region shows its big title ({z})")
+        DC = next(a for a in D['world']['areas'] if a['id'] == 'drowned_coast')['levels']      # (round 30: the regions in a loop)
+        check(z['on'] and z['name'] == 'The Drowned Coast' and f'Levels {DC[0]} to {DC[1]}' in z['sub'], f"coming into a region shows its big title ({z})")
         await page.screenshot(path=str(OUT / 'zone.png'))
         # a quest done: its title
         o = OSWIN['pos']; y = OSWIN['yaw']

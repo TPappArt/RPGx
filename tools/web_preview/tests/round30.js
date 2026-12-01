@@ -130,5 +130,60 @@ check(!!land.depth, 'the land has a depth for its water (content/water30.js)');
   check(a.seenShare() < 0.05 && a.seen(0, 0), '... and bring it back');
 }
 
+
+// ================================================================== part 2: the regions in a loop, the story following it
+{
+  const LOOP = ['dig_country', 'hollow_vale', 'reedmere', 'drowned_coast', 'thornwood', 'bellkite_crags', 'greyspine', 'ochre_wastes',
+    'the_greening', 'sunken_sands', 'ashen_marches', 'shattered_reach'];
+  const AREA = new Map(D.world.areas.map((a) => [a.id, a]));
+  const lv = (a) => AREA.get(a).levels;
+  check(LOOP.every((a, i) => !i || (lv(a)[0] > lv(LOOP[i - 1])[0] && lv(a)[0] <= lv(LOOP[i - 1])[1])) && lv('shattered_reach')[1] === 60,
+    `the regions' levels go up round the loop, each starting before the last one ends (${LOOP.map((a) => lv(a).join('-')).join(', ')})`);
+  // the walk from region to region in level order, middle to middle
+  const mid = (a) => { const r = AREA.get(a).rect; return [(r[0] + r[1]) / 2, (r[2] + r[3]) / 2]; };
+  let walk = 0, longest = 0;
+  for (let i = 1; i < LOOP.length; i++) { const [x0, z0] = mid(LOOP[i - 1]), [x1, z1] = mid(LOOP[i]), d = Math.hypot(x1 - x0, z1 - z0); walk += d; longest = Math.max(longest, d); }
+  check(walk < 9500 && longest < 1300, `region to region in level order is a short walk (${(walk / 1000).toFixed(1)} km in all, the longest step ${Math.round(longest)} m)`);
+  // everything in a region is at its levels
+  const off = [];
+  const near = (L, a, slack = 2) => { const r = lv(a); return L >= r[0] - slack && L <= r[1] + slack; };
+  for (const c of D.world.camps) if (!c.members.some((m) => /^r23_(garrow|hask|morrow)$/.test(m.id)) && !near(c.level, c.area)) off.push(c.id + ' ' + c.level);
+  for (const p of D.world.pockets) if (p.level && (D.wildlife[p.species] || {}).behaviour && !near(p.level, p.area, 3)) off.push('pocket ' + p.species + ' ' + p.level + ' in ' + p.area);     // (birds, hares and fish: not fighters)
+  for (const b of D.world.world_bosses) if (!near(b.level, b.area, 3)) off.push(b.id + ' ' + b.level);
+  for (const t of D.world.territories) if (!near(t.levels[0], t.area) || !near(t.levels[1], t.area)) off.push(t.id);
+  for (const [id, G] of Object.entries(D.dungeons)) if (G.area && G.area !== 'shattered_reach' && (!near(G.levels[0], G.area) || !near(G.levels[1], G.area))) off.push(id + ' ' + G.levels.join('-'));
+  check(off.length <= 3, `camps, creatures, world bosses, territories and dungeons are at their region's levels ${off.length ? '(' + off.slice(0, 5).join('; ') + ')' : ''}`);
+  // the story
+  const MAIN = Object.keys(D.quests).filter((k) => D.quests[k].main).sort((a, b) => D.quests[a].step - D.quests[b].step);
+  const P = new Map(D.world.home.concat(D.world.places).map((p) => [p.id, p])), N = new Map(D.world.npcs.map((n) => [n.id, n]));
+  const npcArea = (id) => { const n = N.get(id); return n ? n.area || (P.get(n.place) || {}).area : null; };
+  const goalArea = (q) => { const g = q.goal; return g.area || (g.place && (P.get(g.place) || {}).area) || (g.dungeon && D.dungeons[g.dungeon].area) || (g.giver && npcArea(g.giver)) || null; };
+  check(MAIN.length === 30 && MAIN.every((k, i) => D.quests[k].step === i + 1 && (!i || D.quests[k].requires[0] === MAIN[i - 1])), 'the story: thirty steps, each after the one before');
+  const seq = MAIN.map((k) => goalArea(D.quests[k])).filter((a) => a && a !== 'dig_country').map((a) => LOOP.indexOf(a));
+  check(seq.every((v, i) => !i || v >= seq[i - 1]), `the story goes round the loop, never back to a region it left (but home to the dig camp): ${MAIN.map((k) => (goalArea(D.quests[k]) || '?').split('_')[0]).join(' ')}`);
+  const lvls = MAIN.slice(9).map((k) => D.quests[k].level);
+  check(lvls.every((v, i) => !i || v >= lvls[i - 1]) && lvls[0] >= 10 && lvls[lvls.length - 1] >= 55, `from step 10 its levels climb, ${lvls[0]} to ${lvls[lvls.length - 1]}`);
+  const handOff = MAIN.filter((k, i) => i && !(npcArea(D.quests[k].giver) === goalArea(D.quests[MAIN[i - 1]]) || D.quests[k].giver === (D.quests[MAIN[i - 1]].turn_in || D.quests[MAIN[i - 1]].giver)));
+  check(!handOff.length, `each step is given where the step before left you ${handOff.join(', ')}`);
+  const stepOf = (id) => D.quests[id].step;
+  check(D.story.events.filter((e) => e.kind === 'messenger' && e.when && e.when.after).every((e) => stepOf(e.when.after) < stepOf(e.when.before) && stepOf(e.when.before) - stepOf(e.when.after) <= 3),
+    'every runner comes between the steps it belongs to');
+  const st = D.story.stages.filter((s) => s[1]).map((s) => stepOf(s[1]));
+  check(st.every((v, i) => !i || v > st[i - 1]), `what townsfolk talk about follows the story (stages from steps ${st.join(', ')})`);
+  const sv = N.get('st26_saveth');
+  check(sv && stepOf(sv.after) === stepOf('story_22') - 1, 'Saveth is out of her bed only once the sleepers rise');
+  // the paths' own lines stay a 12-30 line, each step somewhere that fits its level
+  for (const path of ['warrior', 'ranger', 'mage']) {
+    const ks = Object.keys(D.quests).filter((k) => k.startsWith(`r23_${path}_`)).sort();
+    const L = ks.map((k) => D.quests[k].level), bad = ks.filter((k) => { const g = D.quests[k].goal, a = g.kind !== 'talk' && goalArea(D.quests[k]); return a && lv(a)[0] > D.quests[k].level + 3; });      // (talking to someone in a town is safe at any level)
+    check(L.every((v, i) => !i || v >= L[i - 1]) && L[0] === 12 && L[L.length - 1] === 30 && !bad.length, `the ${path}'s own line: levels ${L.join(', ')}, never sent to fight where the foes are far above it ${bad.join(', ')}`);
+  }
+  // the loading screen's labels say the same levels
+  const page = require('fs').readFileSync(path.join(HERE, 'page.html'), 'utf8');
+  const labels = [...page.matchAll(/class="ld-region"[^>]*>([^<]+)<small>levels (\d+)-(\d+)<\/small>/g)];
+  check(labels.length === 12 && labels.every((m) => { const a = D.world.areas.find((x) => x.name === m[1]); return a && a.levels[0] === +m[2] && a.levels[1] === +m[3]; }),
+    `the loading screen's map shows the regions' levels as they are now (${labels.length} labels)`);
+}
+
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nall passed');

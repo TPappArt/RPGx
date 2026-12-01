@@ -239,6 +239,17 @@ inaccessible. Add ruins poking out here and there in the water bodies".
   out of the deep water, 25 in the sea and 21 in lakes (`content/water30.js`).
 - Lab → Travel → The map, fog and water (clear the fog, fog back, ruins in the water, open the map). Tests
   `tests/round30.js`; `check_round30.py`.
+- **Part 2: the regions in a loop** (owner's yes to the proposal's fifth point). The twelve regions' levels go round the
+  continent: Dig Country 1-6 (centre), Hollow Vale 5-11 (south), Reedmere 9-15 (south-west), the Drowned Coast 13-20
+  (west; Tidemark), the Thornwood 18-25, the Bellkite Crags 23-30, Greyspine 28-35, the Ochre Wastes 33-40, the Greening
+  38-45 (Brightwater), the Sunken Sands 43-50, the Ashen Marches 48-55, the Shattered Reach 53-60. Everything in a region
+  moved with it (places, camps, creatures, territories, world bosses, dungeons and their foes, traders, named weapons,
+  quests). Region to region in level order is about 8 km instead of 12 (`content/loop30.js`).
+- **The story follows the loop:** 1-9 as before; 10 Back to the Dig; 11-12 the Caretaker and Word to the Crown; 13-14
+  Tidemark; 15-16 the Crags; 17-18 Cinderhold and the mine; 19-21 the caravan and the columns; 22-24 Brightwater and the
+  Conclave; 25-26 the Sands; 27-30 as before. Six hand-on steps have a new giver and new words (who sends you, and which
+  way). The paths' own lines stay levels 12-30 (three steps moved to land that fits). The loading screen's road, pins and
+  levels follow (`art/make_route30.py`). The app is version 34.
 
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
@@ -251,8 +262,9 @@ inaccessible. Add ruins poking out here and there in the water bodies".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`; then the map's picture,
-  `python3 tools/web_preview/art/make_map30.py` (after `water30.js`). Tests in
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`; then
+  `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
+  loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
 - `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
   and a bug sweep through most of the game.
@@ -260,14 +272,14 @@ inaccessible. Add ruins poking out here and there in the water bodies".
 
 ## Next up
 0. Owner playtest of round 30: the map (M): Where to go, the fog clearing as you walk, Show everything; Lab → Travel → The
-   map, fog and water → Ruins in the water, then walk out until it is too deep.
+   map, fog and water → Ruins in the water, then walk out until it is too deep. The loop: a new game, follow the story
+   (Lab → Travel → The main story: step 10 Back to the Dig, 15 the Crags, 19 the caravan); the region plates' levels.
 0. Owner playtest of round 29: Lab → Travel → Fury, Focus, Arcana and finishers → Foes to fight; try F on a staggered
    foe as each path.
 0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
    mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
-0. Next to build: round 30's second part (the regions in a loop, the story re-ordered to follow it), round 31 (region
-   chapters, town boards, road events, Rift Trials, new kinds of quest); more combat (combos, a parry, foes that ask for
-   different answers) if the owner wants it.
+0. Next to build: round 31 (region chapters, town boards, road events, Rift Trials, new kinds of quest); more combat
+   (combos, a parry, foes that ask for different answers) if the owner wants it.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →

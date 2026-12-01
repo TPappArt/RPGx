@@ -5,8 +5,8 @@ to go. put fog of war on the map, just let it peak through the map a bit without
 whater inaccessible. Add ruins poking out here and there in the water bodies"
 
 Round 30 was planned as "the regions in a loop, the story following it, a map that shows your level, region chapters, town
-boards". This first part is the map, the fog and the water; the regions' loop and the story's new order follow as a second
-part. Region chapters and town boards moved to round 31.
+boards". It went out in two parts: first the map, the fog and the water (Lab version 49, app 33); then the regions' loop and
+the story's new order (Lab version 50, app 34). Region chapters and town boards moved to round 31.
 
 ## What changed
 ### The map (`app.js` drawWorldMap, renderWorldList; `art/make_map30.py`)
@@ -54,6 +54,46 @@ part. Region chapters and town boards moved to round 31.
   a column. Each piece stands on the bottom and comes 0.3-3.6 m out of the water. They are ready-built parts
   (`ruin30_*` in `world.json` frontier.parts), drawn near you like the towns.
 
+### Part 2: the regions in a loop, the story following it (`content/loop30.js`, `art/make_route30.py`)
+The owner said yes to the proposal's fifth point ("add proposal 1,2,3,4 and 5"). The land is unchanged; which levels live
+where goes round the continent clockwise from the centre:
+
+| Region | Where | Levels before | Levels now |
+|---|---|---|---|
+| The Dig Country | centre | 1-6 | 1-6 |
+| Hollow Vale | south | 5-12 | 5-11 |
+| Reedmere | south-west | 8-15 | 9-15 |
+| The Drowned Coast (Tidemark) | west | 26-33 | 13-20 |
+| The Thornwood | north-west | 12-20 | 18-25 |
+| The Bellkite Crags | north-north-west | 30-37 | 23-30 |
+| Greyspine | north | 22-30 | 28-35 |
+| The Ochre Wastes | east | 16-24 | 33-40 |
+| The Greening (Brightwater) | south-east | 40-48 | 38-45 |
+| The Sunken Sands | far east | 34-42 | 43-50 |
+| The Ashen Marches | north-east | 46-53 | 48-55 |
+| The Shattered Reach | far north-east | 52-60 | 53-60 |
+
+- **Every level in a region moved with it**, in proportion: the regions, 44 places, 196 camps, 804 creature pockets, 101
+  territories, 26 world bosses, 120 traders, 14 dungeons and 147 foes in them, 16 region-bound named weapons, 4 story
+  scenes and 126 quests (by where they send you: the goal's region, else the giver's). It is done once
+  (`world.frontier.loop` records it, with the old ranges), so the script can be run again.
+- **The story in the loop's order:** 1-9 as before (the dig, the vale, the marsh); 10 Back to the Dig (now given by Haska
+  in Stillwater); 11 Down the Steps; 12 Word to the Crown; 13-14 the Sea Gate and the Broken Grotto; 15 Bells Without
+  Wind (the Regent: "north of the Thornwood"); 16 the Long Grotto; 17 Word to Cinderhold (now from Odra); 18 the mine;
+  19 The Caravan's Road (now from Durga); 20-21 the columns and the sleepers; 22 The Spire City (now from Ayel); 23-24
+  the Twin Grotto and the Conclave; 25 The Sleepers Rise (now from Telva); 26 the brood guards; 27 The Ash That Speaks
+  (now from Saveth); 28-30 as before. Levels from step 10: 12, 13, 14, 15, 17, 23, 25, 28, 30, 33, 34, 36, 38, 40, 42,
+  43, 45, 48, 50, 53, 58. Only the six hand-on steps' giver and words changed (who sends you, which way, and the
+  hand-in's first line where it named who sent you).
+- The story's stages (what townsfolk talk about) now turn at steps 7, 9, 10, 23 and 28; Saveth is out of her bed after the
+  Conclave; the runners and the Sandscar deserter come between the steps they belong to.
+- **The paths' own lines** (round 23) stay levels 12-30: the Warrior's Stonetossers are in the Crags (22), his
+  undercroft is now the Long Grotto (25); the Mage's deserters are now poachers in the Thornwood (22); Garrow, Hask Ravel
+  and Morrow Vane wait at level 30.
+- **The loading screen** draws the story's road again in the new order (dig camp, the vale, Stillwater, Tidemark, the
+  Crags, Cinderhold, the Caravan, Brightwater, the Sands, the Black Stone, the Rift), each pin popping up as the line
+  reaches it, and its region labels say the new levels.
+
 ### Lab and tests
 - Lab → Travel → **The map, fog and water (round 30):** Clear the fog, Fog back, Ruins in the water (to the shore by the
   nearest ruins), Open the map.
@@ -62,7 +102,11 @@ part. Region chapters and town boards moved to round 31.
   save, the Lab's buttons).
 - `check_round30.py`: a new game's map (fog, Where to go, no Tidemark in the fog, no camps), the fog clearing where you
   walk, Show everything, tracking a Where to go row, wading out by the ruins until it is too deep, the map's header on a
-  phone sideways and upright.
+  phone sideways and upright; part 2: the Drowned Coast's plate says 13 to 20, at level 15 Where to go names it, the
+  story picker in the new order.
+- Part 2 in `tests/round30.js`: the levels go up round the loop, a short walk between regions, everything at its region's
+  levels, the story round the loop and given where the step before left you, runners and stages in order, the paths'
+  lines, the loading screen's labels. `tests/story26.js` and `check_round26.py` follow the new order.
 
 ## Why
 The owner asked for each of these. Where the request left a choice:
@@ -78,7 +122,9 @@ The owner asked for each of these. Where the request left a choice:
 5. On the phone, both ways round: the map, its header and list.
 
 ## Known issues / not done yet
-- The regions' loop and the story's new order: the second part of this round.
+- Saves in the middle of the story keep what they had done: a step already done stays done, and the story goes on from
+  the first step in the new order that is not.
+- The Mage's shard crystals (path step 4) still come only from the Shattered Reach's Shardlings (as before round 30).
 - Region chapters and town boards: round 31.
 - Swimming: not planned (the owner asked for deep water to be out of reach).
 - Creatures are not stopped at deep water (their homes are never in it, and foes follow you, who can't go in).
@@ -86,4 +132,6 @@ The owner asked for each of these. Where the request left a choice:
 ## Files touched
 `tools/web_preview/`: `app.js`, `world.js`, `frontier.js`, `page.html`, `data/world.json` (depths, ruins, the map picture),
 `content/water30.js` (new), `art/make_map30.py` and `art/map30.webp` (new), `tests/round30.js` (new), `check_round30.py`
-(new). `tools/android/app/apktool.yml`. Docs: STATUS, decisions, board, this note.
+(new). Part 2: `combat_data.json`, `content/loop30.js` (new), `art/make_route30.py` (new), `page.html` (the loading
+screen), `tests/story26.js`, `check_round26.py`. `tools/android/app/apktool.yml`. Docs: STATUS, decisions, board, this
+note.

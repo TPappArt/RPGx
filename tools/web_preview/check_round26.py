@@ -55,10 +55,11 @@ async def run():
         # ------------------------------------------------ step 16: Teren, the star, the tracker's urgency
         await page.evaluate("window.__rpgx.storyStep('story_16')"); await page.wait_for_timeout(2500)
         r = await r26(page)
-        check(r['done'] == 15 and r['marks'] >= 1, f"from step 16 the dig camp's scout has the story's star over him ({r['marks']} starred)")
+        S16 = D['quests']['story_16']['step']        # (round 30: the story in the loop's order: Down the Steps is step 11 now)
+        check(r['done'] == S16 - 1 and r['marks'] >= 1, f"from step {S16} the dig camp's scout has the story's star over him ({r['marks']} starred)")
         await page.evaluate("window.__rpgx.talkTo('veyli_villager')"); await page.wait_for_timeout(500)
         r = await r26(page)
-        check(r['dialog'] and 'level 26' in (r['chain'] or '') and '16 of 30' in (r['chain'] or ''), f"his offer says the step and its level ({r['chain']})")
+        check(r['dialog'] and f"level {D['quests']['story_16']['level']}" in (r['chain'] or '') and f'{S16} of 30' in (r['chain'] or ''), f"his offer says the step and its level ({r['chain']})")
         await press(page, "I'll do it"); await page.wait_for_timeout(600)
         await page.evaluate("document.querySelector('[data-close=dialog]').click()"); await page.wait_for_timeout(500)
         r = await r26(page)
@@ -95,12 +96,12 @@ async def run():
         await page.screenshot(path=str(OUT/'card.png'))
         await card_done(page)
         r = await r26(page)
-        check(r['dialog'] and 'Sunken Sands' in r['dialogText'], 'and then the captain goes on to the next step')
+        check(r['dialog'] and 'Cinderhold' in r['dialogText'], 'and then the captain goes on to the next step (round 30: to Cinderhold)')
         await page.evaluate("document.querySelector('[data-close=dialog]').click()")
 
         # ------------------------------------------------ the voice (a reach goal ends on a card); the Caretaker's locked answer
         await page.evaluate("window.__rpgx.storyStep('story_27')"); await page.wait_for_timeout(2000)
-        await page.evaluate("window.__rpgx.talkTo('st26_quillan')"); await page.wait_for_timeout(400)
+        await page.evaluate(f"window.__rpgx.talkTo('{D['quests']['story_27']['giver']}')"); await page.wait_for_timeout(400)      # (round 30: Saveth gives it now)
         await press(page, "I'll do it"); await page.wait_for_timeout(300)
         await page.evaluate("window.__rpgx.finishActive()"); await page.wait_for_timeout(1500)
         r = await r26(page)

@@ -5,7 +5,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 ## In progress
 | Agent | Task | Branch | Files | Since |
 |---|---|---|---|---|
-| claude | Round 30 second part (the regions in a loop, the story re-ordered to follow it) and 31 (region chapters, town boards, road events, Rift Trials, new kinds of quest) | `ai/claude/combat-polish` | Lab (`tools/web_preview`) and `tools/android` | 2026-12-01 |
+| claude | Round 31 (region chapters, town boards, road events, Rift Trials, new kinds of quest) | `ai/claude/combat-polish` | Lab (`tools/web_preview`) and `tools/android` | 2026-12-01 |
 
 ## Available
 - Rebuild tests for the Lab's systems (combat, inventory, talents, wildlife, the Frontier), one per system as it is touched
@@ -25,7 +25,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 | claude | Round 26: the main story to step 30 with urgency and choices, the hidden meter and three endings, Tidemark and Brightwater as capitals, story stars on quest marks, the Ancients in hidden spots, nine creature packs as regional families | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 27: a proposed name and logo (Wakelands), the gilt interface, the painted loading map, big titles, fonts inside the page, the Android app (APK); 27c: character looks (hair, belts, bands) and second-finger taps while walking | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 28a: the region plate, the phone layout (quest list, side windows, bag), the waystone's stone only at waystones, the bag's details, the dungeon exit at its portal | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
-| claude | Round 30: the map (towns, waystones, dungeons, your quests, Where to go, levels by fit), the fog of war, shores and deep water, ruins in the water | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
+| claude | Round 30: the map (towns, waystones, dungeons, your quests, Where to go, levels by fit), the fog of war, shores and deep water, ruins in the water; part 2: the regions in a loop, the story following it | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 29: Fury, Focus and Arcana (a bar for each path that pays for abilities), hit-stop and view kicks, stagger and finishers for all three paths | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 28: item levels and gear score, gold that grows with level, shops at their town's level, wear and repairs, waystone fares, paid retraining, the forge to +9 and reroll, seven mounts with riding by yourself, Heroic dungeons | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 

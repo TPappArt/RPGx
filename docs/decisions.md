@@ -6,6 +6,24 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-01 — The regions' levels in a loop round the continent; the story re-ordered to follow it (round 30, part 2)
+- **Why:** owner (2026-12-01, 00:54), on the proposal `claude/round-28-proposal.md` (its fifth decision: "Re-order the
+  regions into a loop: yes, no, or later? (Tidemark would be 13-20, Brightwater 38-45.)"): "also add proposal 1,2,3,4
+  and 5"; then (10:57) "do round 30". This replaces round 26's "Tidemark 20+, Brightwater 40+".
+- **Decided:**
+  - Levels: Dig Country 1-6, Hollow Vale 5-11, Reedmere 9-15, Drowned Coast 13-20, Thornwood 18-25, Bellkite Crags
+    23-30, Greyspine 28-35, Ochre Wastes 33-40, Greening 38-45, Sunken Sands 43-50, Ashen Marches 48-55, Shattered Reach
+    53-60. Everything in a region keeps its place in the region's range (a level two-thirds up stays two-thirds up).
+  - The story: whole stretches move into the loop's order (the marsh, then home to the Caretaker, the Crown, the Crags,
+    the mountain, the desert columns, Brightwater, the Sands, the Marches, the Rift). Only the six steps that hand you on
+    to the next region change their giver and words; nothing else in the story is rewritten.
+  - The paths' own lines (round 23) stay levels 12-30, ending in their weapon; three steps that would now send a level-22
+    to 25 player into a level-33+ region go to the Bellkite Crags or the Thornwood instead; their last foes stay level 30.
+  - Harmless creatures (birds, hares, fish) keep their low levels anywhere.
+- **Alternatives considered:** keeping the story's old order and only moving levels (it would zigzag again); a loop the
+  other way round (the marsh, Tidemark and the Crags are early in the story, so clockwise from the south fits it best);
+  rewriting the story around the loop (more words changed than needed).
+
 ## 2026-12-01 — The map shows what you need, under a fog of war; water has shores and deep water you can't enter (round 30)
 - **Why:** owner (2026-12-01, 10:57): "show on map cities, travel stones, dungeons and quests you already took, and where
   to go. put fog of war on the map, just let it peak through the map a bit without any points. water bodies have a shore

@@ -54,6 +54,9 @@ async def run():
         # the fog clears where you go
         await page.evaluate("document.getElementById('wm-close').click()"); await page.wait_for_timeout(300)
         await page.evaluate("window.__rpgx.teleport(-1215, 175)"); await page.wait_for_timeout(2500)
+        # (part 2: the regions in a loop) the Drowned Coast's plate says its levels now
+        z = await page.evaluate("({ name: document.getElementById('zone-name').textContent, sub: document.getElementById('zone-sub').textContent })")
+        check('13 to 20' in z['sub'], f"the regions in a loop: walking into the Drowned Coast, its plate says levels 13 to 20 ({z['name']}: {z['sub']})")
         seen = await page.evaluate("window.__rpgx.seen(-1215, 175)")
         fog2 = await page.evaluate("window.__rpgx.fog().share")
         check(seen and fog2 > fog, f'walking somewhere clears the fog there ({fog * 100:.1f}% -> {fog2 * 100:.1f}%)')
@@ -87,6 +90,13 @@ async def run():
         check(wet and deepest < 1.4, f'you wade out from the shore, and go no deeper than wading depth ({deepest:.2f} m deepest)')
         check('too deep' in toast, f'... where it gets deep, you are told ("{toast}")')
         await page.screenshot(path=str(OUT / 'wade.png'))
+        # (part 2) at level 15, Where to go points to the region for it; the story's step 10 is Back to the Dig
+        await page.evaluate("window.__rpgx.setLevel(15)"); await page.wait_for_timeout(300)
+        go = await page.evaluate("window.__rpgx.whereToGo()")
+        lvl = [g for g in go if g['kind'] == 'level']
+        check(lvl and 'Drowned Coast' in lvl[0]['title'], f"at level 15 Where to go says the Drowned Coast fits ({[g['title'] for g in go]})")
+        opt = await page.evaluate("[...document.querySelectorAll('#story-pick option')].map((o) => o.textContent)")
+        check(len(opt) == 30 and opt[9].startswith('10. Back to the Dig') and opt[11].startswith('12. Word to the Crown'), f"the story in the loop's order ({opt[9]}; {opt[11]}; {opt[16]})")
         check(not errs, f'no page errors ({errs[:2]})')
         await ctx.close()
         # phones: the map's header fits, with Show everything

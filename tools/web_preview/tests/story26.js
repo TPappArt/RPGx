@@ -41,17 +41,18 @@ check(!bad.length, `every goal can be met: its place, dungeon, person, or enough
 const NEW = MAIN.slice(15);
 check(MAIN.every((k) => D.quests[k].urgent) && NEW.every((k) => D.quests[k].level && D.quests[k].where && D.quests[k].talk.offer && D.quests[k].talk.ready), 'every step says what is at stake; every new one its level, where, an offer and a hand-in');
 check(NEW.every((k, i) => !i || D.quests[k].level >= D.quests[NEW[i - 1]].level) && D.quests[NEW[0]].level >= 24 && D.quests[NEW[14]].level >= 55, 'their levels climb from the mid-20s to the late 50s');
-const regions = new Set(NEW.map((k) => { const q = D.quests[k], g = q.goal; return g.area || (g.place && place(g.place).area) || (g.dungeon && D.dungeons[g.dungeon].area) || (npc(g.giver) || {}).area; }));
-check(['drowned_coast', 'bellkite_crags', 'sunken_sands', 'the_greening', 'ashen_marches', 'shattered_reach'].every((a) => regions.has(a)), `they take you through six more regions (${[...regions].join(', ')})`);
+// (round 30: the story in the loop's order: the second half, from step 10, goes round the eight regions beyond the marsh)
+const regions = new Set(MAIN.slice(9).map((k) => { const q = D.quests[k], g = q.goal; return g.area || (g.place && place(g.place).area) || (g.dungeon && D.dungeons[g.dungeon].area) || (npc(g.giver) || {}).area; }));
+check(['drowned_coast', 'bellkite_crags', 'greyspine', 'ochre_wastes', 'the_greening', 'sunken_sands', 'ashen_marches', 'shattered_reach'].every((a) => regions.has(a)), `from step 10 they take you through eight more regions (${[...regions].join(', ')})`);
 check(D.quests.story_17.turn_in === 'st26_regent' && npc('st26_regent').place === 'fr_tidemark' && D.quests.story_24.turn_in === 'st26_telva' && npc('st26_telva').place === 'fr_brightwater',
   'the story goes through both capitals: the Regent in Tidemark, the Archmagister in Brightwater');
-check(npc('st26_caretaker').after === 'story_15' && npc('st26_saveth').after === 'story_21', 'the Caretaker is on the hill only once step 15 is done; Saveth only once the sleepers rise');
+check(npc('st26_caretaker').after === 'story_15' && npc('st26_saveth').after === 'story_26', 'the Caretaker is on the hill only once you are sent home to it; Saveth only once the sleepers rise (round 30: after the Conclave)');
 // what nobody of this age can know: the Worldbound and the Formless are not named by anyone in the story
 const said = MAIN.map((k) => JSON.stringify(D.quests[k].talk) + JSON.stringify(D.quests[k].choices || []) + JSON.stringify(D.quests[k].say_if || [])).join(' ');
 check(!/formless|worldbound|threefold/i.test(said), 'nobody in the story names the Formless or the Worldbound (only the last cards do)');
-const order = ['story_12', 'story_16', 'story_21', 'story_23', 'story_29'].map((k) => MAIN.indexOf(k));
+const order = ['story_16', 'story_21', 'story_12', 'story_23', 'story_29'].map((k) => MAIN.indexOf(k));       // (round 30's order)
 check(order.every((v, i) => !i || v > order[i - 1]) && /asleep|sleeping/i.test(D.quests.story_12.talk.ready) && D.quests.story_21.card && /three/i.test(D.quests.story_21.card.lines.join(' ')),
-  'the order of finding out: sleepers (12), the Caretaker (16), the memory of the three (21), the voice (23), what it is (29)');
+  'the order of finding out: the Caretaker, the memory of the three, the sleepers, the voice, what it is');
 
 // ------------------------------------------------------------------ choices and the meter
 const withChoices = MAIN.filter((k) => D.quests[k].choices);
@@ -137,7 +138,8 @@ for (const [id, kids] of [['fr_tidemark', ['throne', 'palace_door', 'temple_door
   check(pl && pl.capital && kids.every((k) => pl.spots[k]) && WJ.frontier.parts.some((p) => p.id === 'cap26_' + id.slice(3)), `${pl ? pl.name : id} is a capital, with its parts and its spots (${kids.join(', ')})`);
 }
 const lvl = (id) => (D.world.areas.find((a) => a.id === place(id).area) || {}).levels;
-check(lvl('fr_tidemark')[0] >= 20 && lvl('fr_brightwater')[0] >= 40, `Tidemark is in a level ${lvl('fr_tidemark').join('-')} region, Brightwater in a level ${lvl('fr_brightwater').join('-')} one`);
+// (round 30: the regions in a loop, as the owner chose: Tidemark 13-20, Brightwater 38-45)
+check(lvl('fr_tidemark')[0] === 13 && lvl('fr_brightwater')[0] === 38, `Tidemark is in a level ${lvl('fr_tidemark').join('-')} region, Brightwater in a level ${lvl('fr_brightwater').join('-')} one`);
 
 // ------------------------------------------------------------------ bodies: the Ancients and the new families
 const PLAN_JOINTS = { biped: ['root', 'body', 'head', 'arm_l', 'arm_r', 'leg_l', 'leg_r'], quad: ['root', 'body', 'head', 'tail', 'leg_fl', 'low_fl', 'leg_fr', 'low_fr', 'leg_bl', 'low_bl', 'leg_br', 'low_br'],
