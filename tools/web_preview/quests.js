@@ -18,6 +18,11 @@
 // bounty: handed in, it is on offer again `repeat` seconds of play later (tick()).
 // Round 24: the arena is a quest (goal 'arena'), on offer again a while after you hand it in (`repeat`); its reward grows
 // with your level (`reward.per_level`).
+// Round 32 (owner, 2026-12-01: "add a bunch of social type quests where you try to convince someone to do something and
+// depending on your answers gain or lose morale"): goal 'persuade': talk `goal.target` round (the page runs the three
+// rounds of answers, q.persuade); settle() records how it went ('bad', 'neutral', 'good'). The outcome the giver wanted
+// (`persuade.pays`) sends you back to them for the reward; the others end the quest there and then (the page pays what
+// they bring: a gift, a bribe, a little experience).
 // The log is kept in the save slot (save()/load()).
 // No rendering here: run `node tools/web_preview/test_quests.js`.
 (function (root) {
@@ -30,8 +35,9 @@
 
   // (round 25: who gives which quests, and who each is handed in to, worked out once: questOf() runs for every giver in
   // sight every frame, and there are hundreds of quests)
-  const BY_GIVER = new Map(), BY_HANDIN = new Map();
+  const BY_GIVER = new Map(), BY_HANDIN = new Map(), BY_TARGET = new Map();
   for (const id of Object.keys(QUESTS)) {
+    if (QUESTS[id].goal.kind === 'persuade') { const t = QUESTS[id].goal.target; if (!BY_TARGET.has(t)) BY_TARGET.set(t, []); BY_TARGET.get(t).push(id); }
     const g = QUESTS[id].giver, h = QUESTS[id].turn_in || g;
     if (!BY_GIVER.has(g)) BY_GIVER.set(g, []);
     BY_GIVER.get(g).push(id);
@@ -73,6 +79,8 @@
     // The quest a giver talks about: one to hand in to them, else one on offer (the main story's
     // first), else one you are on (the story's first), else the last one done.
     questOf(giver) {
+      const talk = this.persuading(giver);                 // (round 32: someone you are to talk round)
+      if (talk) return talk;
       const mine = BY_GIVER.get(giver) || [];
       const main = (q) => !!QUESTS[q].main, own = (q) => !QUESTS[q].repeat;
       const offered = mine.filter((q) => this.stage(q) === 'offered' && this.open(q));
@@ -100,11 +108,33 @@
       if (q.path) return 'path';
       return '';
     }
+    // Round 32: the persuasion quest you are on that sends you to talk `who` round (null if none).
+    persuading(who) { return (BY_TARGET.get(who) || []).find((q) => this.stage(q) === 'active') || null; }
+    static persuadeTargets() { return [...BY_TARGET.keys()]; }
+    // How a persuasion went ('bad', 'neutral', 'good'; null before you talked).
+    outcome(id) { return (this.state[id] && this.state[id].outcome) || null; }
+    // Settle a persuasion: 'ready' (go back to the giver) when it went the giver's way, else 'done' there and then.
+    settle(id, outcome) {
+      const q = QUESTS[id];
+      if (!q || q.goal.kind !== 'persuade' || this.stage(id) !== 'active' || !['bad', 'neutral', 'good'].includes(outcome)) return null;
+      this.state[id].outcome = outcome;
+      this.state[id].count = 1;
+      if (outcome === q.persuade.pays) {
+        this.state[id].stage = 'ready';
+        this.events.push({ type: 'quest', what: 'ready', id });
+        return 'ready';
+      }
+      this.state[id].stage = 'done';
+      this.events.push({ type: 'quest', what: 'done', id, outcome });
+      return 'done';
+    }
+
     // Over the giver's head: '!' a quest to give, '?' come back for the reward, '…' on it, '' nothing.
     marker(giver) {
       const id = this.questOf(giver);
       if (!id) return '';
       const st = this.stage(id);
+      if (st === 'active' && QUESTS[id].goal.kind === 'persuade' && QUESTS[id].goal.target === giver) return '?';   // (round 32: talk to me)
       if (st === 'ready' && QuestLog.handInTo(id) !== giver) return '';
       if (st === 'offered' && !this.open(id)) return '';                  // (round 24: resting, not on offer yet)
       return { offered: '!', active: '…', ready: '?', done: '' }[st];
@@ -265,10 +295,11 @@
       for (const [id, q] of Object.entries(QUESTS)) {
         const st = this.stage(id);
         if (st !== 'active' && st !== 'ready') continue;
-        const to = QuestLog.handInTo(id);
+        const persuade = q.goal.kind === 'persuade' && st === 'active';       // (round 32: go and talk them round)
+        const to = persuade ? q.goal.target : QuestLog.handInTo(id);
         const label = q.goal.kind === 'escort' && this.following(id) && q.goal.label_follow ? q.goal.label_follow : q.goal.label;
         out.push({ id, name: q.name, ready: st === 'ready', count: this.count(id), total: q.goal.count, label,
-          giver: GIVERS[to] ? GIVERS[to].name : '', back: to === q.giver, main: !!q.main, kind: q.goal.kind,
+          giver: GIVERS[to] ? GIVERS[to].name : '', back: to === q.giver, main: !!q.main, kind: persuade ? 'talk' : q.goal.kind,
           chain: q.line_name ? `${q.line_name} ${q.step} / ${q.of}` : '' });
       }
       return out.sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
@@ -289,7 +320,8 @@
         log.state[id] = { stage: st.stage, count: Math.max(0, Math.min(total, Math.floor(Number(st.count) || 0))) };
         if (st.following && QUESTS[id].goal.kind === 'escort') log.state[id].following = true;       // (round 18)
         if (st.times) log.state[id].times = Math.max(0, Math.floor(Number(st.times) || 0));          // (round 19)
-        if (st.stage === 'active' && log.state[id].count >= total) log.state[id].stage = 'ready';
+        if (['bad', 'neutral', 'good'].includes(st.outcome)) log.state[id].outcome = st.outcome;     // (round 32)
+        if (st.stage === 'active' && log.state[id].count >= total && QUESTS[id].goal.kind !== 'persuade') log.state[id].stage = 'ready';
       }
       return log;
     }

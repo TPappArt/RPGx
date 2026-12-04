@@ -74,19 +74,29 @@
     // What the stats do right now (points above the base of 5 count).
     // (round 17b, cap 60: past P.growth_from your health grows as fast as a foe's hits and your damage as
     // fast as a foe's health, combat.js levelPower / levelHealth: a level-50 fight feels like a level-20 one)
+    // (round 32, owner: "balance the stats to the max lvl": a point is worth a little less each level past 10, as gear
+    // brings far more of them (Progress.statScale); Agility's speeds have a top)
     effects(gear = {}) {
-      const t = this.total(gear), k = P.per_point, g = Progress.growth(this.level);
-      const above = (s) => Math.max(0, t[s] - P.stat_base);
+      const t = this.total(gear), k = P.per_point, g = Progress.growth(this.level), sc = Progress.statScale(this.level), SS = P.stat_scale || {};
+      const above = (s) => Math.max(0, t[s] - P.stat_base) * sc;
       return {
         stats: t,
+        scale: sc,                                              // what a point is worth now (1 up to level 10)
         health: Math.round((DATA.player.max_health + above('str') * k.str.health) * g.health),
         power: g.damage,                                        // damage x with every weapon (past level 20)
         melee: (1 + above('str') * k.str.melee_damage) * g.damage,         // damage x with melee weapons
         magic: (1 + above('int') * k.int.magic_damage) * g.damage,         // damage x with staff and wand
-        rate: 1 + above('agi') * k.agi.attack_speed,          // attacks per second x (every weapon)
-        speed: 1 + above('agi') * k.agi.move_speed,           // walk and run speed x
+        rate: 1 + Math.min(SS.rate_max || Infinity, above('agi') * k.agi.attack_speed),   // attacks per second x (every weapon)
+        speed: 1 + Math.min(SS.speed_max || Infinity, above('agi') * k.agi.move_speed),   // walk and run speed x
         regen: above('int') * k.int.regen,                    // health a second, always
       };
+    }
+    // Round 32: what one point above the base does at `level`: 1 up to stat_scale.from, then / (1 + a (level - from)^p)
+    static statScale(level) {
+      const S = P.stat_scale;
+      if (!S) return 1;
+      const n = Math.max(0, (level || 1) - S.from);
+      return 1 / (1 + S.a * Math.pow(n, S.p));
     }
 
     // Damage multiplier for a weapon: melee from Strength, staff and wand from Intellect; bows,

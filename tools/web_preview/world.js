@@ -377,6 +377,10 @@
     }
     if (stage !== 'active') return null;
     const goal = q.goal;
+    if (goal.kind === 'persuade') {                // (round 32: the one to talk round)
+      const g = giverAt(goal.target);
+      return g ? { x: g.x, z: g.z, label: (DATA.quest_givers && DATA.quest_givers[goal.target] || {}).name || 'them' } : null;
+    }
     if (goal.kind === 'reach') {
       const p = place(goal.place);
       return p ? { x: p.pos[0], z: p.pos[1], label: p.name } : null;

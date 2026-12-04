@@ -30,7 +30,7 @@
   // ------------------------------------------------------------- gathering
 
   // How far a node reaches out from where it stands (a tree's trunk, a rock's edge).
-  const radiusOf = (n) => ({ tree: 0.35, breakable: 0.42 }[NODES[n.type].kind] || 0.85) * (n.scale || 1);
+  const radiusOf = (n) => ({ tree: 0.35, breakable: 0.42, crop: 0.9 }[NODES[n.type].kind] || 0.85) * (n.scale || 1);   // (round 32: a crop's bed)
   const toolOf = (n) => NODES[n.type].tool;          // (null: a barrel or a crate, broken with whatever you hold)
   // Round 17c (owner: "Make barrels and crates breakble"): what a smashed barrel or crate had in it besides its
   // wood: a few coins, now and then a draught (building_data.py NODES "loot"). {coins, items: [item id]}
@@ -836,6 +836,7 @@
   function nodeShape(n, taken = false) {
     const m = Mesh(), seed = Math.abs(Math.round(n.pos[0] * 7 + n.pos[1] * 13)) + 1, s = n.scale || 1;
     const kind = NODES[n.type].kind;
+    if (kind === 'crop') return cropShape(n, taken, seed, s);
     if (kind === 'breakable') {                       // a barrel or a crate (the page draws the land's own), or its boards
       const wood = [150, 108, 64], dark = [104, 72, 44], band = [70, 66, 62];
       if (taken) {
@@ -903,9 +904,51 @@
     rotY(m, n.yaw || 0);
     return m;
   }
-  // The solid box of a standing node (a tree's trunk, a rock), sim.js Block spec.
+  // Round 32 (owner: "put some fields of food stuff aroumd cities and towns"): a square of a field: a bed of dark earth
+  // with wheat, cabbages or a berry bush on it; taken, the stubble, the leaves left, the bush without its berries.
+  function cropShape(n, taken, seed, s) {
+    const m = Mesh();
+    let r = seed;
+    const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
+    const soil = [96, 68, 44], furrow = [78, 54, 36];
+    if (n.type !== 'berry') {
+      box(m, -1.05 * s, 1.05 * s, -0.05, 0.07, -1.05 * s, 1.05 * s, soil, 'flat');
+      for (const z of [-0.55, 0, 0.55]) box(m, -1.0 * s, 1.0 * s, 0.07, 0.1, (z - 0.06) * s, (z + 0.06) * s, furrow, 'flat');
+    }
+    if (n.type === 'wheat') {
+      for (let k = 0; k < 10; k++) {
+        const x = (rnd() * 1.8 - 0.9) * s, z = (rnd() * 1.8 - 0.9) * s;
+        if (taken) { if (k < 5) prism(m, x, z, 0.04 * s, 0.03 * s, 0.07, 0.22, 4, [176, 148, 82], 'flat'); continue; }
+        const h = (0.85 + rnd() * 0.3) * s, lean = (rnd() - 0.5) * 0.12;
+        prism(m, x, z, 0.035 * s, 0.02 * s, 0.07, h, 4, [198, 170, 92], 'flat');
+        prism(m, x + lean, z, 0.07 * s, 0.0, h - 0.05, h + 0.24 * s, 5, [232, 200, 112], 'flat');
+      }
+    } else if (n.type === 'cabbage') {
+      for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        const jx = x * s + (rnd() - 0.5) * 0.12, jz = z * s + (rnd() - 0.5) * 0.12;
+        if (taken) { blob(m, jx, 0.1, jz, 0.12 * s, 0.05 * s, 0.12 * s, [96, 132, 64], 'flat', r % 97 + 1, 0.3); continue; }
+        blob(m, jx, 0.28 * s, jz, 0.3 * s, 0.24 * s, 0.3 * s, [96, 150, 70], 'flat', r % 97 + 1, 0.18, true);
+        blob(m, jx, 0.4 * s, jz, 0.2 * s, 0.14 * s, 0.2 * s, [150, 196, 112], 'flat', r % 89 + 2, 0.2);
+      }
+    } else {                                                  // a berry bush
+      blob(m, 0, 0.55 * s, 0, 0.75 * s, 0.6 * s, 0.7 * s, taken ? [62, 92, 52] : [52, 98, 54], 'leaves', seed, 0.22, true);
+      blob(m, 0.45 * s, 0.45 * s, 0.25 * s, 0.45 * s, 0.4 * s, 0.4 * s, [60, 108, 58], 'leaves', seed + 3, 0.22, true);
+      if (!taken) {
+        for (let k = 0; k < 16; k++) {
+          const a = rnd() * Math.PI * 2, y = 0.3 + rnd() * 0.65, rr = Math.sqrt(Math.max(0.05, 1 - Math.pow((y - 0.55) / 0.62, 2))) * 0.74;
+          blob(m, Math.sin(a) * rr * s, y * s, Math.cos(a) * rr * s, 0.07 * s, 0.07 * s, 0.07 * s, k % 3 ? [182, 32, 64] : [120, 40, 120], 'flat', seed + 20 + k, 0.1);
+        }
+      }
+    }
+    rotY(m, n.yaw || 0);
+    return m;
+  }
+
+  // The solid box of a standing node (a tree's trunk, a rock), sim.js Block spec. (Round 32: none for a crop: you walk
+  // through a field.)
   function nodeBlock(n, groundY) {
     const s = n.scale || 1;
+    if (NODES[n.type].kind === 'crop') return null;
     if (NODES[n.type].kind === 'tree') return { pos: [n.pos[0], groundY + 1.5, n.pos[1]], size: [0.5 * s, 3, 0.5 * s], cam: false };
     if (n.type === 'crate') return { pos: [n.pos[0], groundY + 0.5 * s, n.pos[1]], size: [s, s, s], rot: [0, (n.yaw || 0) * DEG, 0], cam: false };
     if (n.type === 'barrel') return { pos: [n.pos[0], groundY + 0.45 * s, n.pos[1]], size: [0.66 * s, 0.9 * s, 0.66 * s], cam: false };

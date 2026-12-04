@@ -277,6 +277,44 @@ where you can select to respawn after death [current place/home1/home2/home 3(ma
 - Lab → Travel → Traders, temper, building, cooking and homes. Tests `tests/round31.js`; `check_round31.py`. The app is
   version 35.
 
+## Round 32 (2026-12-04): morale and persuasion, the endings by morale, fields of food, the HUD, loot and stats to 60
+Owner (2026-12-01): "put some fields of food stuff aroumd cities and towns ... lets move your health bar to abouve the skills
+also your exp ... around your portrait qill be a circle that starts at 12 ocklok north at grey then can go to red to the
+left as minus 100 or blue, to the right as blue max good doings. then lets add a bunch of social type quests ... if your
+morale stays beneath -30 ... Epic items show up a bit fast. Lets start handing blue reward level 6 plus and give epics
+from 20"; (2026-12-04) "continue with all the missed updates and balance the stats to the max lvl, add more stats to
+weapons on a high curve", "there is a black dome on one of the capitals", "messaging smaller tight", "add item drop rqyte
+from mobs make it 80% less overall drops".
+- **Morale** (the old hidden meter, shown now): a ring round your portrait, grey dot at noon; blue clockwise as it rises,
+  red the other way as it falls, a full turn at +100 or -100; two small marks where the endings change. The endings:
+  below -30 the fall (refusing at the end is closed); -30 to +50 the old world returns and the Formless is only banished;
+  +51 and up two worlds, one door (the cards' words say so).
+- **25 persuasion quests** in 20 towns (`content/social32.js`, proposed writing): someone asks you to talk someone round;
+  19 of the askers mean harm, 6 mean well (and the other side offers you four or five times their reward to drop it). Three
+  rounds, three answers each (kind, hedging, pushing; shuffled): all kind is the good outcome, kind first and one hedge
+  neutral, the other 24 ways bad. What the asker wanted sends you back to them for the coins; the rest ends there and then
+  (doing right against a bad asker: a gift of cooked food, one time in five a piece of gear). Morale +6 / -6 (taking a
+  bribe -8, a good asker's way +5). Each a few steps from the asker; experience about an eighth of a level.
+- **Fields of food** round every town (58 fields, 879 crops): wheat, cabbages, berry bushes, gathered by hand with G
+  (no tool; they grow back). Grain bakes into Flatbread at a fire (10 minutes: 10% more health), cabbages into Cabbage Stew
+  (1% of your health back a second), berries are eaten as they are (15%).
+- **The HUD:** health, your path's bar and experience over the ability bar (on a phone, over the four ability buttons);
+  your frame at the top keeps your name, potions, coins and the ring. Messages are a smaller, tighter ribbon; the region
+  plate, loot lines and big banners a size smaller.
+- **Loot:** nothing blue below level 6, nothing Epic below 20, from foes, chests, shops or quests (a piece above its
+  level comes down a step); common foes drop a fifth of the gear and potions they did (meat and creature materials as
+  before; bosses and chests unchanged).
+- **Stats to level 60:** a piece's stats grow with its item level, a weapon's steeply (x3.5 at 20, x7.5 at 40, x13 at 60:
+  an Epic sword at 60 gives about +65 / +52 / +39), armour's gently (x4.5 at 60). A point above 5 is worth a little less
+  each level past 10 (x0.8 at 20, x0.16 at 60), so a hero in gear of their level fells a foe of their level in 5-6.5 s
+  from 15 to 60 (it was 8 s at 15 down to 2.6 s at 60). Agility: at most +30% move speed, +80% attack speed.
+- **Experience:** one-off quests pay about half of what each band of levels needs (11-20 was over 100%).
+- **The black dome:** two sets of a capital's copies mixed two kinds of rows (Tidemark's stone houses, Brightwater's rune
+  stones), so a few copies were read from the wrong numbers and drew huge black shapes; mended in the data, the generator
+  and the page.
+- Lab → Travel → Morale, persuasion, fields, loot and stats. Tests `tests/round32.js`; `check_round32.py`. The app is
+  version 36.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -288,7 +326,7 @@ where you can select to respawn after death [current place/home1/home2/home 3(ma
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`; then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -304,6 +342,9 @@ where you can select to respawn after death [current place/home1/home2/home 3(ma
    foe as each path.
 0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
    mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
+0. Owner playtest of round 32: Lab → Travel → Morale, persuasion, fields, loot and stats (a persuasion quest: try the
+   kind way and the pushing way; the ring; a field; the loot and balance tables); Tidemark's sky; the bars over the
+   abilities on the phone.
 0. Owner playtest of round 31: Lab → Travel → Traders, temper, building, cooking and homes (the market's badges, a calm
    herd, the build bar's tabs and a two-storey house, cooking at your fire, falling with a home).
 0. Next to build: region chapters, town boards, road events, Rift Trials, new kinds of quest; more combat (combos, a

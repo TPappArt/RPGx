@@ -119,7 +119,17 @@ function city(cfg) {
 
   // the part
   const inst = {}, cols = [], tilted = [];
-  const add = (id, kind, row) => { (inst[id] = inst[id] || { k: kind, rows: [] }).rows.push(row); };
+  // (round 32: a set holds one kind of row; a plain copy put into a set of freely turned ones is written as one of them,
+  // and the other way round the set becomes free. Mixed rows drew as huge black shapes: owner, "a black dome")
+  const asFree = (r) => [r[0], r[1], r[2], 0, r[3], 0, r[4] / 10, r[4] / 10, r[4] / 10, 255, 255, 255];
+  const add = (id, kind, row) => {
+    const set = (inst[id] = inst[id] || { k: kind, rows: [] });
+    if (set.k !== kind) {
+      if (kind === 's') row = asFree(row);
+      else { set.rows = set.rows.map(asFree); set.k = 'f'; }
+    }
+    set.rows.push(row);
+  };
   const S = (id, x, z, y, yaw, s = 1) => add(id, 's', [(x - CX) * 100, (y - CY) * 100, (z - CZ) * 100, yaw * 1000, s * 1000]);
   const F = (id, x, z, y, yaw, sc, tint = [255, 255, 255], ax = 0, az = 0) => add(id, 'f', [(x - CX) * 100, (y - CY) * 100, (z - CZ) * 100, ax * 1000, yaw * 1000, az * 1000, sc[0] * 100, sc[1] * 100, sc[2] * 100, ...tint]);
   const box = (x, z, y, sx, sy, sz, yaw = 0, cam = true) => cols.push([(x - CX) * 100, (y - CY) * 100, (z - CZ) * 100, sx * 100, sy * 100, sz * 100, deg(yaw) * 100, cam ? 1 : 0]);

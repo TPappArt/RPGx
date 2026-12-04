@@ -113,9 +113,19 @@
   // Round 14 (owner: "+1 and +2 items need to give more stat points than normal ones"): what a piece
   // really gives: its stats, each +1 a step of its +1 / +2; a plain grey +1 / +2 piece its own stat
   // (a weapon's main one, armour its set's). Worked out when needed, so the stored stats stay as dropped.
-  function upStats(m, id) {
+  // Round 32 (owner, 2026-12-04: "balance the stats to the max lvl, add more stats to weapons on a high curve"): what a
+  // piece's stats are worth grows with its item level, a weapon's on a steep curve (progression.stat_curve): the stored
+  // numbers stay as dropped, x the curve when read. A +1, +2... still adds its own point a step on top.
+  const CURVE = DATA.progression.stat_curve || null;
+  function statMult(id, il) {
+    if (!CURVE || !il || !itemOf(id)) return 1;
+    const [a, b] = itemOf(id).kind === 'weapon' ? CURVE.weapon : CURVE.armour, n = Math.max(0, clampIl(il) - 1);
+    return 1 + a * n + (b || 0) * n * n;
+  }
+  function upStats(m, id, il = 0) {
     if (!m) return {};
-    const out = Object.assign({}, m.s);
+    const out = Object.assign({}, m.s), k = statMult(id, il);
+    if (k !== 1) for (const key of Object.keys(out)) out[key] = Math.max(1, Math.round(out[key] * k));
     if (!m.u) return out;
     const per = (UP.stat || 1) * m.u, keys = STAT_KEYS.filter((k) => out[k] > 0);
     if (keys.length) for (const k of keys) out[k] += per;
@@ -126,7 +136,7 @@
     }
     return out;
   }
-  const statsOf = (x) => upStats(modOf(x), idOf(x));
+  const statsOf = (x) => upStats(modOf(x), idOf(x), ilOf(x));
   // "+2 Strength, +1 Agility"
   function statText(s) {
     return STAT_KEYS.filter((k) => s && s[k]).map((k) => `+${s[k]} ${DATA.progression.stat_names[k]}`).join(', ');
@@ -215,7 +225,8 @@
     // Put n of an item in the bag (stacking where it can). `x` is an id, or {id, r, s} for a green
     // or blue piece. Returns how many fit.
     add(x, n = 1) {
-      const id = idOf(x), mod = modOf(x);
+      const id = idOf(x);
+      let mod = modOf(x);
       if (!itemOf(id) || n <= 0) return 0;
       const which = this.whichOf(id), L = this.list(which);          // (round 21b: materials and tools in the materials bag)
       let left = n;
@@ -229,6 +240,7 @@
       }
       // (round 28: a piece of gear that comes without an item level gets the level of where you are, or yours)
       const il = isGear(id) ? (ilOf(x) || clampIl(this.stampIl || this.level || 1)) : 0;
+      if (mod && !mod.leg && il && !allowedAt(mod.r, il)) mod = modOf(gateRarity(Object.assign({ id }, withMod({}, mod)), il));   // (round 32)
       while (left > 0 && this.hasPlace(id)) {
         const k = stacks(id) ? Math.min(left, stackOf(id)) : 1;
         L.push(il ? carry(withMod({ id, n: k }, mod), { id, il, d: durOf(x) }) : withMod({ id, n: k }, mod));
@@ -493,6 +505,9 @@
     // Round 31: food at work (one at a time): 'hearty' (you take less), 'fire' (you hit harder), 'light' (you run faster)
     fedBy(effect, time) { const f = this.buffs.fed; return f && f.effect === effect && f.until > time ? f.value : 1; }
     foodDamage(time) { return this.fedBy('fire', time); }
+    // Round 32: the fields' food: 'well' (your health x value) and 'warm' (value of your health back a second)
+    foodHealth(time) { return this.fedBy('well', time); }
+    foodRegen(time) { const f = this.buffs.fed; return f && f.effect === 'warm' && f.until > time ? f.value : 0; }
 
     unequip(slot) {
       const id = this.equipped[slot];
@@ -532,7 +547,7 @@
       for (const k of STAT_KEYS) out[k] = 0;
       for (const slot of SLOTS.concat(['weapon'])) {
         const m = this.equipped[slot] && this.mods[slot];
-        if (m && this.dur(slot) > 0) { const s = upStats(m, this.equipped[slot]); for (const k of STAT_KEYS) out[k] += s[k] || 0; }
+        if (m && this.dur(slot) > 0) { const s = upStats(m, this.equipped[slot], this.ils[slot] || this.level); for (const k of STAT_KEYS) out[k] += s[k] || 0; }
       }
       return out;
     }
@@ -683,6 +698,23 @@
     return { id, r: rarity, s };
   }
 
+  // Round 32 (owner: "Epic items show up a bit fast. Lets start handing blue reward level 6 plus and give epics from 20"):
+  // a piece above its level's colour comes down a step at a time (purple to blue keeps its two best stats, blue to green
+  // its best, at most +2). Named weapons keep theirs (namedFor only offers the ones a level may have).
+  const GATE = DATA.rarity_gate || { blue: 0, purple: 0 };
+  const allowedAt = (r, level) => !(level && ((r === 'purple' && level < GATE.purple) || (r === 'blue' && level < GATE.blue)));
+  function gateRarity(x, level) {
+    if (!x || typeof x !== 'object' || !level || x.leg || allowedAt(x.r, level)) return x;
+    const out = Object.assign({}, x, { s: Object.assign({}, x.s || {}) });
+    while (!allowedAt(out.r, level)) {
+      out.r = out.r === 'purple' ? 'blue' : 'green';
+      const keys = Object.keys(out.s).sort((a, b) => out.s[b] - out.s[a]);
+      for (const k of keys.slice(out.r === 'blue' ? 2 : 1)) delete out.s[k];
+      if (out.r === 'green') for (const k of Object.keys(out.s)) out.s[k] = Math.min(2, out.s[k]);
+    }
+    return out;
+  }
+
   // A piece as it drops better made: {id, r, s, u} (or the plain id for a plain grey piece).
   function withUp(x, u) {
     if (!u) return x;
@@ -698,7 +730,7 @@
   // Round 18: a named weapon a foe at `level` may drop (not the quest rewards): one from `level` - 20 to
   // `level` + 3, the path's weapons first; null when none.
   function namedFor(level, random, cls) {
-    const all = Object.keys(LEG).filter((k) => isNamed(k) && !LEG[k].quest && LEG[k].level <= level + 3 && LEG[k].level >= level - 20);
+    const all = Object.keys(LEG).filter((k) => isNamed(k) && !LEG[k].quest && LEG[k].level <= level + 3 && LEG[k].level >= level - 20 && allowedAt(LEG[k].rarity, level));
     const mine = cls ? all.filter((k) => classAllows(cls, LEG[k].base)) : all;
     const list = mine.length ? mine : all;
     return list.length ? legendaryItem(list[Math.floor(random() * list.length) % list.length]) : null;
@@ -746,10 +778,16 @@
       const roll = random();
       const u = e.u !== undefined ? e.u : roll < up2 ? 2 : roll < up1 ? 1 : 0;
       const x = withUp(rollMod(id, r, random, e.stats), Math.min(UP.drop_max || UP.max, u));
-      return opts.il ? carry(typeof x === 'string' ? { id: x, r: 'grey', s: {} } : x, { id, il: opts.il }) : x;
+      const g = gateRarity(x, opts.il || opts.level || 0);
+      return opts.il ? carry(typeof g === 'string' ? { id: g, r: 'grey', s: {} } : g, { id, il: opts.il }) : g;
     };
+    // (round 32, owner: "make it 80% less overall drops": a common foe's items drop a fifth as often; not meat or
+    // materials, which cooking, quests and the smith need)
+    const DR = DATA.drop_rate || null;
+    const rate = DR && opts.mob && !t.boss && DR.tiers.includes(tier) ? DR.mobs : 1;      // (a foe's drop: lootFor; not a chest's)
+    const thin = (e) => rate < 1 && !(e.item && ((DR.keep || []).includes(e.item) || (itemOf(e.item) && itemOf(e.item).kind === 'material')));
     for (const e of t.items) {
-      if (random() >= e.chance) continue;
+      if (random() >= e.chance * (thin(e) ? rate : 1)) continue;
       if (e.legendary_of) { const it = legendaryItem(e.legendary_of[Math.floor(random() * e.legendary_of.length) % e.legendary_of.length]); if (it) out.items.push(opts.il ? carry(it, { id: it.id, il: opts.il }) : it); continue; }
       if (e.set) { const set = setFor(e.set, opts.cls, random); out.items.push(gear(e.slot ? set + '_' + e.slot : randomPiece(set, random), e)); continue; }   // (round 25: `slot`, one piece)
       if (e.weapon_of) { const ws = weaponsFor(e.weapon_of, opts.cls); out.items.push(gear(ws[Math.floor(random() * ws.length) % ws.length], e)); continue; }
@@ -778,7 +816,7 @@
     const myTier = combatant.elite ? (combatant.chief ? 'chief' : 'elite') : baseTier;
     const lvl = combatant.level || 1;
     const il = clampIl(lvl + ((IL.tier_bonus || {})[myTier] || 0) + (opts.heroic ? IL.heroic_bonus || 0 : 0));
-    opts = Object.assign({}, opts, { il, level: lvl });
+    opts = Object.assign({}, opts, { il, level: lvl, mob: true });
     const named = (out, tier) => {
       const chance = (DATA.named_drop || {})[tier] || 0;
       if (chance && random() < chance) { const it = namedFor(combatant.level || 1, random, opts.cls); if (it) out.items.push(carry(it, { id: it.id, il })); }
@@ -1019,7 +1057,7 @@
     const pool = (trader.blue_pool || []).filter((id) => itemOf(id) && isGear(id));
     if (!pool.length || random() >= SB.chance) return null;
     const id = pool[Math.floor(random() * pool.length)];
-    const x = rollMod(id, 'blue', random);
+    const x = gateRarity(rollMod(id, 'blue', random), il);      // (round 32: below level 6 a shop's best is green)
     return { x: il ? carry(x, { id, il: clampIl(il) }) : x, price: Math.round(priceOf(id) * (RARITY.blue ? RARITY.blue.price : 1) * (SB.markup || 1) * ilPrice(il)) };
   }
   function buyOffer(inv, offer) {
@@ -1069,7 +1107,7 @@
 
   const api = { Inventory, Pickups, rollLoot, rollMod, lootTableFor, lootFor, upStats, statsOf, upgradeCost, classAllows, buy, sell, priceOf, sellPrice, PICK_RANGE, ITEMS, SLOTS,
     rollShopBlue, buyOffer, ShopStock,
-    idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf,
+    idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf, gateRarity, allowedAt, statMult,
     ilOf, durOf, ilMult, ilPrice, shopPrice, shopPiece, carry, clampIl, IL, DUR, MOUNTS, mountOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxInventory = api;

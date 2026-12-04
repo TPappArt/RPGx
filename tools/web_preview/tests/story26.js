@@ -59,7 +59,9 @@ const withChoices = MAIN.filter((k) => D.quests[k].choices);
 check(withChoices.length >= 13 && withChoices.every((k) => D.quests[k].choices.every((c) => c.id && c.label && typeof c.meter === 'number' && c.say)), `${withChoices.length} steps end in a choice; each choice moves the meter and is answered`);
 check(withChoices.every((k) => new Set(D.quests[k].choices.map((c) => c.id)).size === D.quests[k].choices.length), 'no two choices of a step share an id');
 const M = D.story.meter;
-check(M && M.start === 0 && M.refuse > M.start && M.mend > M.refuse, `the meter starts at ${M.start}, refusing needs ${M.refuse}, the good ending ${M.mend}`);
+// (round 32, owner: "if your morale stays beneath -30 ... the world destroyed ... between -30 and +50 ... banished ... +51 to +100 ...
+// coexist": the meter is your morale, shown; refusing needs -30, the good ending +51)
+check(M && M.start === 0 && M.refuse === -30 && M.mend === 51, `the meter starts at ${M.start}, refusing needs ${M.refuse}, the good ending ${M.mend}`);
 check(['fall', 'refuse', 'mend'].every((e) => D.story.endings[e] && D.story.endings[e].lines.length >= 4), 'three ending cards');
 const last = D.quests.story_30.choices;
 check(last.length === 2 && last.every((c) => c.ending) && last.find((c) => c.id === 'refuse').need.meter_min === M.refuse && !last.find((c) => c.id === 'take').need,

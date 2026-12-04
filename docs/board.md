@@ -5,7 +5,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 ## In progress
 | Agent | Task | Branch | Files | Since |
 |---|---|---|---|---|
-| claude | Round 32: food fields by towns, health and experience over the skills, the morale ring, persuasion quests, the three endings by morale, loot colours by level, weapon stats to level 60 | `ai/claude/combat-polish` | Lab (`tools/web_preview`) and `tools/android` | 2026-12-04 |
+(none)
 
 ## Available
 - Rebuild tests for the Lab's systems (combat, inventory, talents, wildlife, the Frontier), one per system as it is touched
@@ -25,6 +25,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 | claude | Round 26: the main story to step 30 with urgency and choices, the hidden meter and three endings, Tidemark and Brightwater as capitals, story stars on quest marks, the Ancients in hidden spots, nine creature packs as regional families | `ai/claude/combat-polish` | Lab only; pushed |
 | claude | Round 27: a proposed name and logo (Wakelands), the gilt interface, the painted loading map, big titles, fonts inside the page, the Android app (APK); 27c: character looks (hair, belts, bands) and second-finger taps while walking | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 28a: the region plate, the phone layout (quest list, side windows, bag), the waystone's stone only at waystones, the bag's details, the dungeon exit at its portal | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
+| claude | Round 32: morale (the ring) and the endings by it, 25 persuasion quests, fields of food, the bars over the abilities, smaller messages, loot colours by level and a fifth of the drops, stats balanced to 60 with weapons on a steep curve, the capitals' black shapes mended | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 31: traders' badges, calm and fierce beasts, the build bar in tabs (palisade, floors, stairs, tiles, crenellations, a campfire, beds), meat and cooking, beds as homes to get up at | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 30: the map (towns, waystones, dungeons, your quests, Where to go, levels by fit), the fog of war, shores and deep water, ruins in the water; part 2: the regions in a loop, the story following it | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 29: Fury, Focus and Arcana (a bar for each path that pays for abilities), hit-stop and view kicks, stagger and finishers for all three paths | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |

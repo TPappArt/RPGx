@@ -6,6 +6,34 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-04 — Morale shown and deciding the endings; persuasion quests; loot by level and fewer drops; stats to 60 (round 32)
+- **Why:** owner (2026-12-01, 18:43): the morale ring, social quests ("75 % where the initial questgivers motives are bad
+  ... most paths lead to bad 2 to neutral and 1 to the good outcome"), the endings by morale ("beneath -30 ... -30 and +50
+  ... +51 to +100"), fields of food, the bars over the skills, "Lets start handing blue reward level 6 plus and give epics
+  from 20"; (2026-12-04) "balance the stats to the max lvl, add more stats to weapons on a high curve", "make it 80% less
+  overall drops", "messaging smaller tight", "a black dome on one of the capitals".
+- **Decided:**
+  - The hidden meter (round 26) is shown as morale: a ring round the portrait, a full turn at +-100. This replaces round
+    26's "never shown". Thresholds: refuse -30 (was +25), mend +51 (was +60); story_30's refusal needs -30. The design
+    bible still says "hidden world-end meter": the owner's word now; the bible to be updated when the owner says.
+  - Persuasion outcome rule: good = three kind answers; neutral = kind first and exactly one hedge after it (2 paths);
+    bad = the other 24 paths. Answers are shuffled per quest and round (fixed, so a guide could be written).
+  - Rewards: a bad asker pays about 1.6x a quest of that level in coins; doing right against them gives food and, one time
+    in five, gear for your path; a good asker pays half, the other side's bribe about 2.6x a quest's coins. Experience on
+    every outcome (an eighth of a level; neutral 60% of it). Morale +-6 (bribe -8, good asker's way +5).
+  - Loot gate: blue from item level 6, Epic from 20, everywhere (a piece above its level comes down a step: purple keeps
+    its two best stats, green one at most +2); named weapons under 6 are green.
+  - Drop rate: a common foe's items (world, dungeon, elite, chief tiers) x0.2, except meat and creature materials (cooking,
+    bring-quests and the smith need them). Bosses, world bosses, chests and quests unchanged.
+  - Stats: gear stats x (1 + a(il-1) + b(il-1)^2): weapons a 0.0975, b 0.001795 (x13 at 60); armour a 0.06 (x4.5). A
+    point's effect / (1 + 0.00334 (level-10)^1.874) past 10. Balanced on a warrior in gear of their level against a Rot
+    Bear of their level: 5-6.5 s to fell it from 15 to 60.
+  - Quest experience by band: one-off quests pay ~50% of a band's needs (60% for 1-5), scaled within x0.5..x1.5.
+- **Alternatives considered:** a half-circle ring (-100 at six o'clock on the left; the owner's words fit both; a full turn
+  shows small changes better); raising foes' growth instead of scaling a point's worth (changes every foe's numbers and
+  the early game too); thinning meat with the rest (cooking would be rare); new stat kinds on weapons (crit, haste: would
+  change the character sheet and combat more widely; bigger numbers on a steep curve were asked for).
+
 ## 2026-12-01 — Calm and fierce beasts; meat, cooking and food; the build bar in tabs; beds as homes; traders' badges (round 31)
 - **Why:** owner (2026-12-01, 16:54): "pets put icons on the merchants describing their role, above their heads under quest
   marjer if applies. make aggressive enemies, that attack you and passive they only attack if provoked. add some new

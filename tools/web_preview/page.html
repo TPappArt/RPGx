@@ -237,9 +237,10 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   transition: opacity 0.2s; opacity: 0; pointer-events: none;
 }
 #toast.show { opacity: 1; }
-#app:not(.touch) #toast { bottom: 104px; }
+#app:not(.touch) #toast { bottom: 162px; }
 /* round 21: on a phone, above the line of ability buttons */
-#app.touch #toast { bottom: calc(var(--r) * 2.7); max-width: min(62%, 560px); font-size: 13px; padding: 8px 12px; }
+#app.touch #toast { bottom: calc(var(--r) * 4.05); max-width: min(56%, 480px); font-size: 11.5px; padding: 4px 10px; }
+@media (max-width: 600px) { #app.touch #toast { max-width: calc(100% - 2 * var(--edge)); } }   /* (round 32: an upright phone: two short lines, not four) */
 /* Round 27 (owner: "loading screen needs to be a nice map and animation"): the Frontier, painted from the land itself
    (art/make_vista.py), drifts slowly under you while the story's road draws itself across it, from the dig camp to the
    Rift; the capitals' crowns and the Rift's light pulse, clouds pass, embers rise. The logo above, a gilt bar below.
@@ -456,7 +457,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 
 .actionbar {
   position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%);
-  display: flex; gap: 8px; align-items: end;
+  display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: end; justify-content: center; max-width: calc(100% - 2 * var(--edge));
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; backdrop-filter: blur(6px);
 }
 /* ---- round 16: the build bar (the hammer is out) and the storage crate ---- */
@@ -533,14 +534,14 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 }
 /* ---- you: top-right corner, potion slots under the life bar ---- */
 .me-frame {
-  position: absolute; right: var(--edge); top: 12px; width: min(356px, 48vw); z-index: 4;
-  display: grid; grid-template-columns: minmax(0, 1fr) 86px; grid-template-rows: auto auto auto auto auto; gap: 4px 12px; align-items: center;
+  position: absolute; right: var(--edge); top: 12px; width: min(300px, 44vw); z-index: 4;
+  display: grid; grid-template-columns: minmax(0, 1fr) 86px; grid-template-rows: auto auto; gap: 8px 14px; align-items: center; align-content: start;
   user-select: none;
 }
 /* your portrait opens the bag (I); the level sits on it, the gold + when you have points to spend */
 /* (round 23, owner 2026-11-30: "make player pprtrait a bit bigger arrange it so that it sits better in the space": 86 px,
    was 70, down the whole right side of the frame; the potions and coins under the bars beside it) */
-.me-face { grid-column: 2; grid-row: 1 / span 5; align-self: start; position: relative; width: 86px; height: 86px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.me-face { grid-column: 2; grid-row: 1 / span 2; align-self: start; position: relative; width: 86px; height: 86px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
 .me-face .portrait { width: 86px; height: 86px; border-radius: 50%; border-width: 2px;
   box-shadow: 0 0 0 3px rgba(9, 29, 31, 0.85), 0 4px 14px rgba(0, 0, 0, 0.45); }
 .me-face:hover .portrait, .me-face[aria-pressed="true"] .portrait { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(9, 29, 31, 0.85), 0 0 16px rgba(227, 164, 106, 0.55); }
@@ -553,18 +554,21 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .me-face .pip { left: -4px; top: -3px; width: 22px; height: 22px; font-size: 17px; pointer-events: auto; cursor: pointer; }
 .me-text { grid-column: 1; grid-row: 1; display: flex; justify-content: flex-end; align-items: center; gap: 8px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
 .me-text b { font: 400 17px/1 var(--display); letter-spacing: 0.04em; }
-.me-frame .bar.hp { grid-column: 1; grid-row: 2; height: 16px; border-radius: 8px 3px 3px 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
+/* (round 32: the bars are over the ability bar now; your frame keeps your name, potions, coins and the morale ring) */
+.vitals { display: grid; gap: 3px; flex: 1 0 100%; min-width: 0; }
+.vitals .bar.hp { height: 16px; border-radius: 3px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 .bar.xp { height: 6px; border-radius: 3px; border-color: rgba(0, 0, 0, 0.5); }
 .bar.xp span { background: linear-gradient(90deg, #3c8f9c, var(--xp)); }
-.me-frame .bar.xp { grid-column: 1; grid-row: 4; margin-top: -1px; border-radius: 4px 2px 2px 4px; }
+.vitals .bar.xp { border-radius: 2px; }
 /* (round 29, owner: "furry weight finishers sounds good what about rangers?"): your path's bar under your life: Fury (red),
    Focus (green), Arcana (blue); it fills as you fight and your abilities spend it */
-.me-frame .bar.res { grid-column: 1; grid-row: 3; height: 9px; margin-top: -2px; border-radius: 4px 2px 2px 4px; --res: #e0503a; }
+.vitals .bar.res { height: 11px; border-radius: 2px; --res: #e0503a; }
+.vitals .bar.res em { font-size: 8px; }
 .bar.res span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--res) 55%, #fff) 0%, var(--res) 45%, color-mix(in srgb, var(--res) 70%, #000) 100%);
   transition: width 0.12s linear; }
 .bar.res.full span { box-shadow: 0 0 10px var(--res); }
 .bar.res em { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font: 700 9px/1 var(--ui); letter-spacing: 0.06em; color: #fff; text-shadow: 0 1px 2px #000; font-style: normal; }
-.me-frame .belt { grid-column: 1; grid-row: 5; display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding-right: 0; }
+.me-frame .belt { grid-column: 1; grid-row: 2; display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding-right: 0; }
 .pslot {
   position: relative; width: 38px; height: 38px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center;
   background: var(--panel); border: 1px solid var(--line); color: var(--text); backdrop-filter: blur(6px);
@@ -748,7 +752,15 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .tbtn .t-ico + span { font-size: 0.82em; }
 .tbtn.locked .t-ico .ico { filter: grayscale(1); opacity: 0.5; }
 .tbtn.target { right: calc(var(--r) * 0.5); bottom: calc(var(--r) * 4.3); width: calc(var(--r) * 1.6); height: calc(var(--r) * 1.6); font-size: calc(var(--r) * 0.26); }
-#app.touch .actionbar { display: none; }
+/* (round 32: on a touch screen the ability bar is the four round buttons: only the bars show, over them) */
+#app.touch .actionbar { left: auto; right: calc(var(--r) * 2.4); bottom: calc(var(--r) * 2.62); transform: none; width: calc(var(--r) * 8.26); max-width: none;
+  padding: 0; border: 0; border-image: none; background: none; box-shadow: none; pointer-events: none; }
+#app.touch .actionbar > :not(.vitals) { display: none; }
+#app.touch .vitals .bar.hp { height: 14px; }
+#app.touch .vitals .bar.hp em { font-size: 10px; }
+#app.touch .vitals .bar.res { height: 10px; }
+#app.touch .vitals .bar.res em { font-size: 7.5px; }
+#app.building.touch .actionbar { visibility: hidden; }
 .card { z-index: 5; }
 
 /* ---- bag, trader, pickups ---- */
@@ -955,12 +967,12 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 @media (prefers-reduced-motion: reduce) { .qmark { animation: none; } .qmark.story::before, .qmark.path::before, .qmark.story::after, .qmark.path::after { animation: none; } }
 
 /* ---- what you just picked up, where the pick-up button was ---- */
-#loot-pop { position: absolute; left: 50%; top: 62%; transform: translate(-50%, -50%); display: grid; gap: 5px; justify-items: center; pointer-events: none; z-index: 3; }
-.loot-line { display: flex; align-items: center; gap: 7px; padding: 4px 12px 4px 6px; border-radius: 999px; background: rgba(9, 29, 31, 0.86); border: 1px solid var(--line);
-  font: 600 14px/1 var(--ui); color: var(--text); white-space: nowrap; animation: loot-up 2.8s ease-out forwards; }
-.loot-line .ico { width: 24px; height: 24px; }
+#loot-pop { position: absolute; left: 50%; top: 62%; transform: translate(-50%, -50%); display: grid; gap: 3px; justify-items: center; pointer-events: none; z-index: 3; }
+.loot-line { display: flex; align-items: center; gap: 5px; padding: 2px 9px 2px 4px; border-radius: 999px; background: rgba(9, 29, 31, 0.86); border: 1px solid var(--line);
+  font: 600 12px/1 var(--ui); color: var(--text); white-space: nowrap; animation: loot-up 2.8s ease-out forwards; }
+.loot-line .ico { width: 18px; height: 18px; }
 .loot-line.coins { color: var(--brass); padding-left: 12px; }
-.loot-line.head { background: none; border: 0; font: 400 13px/1 var(--display); letter-spacing: 0.08em; color: var(--brass); text-shadow: 0 1px 3px #000; padding: 0; }
+.loot-line.head { background: none; border: 0; font: 400 12px/1 var(--display); letter-spacing: 0.08em; color: var(--brass); text-shadow: 0 1px 3px #000; padding: 0; }
 @keyframes loot-up { 0% { opacity: 0; transform: translateY(10px); } 8% { opacity: 1; transform: none; } 78% { opacity: 1; transform: translateY(-6px); } 100% { opacity: 0; transform: translateY(-26px); } }
 #interact .ico { width: 20px; height: 20px; flex: none; }
 #interact-text { display: inline-flex; align-items: center; gap: 5px; }
@@ -1008,9 +1020,19 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .dialog-quest b { font: 400 15px/1.2 var(--display); color: #ffe2b8; letter-spacing: 0.04em; }
 .dialog-quest .reward { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text); }
 .dialog-quest .reward .ico { width: 24px; height: 24px; }
+/* round 32: how a persuasion went; the Lab's tables */
+.dialog-quest .morale-line { font-weight: 700; color: #d7dde3; }
+.dialog-quest .morale-line.up { color: #8cc4ff; }
+.dialog-quest .morale-line.down { color: #ff9a8a; }
+.dialog-actions .btn.leave { opacity: 0.8; }
+.lab-out { margin: 6px 0 4px; overflow-x: auto; }
+.lab-table { border-collapse: collapse; font: 600 12px/1.3 var(--ui); font-variant-numeric: tabular-nums; }
+.lab-table th, .lab-table td { padding: 2px 8px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.lab-table th { color: var(--brass); font-weight: 700; }
 /* round 26: a quest that ends with a choice; the hidden meter's flicker; the Lab's view of the meter */
 .dialog-quest .choose { margin-top: 4px; color: var(--brass); font-weight: 600; }
-#dialog-actions .btn.choice { flex: 1 1 100%; text-align: left; white-space: normal; line-height: 1.3; padding: 9px 12px; }
+#dialog-actions .btn.choice { flex: 1 1 100%; text-align: left; white-space: normal; line-height: 1.3; padding: 8px 12px;
+  text-transform: none; letter-spacing: 0.01em; font-size: 14px; }   /* (round 32: what you say, as you would say it) */
 #fate-cue { position: absolute; inset: 0; z-index: 25; pointer-events: none; opacity: 0; transition: opacity 2.4s ease-out; }
 #fate-cue.warm { box-shadow: inset 0 0 120px 30px rgba(255, 196, 92, 0.55); }
 #fate-cue.cold { box-shadow: inset 0 0 120px 30px rgba(110, 70, 170, 0.6); }
@@ -1204,16 +1226,28 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .card-slots .slot-confirm { grid-column: 1 / -1; text-align: left; }
 .menu-note { margin: 0; font-size: 12px; color: var(--muted); }
 
+/* round 32: the morale ring round your portrait: grey track, grey dot at noon; the arc runs right (blue, rising) or left
+   (red, falling) from noon, a full turn at +100 or -100; two small marks where the endings change (-30 and +51) */
+.morale-ring { position: absolute; inset: -9px; width: calc(100% + 18px); height: calc(100% + 18px); pointer-events: none; overflow: visible; }
+.morale-ring .mr-track { fill: none; stroke: rgba(10, 20, 22, 0.8); stroke-width: 6; }
+.morale-ring .mr-arc { fill: none; stroke-width: 4.2; stroke-linecap: round; transition: d 0.6s ease; }
+.morale-ring.up .mr-arc { stroke: #58a8ff; filter: drop-shadow(0 0 3px rgba(88, 168, 255, 0.8)); }
+.morale-ring.down .mr-arc { stroke: #ff5a4a; filter: drop-shadow(0 0 3px rgba(255, 90, 74, 0.8)); }
+.morale-ring .mr-tick { stroke: #eef2f4; stroke-width: 1.6; opacity: 0.7; }
+.morale-ring .mr-noon { fill: #b9bcc0; stroke: #0a1416; stroke-width: 1; }
+@media (prefers-reduced-motion: reduce) { .morale-ring .mr-arc { transition: none; } }
+
 /* phones (sideways or upright): your portrait at half size, so it no longer crowds the bars, potions and
    coins (owner, 2026-11-01: "the portrait is overlaping stuff. Can we make the portrait half the size");
    a tap on it still opens the bag, but the small bag mark on it goes (no room) */
 @media (max-height: 520px), (max-width: 600px) {
   /* (round 23: 48 px, was 30: beside the name and both bars, the potions under them) */
   .me-frame { grid-template-columns: minmax(0, 1fr) 48px; column-gap: 9px; }
-  .me-face { grid-row: 1 / span 4; align-self: center; margin-top: 0; }
+  .me-face { grid-row: 1 / span 2; align-self: center; margin-top: 0; }
   .me-face, .me-face .portrait { width: 48px; height: 48px; }
   .me-face .portrait { border-width: 1.5px; }
-  .me-frame .belt { grid-column: 1 / span 2; }
+  .me-frame { row-gap: 4px; }
+  .me-frame .belt { margin-right: 24px; }
   .me-face .lvl { min-width: 18px; height: 18px; padding: 0 4px; left: 50%; bottom: -10px; transform: translateX(-50%); font-size: 10px; border-width: 1px; }
   .me-face .bagmark { display: none; }
   .me-face .pip { left: -7px; top: -6px; width: 14px; height: 14px; font-size: 11px; }
@@ -1330,7 +1364,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .bar { border: 1px solid #8d5a1d; border-radius: 2px; background: linear-gradient(180deg, #040a0b, #0f1e20); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55); }
 .bar span { background: linear-gradient(180deg, #ff9a7e 0%, #e0503c 40%, #a92c1f 56%, #c23a2a 100%); }
 .bar.hp span { background: linear-gradient(180deg, #c7ffb0 0%, #63d36a 38%, #2f9440 55%, #3eac4c 100%); }
-.me-frame .bar.hp { height: 17px; border-radius: 2px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.vitals .bar.hp { height: 17px; border-radius: 2px; clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%); }
 .bar.xp { height: 6px; border-radius: 1px; border-color: #1c5a56; }
 .bar.xp span { background: linear-gradient(90deg, #1f8f8a, var(--rune)); box-shadow: 0 0 8px rgba(95, 227, 210, 0.65); }
 .bar em { font: 700 11px/1 var(--ui); letter-spacing: 0.06em; }
@@ -1359,11 +1393,11 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   font: 700 12px/1.2 var(--display); letter-spacing: 0.14em; color: var(--gilt-hi); }
 .quest-tracker .q b { font: 700 14px/1.2 var(--display); letter-spacing: 0.06em; }
 /* messages: a dark ribbon across the bottom, gilt rules above and below (fading out at the ends) */
-#toast { border: 0; border-radius: 0; padding: 11px 56px; font: 600 15px/1.35 var(--ui); letter-spacing: 0.02em; color: var(--parch); text-align: center;
+#toast { width: max-content; border: 0; border-radius: 0; padding: 5px 40px; font: 600 13px/1.25 var(--ui); letter-spacing: 0.01em; color: var(--parch); text-align: center; max-width: min(620px, calc(100% - 2 * var(--edge)));
   background: linear-gradient(90deg, rgba(5, 12, 13, 0) 0%, rgba(5, 12, 13, 0.92) 16%, rgba(5, 12, 13, 0.92) 84%, rgba(5, 12, 13, 0) 100%);
   border-top: 1px solid; border-bottom: 1px solid; border-image: linear-gradient(90deg, rgba(217, 162, 78, 0), #d9a24e 22%, #d9a24e 78%, rgba(217, 162, 78, 0)) 1;
   text-shadow: 0 1px 2px #000; }
-#app.touch #toast { padding: 9px 22px; font-size: 13px;
+#app.touch #toast { padding: 4px 16px; font-size: 11.5px; line-height: 1.25;
   background: linear-gradient(90deg, rgba(5, 12, 13, 0.55) 0%, rgba(5, 12, 13, 0.93) 9%, rgba(5, 12, 13, 0.93) 91%, rgba(5, 12, 13, 0.55) 100%); }
 /* the conversation: a gilt-ringed face, the name in carved capitals */
 .dialog-face { border: 2px solid #f0c57a; box-shadow: 0 0 0 2px var(--gilt-ink), 0 0 0 4px #a06a26, 0 4px 14px rgba(0, 0, 0, 0.5); }
@@ -1386,13 +1420,13 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .quest-banner { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 6px;
   text-align: center; pointer-events: none; width: min(760px, calc(100% - 32px)); }
 .quest-banner { top: 27%; }
-.quest-banner b, .levelup b { font: 700 clamp(28px, 6vmin, 58px)/1.05 var(--display); letter-spacing: 0.12em;
+.quest-banner b, .levelup b { font: 700 clamp(22px, 4.6vmin, 44px)/1.05 var(--display); letter-spacing: 0.12em;
   background: linear-gradient(180deg, #fff6d8 0%, #ffd981 40%, #c48a37 58%, #f0c66e 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 2px 0 #2a1606) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.75)); }
 .zone-banner .zb-rule, .quest-banner .zb-rule { width: min(420px, 70%); height: 12px; background:
   linear-gradient(45deg, transparent 42%, #e0ad5c 42% 58%, transparent 58%) center / 12px 12px no-repeat,
   linear-gradient(90deg, rgba(217, 162, 78, 0), #d9a24e 30%, rgba(217, 162, 78, 0) 49%, rgba(217, 162, 78, 0) 51%, #d9a24e 70%, rgba(217, 162, 78, 0)) center / 100% 1px no-repeat; }
-.quest-banner span, .levelup span { font: 600 clamp(13px, 2vmin, 16px)/1.35 var(--ui); letter-spacing: 0.12em; color: #f3dcae; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.8); max-width: 60ch; }
+.quest-banner span, .levelup span { font: 600 clamp(12px, 1.8vmin, 14px)/1.3 var(--ui); letter-spacing: 0.12em; color: #f3dcae; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.8); max-width: 60ch; }
 .quest-banner .qb-kicker { font: 700 clamp(13px, 2vmin, 16px)/1 var(--display); letter-spacing: 0.3em; color: var(--rune); text-shadow: 0 0 12px rgba(95, 227, 210, 0.6), 0 1px 2px #000; }
 .quest-banner.on { animation: banner 3.4s ease-out forwards; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.97); letter-spacing: 0.2em; } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -1404,14 +1438,14 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
    distracting"): coming into a region or a capital, a small gilt plate in the free strip at the top, between the minimap
    and your frame, out of the middle of the view; plain gold letters on the dark plate, the region's levels and one line */
 .zone-banner { position: absolute; z-index: 4; pointer-events: none; display: flex; justify-content: center; align-items: flex-start;
-  top: 12px; left: calc(var(--edge) + var(--mm) + 30px); right: calc(var(--edge) + min(356px, 48vw) + 14px); }
-.zone-banner .zb-plate { display: grid; justify-items: center; gap: 3px; text-align: center; max-width: 430px; min-width: 0; padding: 7px 18px 8px;
+  top: 12px; left: calc(var(--edge) + var(--mm) + 30px); right: calc(var(--edge) + min(300px, 44vw) + 14px); }
+.zone-banner .zb-plate { display: grid; justify-items: center; gap: 2px; text-align: center; max-width: 380px; min-width: 0; padding: 5px 14px 6px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }          /* (the frame: with the windows' rule above; no border shorthand here) */
-.zone-banner b { font: 700 19px/1.15 var(--display); letter-spacing: 0.09em; color: var(--gilt-hi); text-shadow: 0 1px 0 var(--gilt-ink), 0 0 10px rgba(0, 0, 0, 0.6);
+.zone-banner b { font: 700 17px/1.1 var(--display); letter-spacing: 0.09em; color: var(--gilt-hi); text-shadow: 0 1px 0 var(--gilt-ink), 0 0 10px rgba(0, 0, 0, 0.6);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zone-banner .zb-rule { width: 78%; height: 9px; background-size: 9px 9px, 100% 1px; }
-.zone-banner span { font: 600 12px/1.3 var(--ui); letter-spacing: 0.08em; color: #e9c98d; }
-.zone-banner small { font: 500 12px/1.4 var(--ui); color: rgba(243, 230, 203, 0.9); max-width: 46ch;
+.zone-banner span { font: 600 11px/1.25 var(--ui); letter-spacing: 0.08em; color: #e9c98d; }
+.zone-banner small { font: 500 11px/1.3 var(--ui); color: rgba(243, 230, 203, 0.9); max-width: 46ch;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .zone-banner small:empty { display: none; }
 .zone-banner.on .zb-plate { animation: plate 5.4s ease-out forwards; }
@@ -1707,6 +1741,17 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>Morale, persuasion, fields, loot and stats (round 32)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab32-persuade" title="Millford: Brisa wants her sister's ring. Take the quest, then talk Lenne round: three rounds of answers">A persuasion quest</button>
+        <button class="pick" type="button" id="lab32-down" title="Morale down 20: watch the ring round your portrait turn red to the left">Morale −20</button>
+        <button class="pick" type="button" id="lab32-up" title="Morale up 20: the ring turns blue to the right">Morale +20</button>
+        <button class="pick" type="button" id="lab32-field" title="To a field by Millford: gather wheat, cabbages and berries by hand (G)">A field</button>
+        <button class="pick" type="button" id="lab32-food" title="Five grain, five cabbages, five berries">Food from the fields</button>
+        <button class="pick" type="button" id="lab32-loot" title="Roll 400 kills at levels 5 to 35: items a kill, and their colours">Loot by level</button>
+        <button class="pick" type="button" id="lab32-balance" title="Seconds to fell a foe of your level, and for it to fell you, from level 1 to 60">Balance to level 60</button>
+      </div>
+      <div class="lab-out" id="lab32-out" hidden></div>
       <h3>Traders, temper, building, cooking and homes (round 31)</h3>
       <div class="chips">
         <button class="pick" type="button" id="lab31-town" title="Millford's market: the traders' badges over their heads">Traders' badges</button>
@@ -1809,8 +1854,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         <span class="speed" id="speed-text">0.0 m/s</span>
       </div>
       <dl class="stats" id="stats"></dl>
-      <h3>The hidden meter</h3>
-      <p class="dnote">Never shown in the game. Quest choices move it; it decides the ending.</p>
+      <h3>Morale</h3>
+      <p class="dnote">The ring round your portrait (round 32: it was hidden before). Quest choices and persuasion move it; it decides the ending: below −30 the fall, −30 to +50 the old world returns, +51 and up two worlds, one door.</p>
       <p class="fate-value" id="fate-value"></p>
       <div class="row"><button class="btn" id="fate-down" type="button">−10</button><button class="btn" id="fate-up" type="button">+10</button>
         <button class="btn" id="fate-reset" type="button">Reset</button></div>
@@ -1961,15 +2006,21 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="me-text"><span class="tag" id="combat-flag">Out of combat</span><b id="me-name">You</b></div>
     <button class="me-face" id="me-face" type="button" aria-pressed="false" aria-controls="bag" title="Bag (I)">
       <img class="portrait" id="me-portrait" alt="">
+      <!-- round 32 (owner: "around your portrait qill be a circle that starts at 12 ocklok north at grey then can go to red to
+           the left as minus 100 or blue, to the right as blue max good doings"): your morale -->
+      <svg class="morale-ring" id="morale-ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="mr-track" cx="50" cy="50" r="46"/>
+        <path class="mr-arc" id="morale-arc" d=""/>
+        <path class="mr-tick" id="morale-tick-low" d=""/>
+        <path class="mr-tick" id="morale-tick-high" d=""/>
+        <circle class="mr-noon" cx="50" cy="4" r="2.6"/>
+      </svg>
       <b class="lvl" id="me-level" title="Your level">1</b>
       <span class="bagmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M8.5 9V7a3.5 3.5 0 0 1 7 0v2"/></svg></span>
       <span class="pip" id="me-points" hidden aria-hidden="true">+</span>
       <span class="worn-mark" id="me-worn" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11l2-2h5v3h-3l-3 3H9l-1 3h3v3H5v-3h1l1-3H5z"/></svg></span>
       <span class="sr">Bag</span>
     </button>
-    <div class="bar hp"><span id="hp-fill"></span><em id="hp-text"></em></div>
-    <div class="bar res" id="res-bar" hidden title="Fury: fills as you fight, pays for your abilities"><span id="res-fill"></span><em id="res-text"></em></div>
-    <div class="bar xp" id="xp-bar"><span id="xp-fill"></span></div>
     <div class="belt">
       <span class="buffs" id="buffs"></span>
       <button class="pslot" id="pslot-0" type="button"><span class="pico"></span><b class="n"></b><span class="key">5</span></button>
@@ -2001,6 +2052,12 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   <section class="actionbar" id="actionbar">
     <!-- round 21 (owner: "make 4 total attacks available ... Lay them in a line ... make the ui around actions sqare"):
          four ability buttons in a line, keys 1 to 4 (the ultimate the fourth); app.js fills them -->
+    <!-- round 32 (owner: "lets move your health bar to abouve the skills also your exp. gives more space at the top") -->
+    <div class="vitals" id="vitals" role="group" aria-label="Your health, your path's bar and your experience">
+      <div class="bar hp"><span id="hp-fill"></span><em id="hp-text"></em></div>
+      <div class="bar res" id="res-bar" hidden title="Fury: fills as you fight, pays for your abilities"><span id="res-fill"></span><em id="res-text"></em></div>
+      <div class="bar xp" id="xp-bar" title="Experience"><span id="xp-fill"></span></div>
+    </div>
     <div class="abil-row" id="abil-row" role="group" aria-label="Abilities"></div>
     <button class="weapon-chip" id="weapon-chip" type="button" aria-label="Your weapon (opens the bag)"><span class="wico" id="weapon-icon"></span><span><span id="weapon-name">Sword</span> <b id="weapon-level">+0</b></span></button>
   </section>

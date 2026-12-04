@@ -346,7 +346,9 @@ varying vec3 vDetailPos;
     // copies are kept per 40 m chunk and updateLod() puts the shown chunks' copies in the mesh.
     // `parent`/`off`: an area's copies are stored relative to its middle and drawn in a group placed there.
     function placeInstances(base, reach, set, material, castShadow, receiveShadow, lod, parent = scene, off = null) {
-      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = d.length / stride;
+      // (round 32: whole copies only: a set whose numbers did not divide drew its last copy from garbage, a huge black
+      // shape over a capital: owner, "there is a black dome on one of the capitals"; content/r32.js mends the data)
+      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = Math.floor(d.length / stride);
       const geo = new THREE.BufferGeometry();         // shares the shape's buffers
       for (const name of Object.keys(base.attributes)) geo.setAttribute(name, base.attributes[name]);
       const mesh = new THREE.InstancedMesh(geo, material, count);
@@ -426,7 +428,7 @@ varying vec3 vDetailPos;
     // (test_env.js builds the scene both ways and checks they match)
     const MERGE_HUB = typeof LAB_MERGE_HUB === 'undefined' ? true : LAB_MERGE_HUB;
     function mergeInstances(base, set, material, castShadow, receiveShadow, off = null) {
-      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = d.length / stride;
+      const d = int16Of(set.d), stride = set.k === 's' ? 5 : 12, count = Math.floor(d.length / stride);
       const sway = material === foliageMaterial, ox = off ? off.x : 0, oz = off ? off.z : 0;
       for (let i = 0; i < count; i++) {
         const o = i * stride;
@@ -1458,6 +1460,13 @@ varying vec3 vDetailPos;
     let questLog = new QL.QuestLog();          // quests (quests.js), kept in the save slot
     let progress = new PR.Progress();          // level, experience and stats (progression.js), kept in the slot
     let statSpeed = 1;                         // Agility: you walk and run a little faster
+    let statRegen = 0, fedWell = false;        // (round 32: Intellect's health back; Flatbread's more health while it lasts)
+    // Round 32: food from the fields at work: Flatbread's health comes and goes with it; Cabbage Stew gives health back
+    function updateFood() {
+      const well = inventory.foodHealth(cw.time) > 1;
+      if (well !== fedWell) { fedWell = well; applyStats(); }
+      playerCombat.bonusRegen = statRegen + inventory.foodRegen(cw.time) * playerCombat.maxHealth;
+    }
     let talentTaken = 1;                       // round 21: the survival trees take a share off every hit
     playerCombat.takenMultiplier = () => inventory.damageTaken(cw.time) * talentTaken;
     playerCombat.setWeapon(inventory.equipped.weapon || CD.start.weapon);
@@ -1473,7 +1482,7 @@ varying vec3 vDetailPos;
       if (playerCombat.resKind !== rk) { playerCombat.resKind = rk; playerCombat.res = rk ? CD.resource.kinds[rk].start || 0 : 0; }
       const e = progress.effects(inventory.gearStats());
       const tf = progress.talents.effects();                   // (round 21: health, damage taken, critical hits, lifesteal)
-      e.health = Math.round(e.health * (1 + tf.health));
+      e.health = Math.round(e.health * (1 + tf.health) * inventory.foodHealth(cw.time));    // (round 32: Flatbread, "Well fed")
       playerCombat.charLevel = progress.level;               // (round 14: a bandit above it won't give up)
       const share = playerCombat.maxHealth > 0 ? playerCombat.health / playerCombat.maxHealth : 1;
       playerCombat.maxHealth = e.health;
@@ -1485,7 +1494,7 @@ varying vec3 vDetailPos;
       playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w) * inventory.weaponMult() * inventory.foodDamage(cw.time);   // (round 31: Drake Steak)
       playerCombat.attackRate = () => e.rate * progress.talents.rateFor(playerCombat.weaponId);
       playerCombat.abilityFor = (slot, w) => progress.talents.ability(slot, w);
-      playerCombat.bonusRegen = e.regen;
+      playerCombat.bonusRegen = statRegen = e.regen;
       statSpeed = e.speed;
       return e;
     }
@@ -2243,6 +2252,15 @@ varying vec3 vDetailPos;
     const num = (n) => Math.round(n).toLocaleString('en');
     const pct = (k) => '+' + Math.round((k - 1) * 100) + '%';
     const STAT_TEXT = PG.stat_text;
+    // (round 32: a point is worth a little less each level past 10, as gear brings more of them: say what it does now)
+    function statText(st, e) {
+      const k = PG.per_point, sc = e.scale || 1, f = (v, d = 1) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString();
+      if (sc >= 0.999) return STAT_TEXT[st];
+      const at = progress.level;
+      if (st === 'str') return `Melee damage +${f(k.str.melee_damage * 100 * sc, 2)}% and health +${f(k.str.health * sc)} for each point above 5, at level ${at}.`;
+      if (st === 'agi') return `Attack speed +${f(k.agi.attack_speed * 100 * sc, 2)}% and move speed +${f(k.agi.move_speed * 100 * sc, 2)}% for each point above 5, at level ${at} (move speed at most +${Math.round((PG.stat_scale.speed_max || 0) * 100)}%).`;
+      return `Staff and wand damage +${f(k.int.magic_damage * 100 * sc, 2)}%, and +${f(k.int.regen * sc, 2)} health a second, for each point above 5, at level ${at}.`;
+    }
     function renderStats() {
       const gear = inventory.gearStats(), e = progress.effects(gear);
       const path = progress.talents.cls && (CD.talents.classes || {})[progress.talents.cls];
@@ -2260,7 +2278,7 @@ varying vec3 vDetailPos;
         row.className = 'stat';
         const bonus = gear[st] ? `<small title="from your gear">+${gear[st]}</small>` : '';
         row.innerHTML = `<b>${IC.statIcon(st)}${PG.stat_names[st]}</b><span class="v">${e.stats[st] - (gear[st] || 0)}${bonus}</span>` +
-          `<button type="button" aria-label="Put a point into ${PG.stat_names[st]}">+</button><p>${STAT_TEXT[st]}</p>`;
+          `<button type="button" aria-label="Put a point into ${PG.stat_names[st]}">+</button><p>${statText(st, e)}</p>`;
         const btn = row.querySelector('button');
         btn.disabled = progress.points <= 0;
         btn.title = progress.points > 0 ? `Put a point into ${PG.stat_names[st]}` : 'You get a point with every level';
@@ -2673,7 +2691,7 @@ varying vec3 vDetailPos;
         const slot = beltSlotOf(id);
         if (where === 'buy' || where === 'sell') return `<b>${it.name}</b>${desc(it.text)}${foot(money)}`;
         if (it.cooks) return `<b>${it.name}</b>${desc(it.text)}` + foot(nearFire(player.position) ? 'Click to cook it (all of it) on the fire here.' : 'Stand by a fire, then click it to cook it.');
-        if (it.food) return `<b>${it.name}</b>${desc(it.text)}` + foot('Click to eat it.');
+        if (it.food || it.snack) return `<b>${it.name}</b>${desc(it.text)}` + foot('Click to eat it.');
         return `<b>${it.name}</b>${desc(it.text)}` + foot(slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 5} to drink.` : 'Click to put it in a potion slot.');
       }
       return `<b>${it.name}</b>${desc(it.text)}${it.kind === 'material' || where === 'buy' ? foot(money) : ''}`;
@@ -2799,7 +2817,7 @@ varying vec3 vDetailPos;
             }
             bagPicked = null;
             if (it.kind === 'armour' || it.kind === 'weapon') inventory.equipAt(i);
-            else if (it.kind === 'consumable' && (it.cooks || it.food)) {          // (round 31: cook it by a fire; eat it)
+            else if (it.kind === 'consumable' && (it.cooks || it.food || it.snack)) {          // (round 31: cook it by a fire; eat it; round 32: berries)
               inventory.use(e.id, playerCombat, { fire: !!nearFire(player.position) });
             } else if (it.kind === 'consumable') {
               const slot = beltSlotOf(e.id);
@@ -3147,7 +3165,7 @@ varying vec3 vDetailPos;
         // round 31: cooking and food
         if (ev.type === 'need_fire') toast(`Stand by a fire to cook your ${itemName(ev.id).toLowerCase()}: your campfire (Build, Misc), or a fire in a town or camp.`);
         if (ev.type === 'cooked') { sound.place(); toast(`Cooked: ${ev.n} ${itemName(ev.id).toLowerCase()} into ${itemName(ev.to)}. Click it in your bag to eat it.`); }
-        if (ev.type === 'use' && ev.food) { const F = CD.items[ev.id].food; toast(`${itemName(ev.id)}: ${F.name} for ${Math.round(F.seconds / 60)} minutes. ${CD.items[ev.id].text.replace(/^Restores 30% of your health\. Then for 10 minutes /, 'You ')}`); }
+        if (ev.type === 'use' && ev.food) { const F = CD.items[ev.id].food; toast(`${itemName(ev.id)}: ${F.name} for ${Math.round(F.seconds / 60)} minutes. ${CD.items[ev.id].text.replace(/^Restores \d+% of your health\. Then for 10 minutes /, 'You ')}`); }
       }
       inventory.events.length = 0;
       const key = JSON.stringify(inventory.look());
@@ -3425,12 +3443,12 @@ varying vec3 vDetailPos;
     // The Lab's view of it (Settings → Tune → The hidden meter): the number, where it leans, each choice, the log.
     const tunePane = document.querySelector('[data-pane="tune"]');
     let fateShown = '';
-    const LEAN = { fall: 'the fall (the World Destroyer): where it starts', refuse: 'the middle (the World Destroyer refused; the old world returns over the new)',
-      mend: 'old and new together (the hardest ending)' };
+    const LEAN = { fall: 'the fall: below -30 the world is destroyed', refuse: 'the middle: the old world returns, the Formless only banished (-30 to +50)',
+      mend: 'two worlds, one door (+51 and up, the hardest ending)' };
     function syncFateLab() {
       fateShown = story.meter + ':' + gameLog.length;
       const M = Object.assign({ refuse: 25, mend: 60 }, CD.story.meter || {});
-      $('fate-value').textContent = `${story.meter > 0 ? '+' : ''}${story.meter}: ${LEAN[story.leaning()]}. Refusing at the end needs +${M.refuse}; the good ending +${M.mend}.`;
+      $('fate-value').textContent = `${story.meter > 0 ? '+' : ''}${story.meter}: ${LEAN[story.leaning()]}. Refusing at the end needs ${M.refuse}; the good ending +${M.mend}.`;
       const rows = Object.entries(story.chose).map(([qid, cid]) => {
         const q = CD.quests[qid], c = q && (q.choices || []).find((x) => x.id === cid);
         return `<li><b>${q ? q.name : qid}</b>: ${c ? c.label : cid} <i>${c && c.meter ? (c.meter > 0 ? '+' : '') + c.meter : '0'}</i></li>`;
@@ -3451,6 +3469,9 @@ varying vec3 vDetailPos;
       if (tunePane && !tunePane.hidden) syncFateLab();
     }
     function openDialog(giver, say, only) {
+      // (round 32: the one a persuasion quest sends you to: the conversation, three rounds of answers)
+      const talkId = !say && !only ? questLog.persuading(giver) : null;
+      if (talkId) { openPersuade(giver, talkId, []); return; }
       const g = QUEST_GIVERS[giver], id = only || questLog.questOf(giver);
       if (!g) return;
       dialogGiver = giver;
@@ -3463,7 +3484,7 @@ varying vec3 vDetailPos;
       const key = say || { offered: 'offer', active: 'active', ready: 'ready', done: 'done' }[stage];
       // (round 26: a line can differ by what you chose before: `say_if` [{key, flag, text}], the first whose flag is set)
       const alt = id && q && (q.say_if || []).find((a) => a.key === key && story.flags.has(a.flag));
-      $('dialog-text').textContent = id ? (alt ? alt.text : questLog.say(id, key)) : '';
+      $('dialog-text').textContent = id ? (alt ? alt.text : questLog.say(id, key)) : idleLine(giver);
       // round 14: the main story's offers and hand-ins are read aloud
       if (id && q && q.main && (CD.story.voiced_keys || []).includes(key)) voice.speak(giver, questLog.say(id, key), g.look.base); else voice.stop();
       dialogQuest.innerHTML = '';
@@ -3578,7 +3599,141 @@ varying vec3 vDetailPos;
       freeMouse();
       if (first && !touchMode) first.focus({ preventScroll: true });
     }
-    function closeDialog() { dialogEl.hidden = true; dialogGiver = null; if (typeof voice !== 'undefined') voice.stop(); }
+    function closeDialog() { dialogEl.hidden = true; dialogGiver = null; persuasion = null; if (typeof voice !== 'undefined') voice.stop(); }
+
+    // ---- Round 32 (owner, 2026-12-01: "add a bunch of social type quests where you try to convince someone to do something
+    // and depending on your answers gain or lose morale ... The npc that you try to convince has kind of 3 question lines
+    // with 3 answers each. most paths lead to bad 2 to neutral and 1 to the good outcome"): three rounds, three answers
+    // each (in an order of their own for each quest and round). All three kind answers: good. Kind first and one hedge
+    // after it: neutral. Anything else: bad. Morale moves by the outcome; what the giver wanted sends you back to them for
+    // the reward; the rest is paid there and then (a gift of food, now and then gear; or the bribe; a little experience).
+    let persuasion = null;                 // {id, target, picks}
+    const TARGET_Q = {};
+    for (const [qid, q] of Object.entries(CD.quests)) if (q.goal.kind === 'persuade') TARGET_Q[q.goal.target] = qid;
+    const MORALE_WORD = { bad: 'Your morale falls', neutral: 'Your morale holds', good: 'Your morale rises' };
+    // (someone with nothing for you: a word about how it went, or a nod)
+    function idleLine(giver) {
+      const qid = TARGET_Q[giver];
+      if (qid && questLog.outcome(qid)) return { bad: 'They will not look at you.', neutral: 'They nod to you, a little warily.', good: 'They smile when they see you.' }[questLog.outcome(qid)];
+      const g = QUEST_GIVERS[giver];
+      return g && g.social32 ? 'They nod to you, and go back to what they were doing.' : '';
+    }
+    function answersOf(id, r) {
+      const A = CD.quests[id].persuade.rounds[r].answers.slice();
+      let h = 7;
+      for (const ch of id + ':' + r) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      for (let i = A.length - 1; i > 0; i--) { h = (Math.imul(h, 1103515245) + 12345) >>> 0; const j = h % (i + 1); [A[i], A[j]] = [A[j], A[i]]; }
+      return A;
+    }
+    const persuadeOutcome = (picks) => (picks.every((t) => t === 'k') ? 'good' :
+      picks[0] === 'k' && picks.filter((t) => t === 'k').length === 2 && picks.includes('h') ? 'neutral' : 'bad');
+    function openPersuade(target, id, picks) {
+      const q = CD.quests[id], P = q.persuade, g = QUEST_GIVERS[target];
+      persuasion = { id, target, picks };
+      dialogGiver = target;
+      $('dialog-face').src = portraitOf(MODEL.portraitForNpc[target] || MODEL.portraitFor[g.look.base]);
+      $('dialog-name').textContent = g.name;
+      $('dialog-title').textContent = g.title;
+      voice.stop();
+      dialogActions.textContent = '';
+      const button = (label, primary, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label;
+        b.addEventListener('click', fn);
+        dialogActions.appendChild(b);
+        return b;
+      };
+      if (picks.length < P.rounds.length) {
+        const r = picks.length;
+        $('dialog-text').textContent = P.rounds[r].say;
+        dialogQuest.innerHTML = `<b>${q.name}</b><small>Talking ${g.name.split(' ')[0]} round · ${r + 1} of ${P.rounds.length}</small><span>${q.goal.label}.</span>` +
+          `<span class="choose">What do you say?</span>`;
+        let first = null;
+        for (const a of answersOf(id, r)) {
+          const b = button(a.text, false, () => openPersuade(target, id, picks.concat(a.t)));
+          b.classList.add('choice'); b.dataset.t = a.t;
+          if (!first) first = b;
+        }
+        button('Leave it for now', false, closeDialog).classList.add('leave');
+        dialogEl.hidden = false;
+        freeMouse();
+        if (first && !touchMode) first.focus({ preventScroll: true });
+        return;
+      }
+      // how it went
+      const outcome = persuadeOutcome(picks);
+      questLog.settle(id, outcome);
+      const d = story.choose(id, { id: outcome, meter: P.morale[outcome], flag: `persuaded:${id}:${outcome}` });
+      logEvent('choice', `${q.name}: ${outcome} (${picks.join('')}; morale ${d >= 0 ? '+' : ''}${d}, now ${story.meter})`);
+      fateCue(d);
+      const giverName = (QUEST_GIVERS[q.giver] || {}).name || 'them';
+      const paid = { coins: 0, items: [] };
+      let xp = 0;
+      if (outcome !== P.pays) {
+        xp = outcome === 'neutral' ? P.xp_neutral : q.reward.xp;
+        if (outcome === 'good' && P.gift) paid.items = giftFor(q);
+        if (outcome === 'bad' && P.bribe) paid.coins = P.bribe;
+        inventory.stampIl = INV.clampIl(q.level || progress.level);
+        const kept = paid.items.filter((x) => inventory.add(x, 1));
+        inventory.coins += paid.coins;
+        if (kept.length < paid.items.length) toast('No room in your bag: some of the gift was left behind.');
+        if (paid.items.length || paid.coins) lootPop({ items: kept, coins: paid.coins }, q.name);
+        if (paid.coins) sound.coin();
+        if (xp) { progress.gain(xp); floatText(player.position, `+${xp} XP`, 'xp', 2.5); }
+      }
+      afterInventory(); afterQuest(); afterProgress(); saveGame();
+      $('dialog-text').textContent = P.ends[outcome];
+      const signed = (v) => (v > 0 ? '+' : '') + v;
+      dialogQuest.innerHTML = `<b>${q.name}</b>` +
+        `<span class="morale-line ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${MORALE_WORD[outcome]}${d ? ` (${signed(d)})` : ''}: morale ${signed(story.meter)}.</span>` +
+        (outcome === P.pays ? `<span>Go back to ${giverName} for your reward.</span>` :
+          `<span>${outcome === 'good' && P.gift ? `${giverName} gets nothing from you, and nor do you from them.` : outcome === 'bad' && P.bribe ? `${giverName} will hear nothing from them.` : 'Nothing changes.'}${xp ? ` (+${xp} experience)` : ''}</span>`);
+      button('Go on', true, closeDialog).focus({ preventScroll: true });
+      dialogEl.hidden = false;
+      freeMouse();
+    }
+    // the gift for doing right against the giver's wish: two or three of something cooked; now and then a piece of gear for
+    // your path at the quest's level (its colour by level: green under 6, blue, now and then Epic from 20)
+    function giftFor(q) {
+      const L = q.level || progress.level, R = cw.random;
+      const foods = ['roast_meat', 'flatbread', 'cabbage_stew'].concat(L >= 20 ? ['drake_steak', 'chitin_roast'] : []).filter((f) => CD.items[f]);
+      const [lo, hi] = q.persuade.gift.food, n = lo + Math.floor(R() * (hi - lo + 1)), out = [];
+      const f1 = foods[Math.floor(R() * foods.length)], f2 = foods[Math.floor(R() * foods.length)];
+      for (let k = 0; k < n; k++) out.push(k < 2 ? f1 : f2);
+      if (R() < q.persuade.gift.gear) {
+        const C = (CD.talents.classes || {})[inventory.cls] || null;
+        const sets = C ? C.armour : ['leather'], weapons = C ? C.weapons.filter((w) => CD.items[w]) : ['sword'];
+        const id = R() < 0.35 && weapons.length ? weapons[Math.floor(R() * weapons.length)] : sets[sets.length - 1] + '_' + CD.armour_slots[Math.floor(R() * CD.armour_slots.length)];
+        const r = L >= 20 && R() < 0.35 ? 'purple' : L >= 6 ? 'blue' : 'green';
+        out.push(INV.carry(INV.gateRarity(INV.rollMod(id, r, R), L), { id, il: L }));
+      }
+      return out;
+    }
+
+    // ---- Round 32: the morale ring round your portrait (owner: "a circle that starts at 12 ocklok north at grey then can go
+    // to red to the left as minus 100 or blue, to the right as blue max good doings"): a full turn at +100 or -100
+    let ringShown = null;
+    function ringPoint(deg, r) { const a = (deg - 90) * Math.PI / 180; return [50 + r * Math.cos(a), 50 + r * Math.sin(a)]; }
+    function arcPath(deg) {
+      if (!deg) return '';
+      const r = 46, [sx, sy] = ringPoint(0, r);
+      if (Math.abs(deg) >= 359.9) { const [hx, hy] = ringPoint(180, r); return `M${sx} ${sy}A${r} ${r} 0 1 1 ${hx} ${hy}A${r} ${r} 0 1 1 ${sx} ${sy}`; }
+      const [ex, ey] = ringPoint(deg, r);
+      return `M${sx.toFixed(2)} ${sy.toFixed(2)}A${r} ${r} 0 ${Math.abs(deg) > 180 ? 1 : 0} ${deg > 0 ? 1 : 0} ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+    }
+    function tickPath(deg) { const [ax, ay] = ringPoint(deg, 41), [bx, by] = ringPoint(deg, 51); return `M${ax.toFixed(2)} ${ay.toFixed(2)}L${bx.toFixed(2)} ${by.toFixed(2)}`; }
+    const MORALE_LEAN = { fall: 'below -30: the world will fall', refuse: '-30 to +50: the old world returns, the Formless only banished', mend: 'above +50: two worlds, one door' };
+    function updateMoraleRing() {
+      const m = Math.max(-100, Math.min(100, Math.round(story.meter)));
+      if (m === ringShown) return;
+      ringShown = m;
+      const M = CD.story.meter || {}, ring = $('morale-ring');
+      ring.classList.toggle('up', m > 0); ring.classList.toggle('down', m < 0);
+      $('morale-arc').setAttribute('d', arcPath(m * 3.6));
+      $('morale-tick-low').setAttribute('d', tickPath((M.refuse == null ? -30 : M.refuse) * 3.6));
+      $('morale-tick-high').setAttribute('d', tickPath((M.mend == null ? 51 : M.mend) * 3.6));
+      $('me-face').title = `Bag (I) · Morale ${m > 0 ? '+' : ''}${m}: ${MORALE_LEAN[story.leaning()]}`;
+    }
     // After the quest log changes: say so, update the tracker, save.
     function afterQuest() {
       for (const ev of questLog.events) {
@@ -3628,7 +3783,7 @@ varying vec3 vDetailPos;
       if (!onTouch() || trackerEl.hidden) { trackerEl.style.maxHeight = ''; trackerEl.classList.remove('more'); return; }
       const t = trackerEl.getBoundingClientRect(), app = $('app').getBoundingClientRect();
       let limit = app.bottom - 8;
-      for (const b of document.querySelectorAll('#touch .tbtn, #touch .t-abil')) {
+      for (const b of document.querySelectorAll('#touch .tbtn, #touch .t-abil, #app.touch #vitals')) {
         if (!b.getClientRects().length) continue;
         const r = b.getBoundingClientRect();
         if (!r.width || r.bottom <= t.top || r.right < t.left || r.left > t.right) continue;
@@ -5772,7 +5927,7 @@ varying vec3 vDetailPos;
         for (const v of nodeVis.values()) {                    // round 16: trees, rocks and ore near you (standing ones)
           if (!v.up || !v.up.visible || Math.hypot(v.n.pos[0] - p.x, v.n.pos[1] - p.z) > span * 1.2) continue;
           const kind = BU.NODES[v.n.type].kind;
-          if (kind === 'breakable') continue;                   // (round 17c: barrels and crates: plain to see, no dots)
+          if (kind === 'breakable' || kind === 'crop') continue;   // (round 17c: barrels and crates: plain to see, no dots; round 32: fields too)
           dot(v.n.pos[0], v.n.pos[1], kind === 'tree' ? 2.4 : 3, kind === 'tree' ? '#6fae5a' : v.n.type === 'copper' ? '#3fae8c' : v.n.type === 'iron' ? '#c06a3e' : '#b8b2a8');
         }
         for (const p2 of builds.pieces) if (Math.hypot(p2.x - p.x, p2.z - p.z) < span * 1.2) dot(p2.x, p2.z, 2.2, '#e3c08a');
@@ -6492,7 +6647,8 @@ varying vec3 vDetailPos;
     }
     for (const n of BU.SPOTS) {
       const y = world.groundY(n.pos[0], n.pos[1]);
-      const v = { n, up: null, down: null, y, block: world.addBlock(BU.nodeBlock(n, y)), fall: 0, fallDir: null, shake: 0, far: true };
+      const nb = BU.nodeBlock(n, y);                            // (round 32: none for a crop)
+      const v = { n, up: null, down: null, y, block: nb ? world.addBlock(nb) : null, fall: 0, fallDir: null, shake: 0, far: true };
       if (smashMesh[n.type]) { v.smash = smashMesh[n.type]; v.slot = v.smash.used++; setSmash(v, 1); }
       nodeVis.set(n.id, v);
     }
@@ -6540,7 +6696,7 @@ varying vec3 vDetailPos;
     function showNode(v, standing) {
       v.fall = 0;
       if (v.mid) nodeInstDirty = true;
-      if (standing && !v.block) v.block = world.addBlock(BU.nodeBlock(v.n, v.y));
+      if (standing && !v.block && BU.nodeBlock(v.n, v.y)) v.block = world.addBlock(BU.nodeBlock(v.n, v.y));
       if (!standing && v.block) { world.removeBlock(v.block); v.block = null; }
       if (v.smash) {                                            // (a barrel or a crate: its copy, and its boards once smashed)
         setSmash(v, standing ? 1 : 0);
@@ -6556,13 +6712,15 @@ varying vec3 vDetailPos;
 
     // ---- gathering: walk up with the tool, press G; a swing every SWING s, the hits it takes, then it is yours
     let gathering = null;               // {n, hits, t, hitIn, from}
-    const nodeVerb = (n) => (isSmash(n) ? `Smash the ${BU.NODES[n.type].name}` : BU.NODES[n.type].kind === 'tree' ? `Fell the ${BU.NODES[n.type].name}` : n.type === 'rock' ? 'Break the rock' : `Mine the ${BU.NODES[n.type].name}`);
+    const isCrop = (n) => BU.NODES[n.type].kind === 'crop';       // (round 32: the fields by the towns)
+    const nodeVerb = (n) => (isSmash(n) ? `Smash the ${BU.NODES[n.type].name}` : isCrop(n) ? (n.type === 'berry' ? 'Pick the berries' : `Gather the ${BU.NODES[n.type].name}`) :
+      BU.NODES[n.type].kind === 'tree' ? `Fell the ${BU.NODES[n.type].name}` : n.type === 'rock' ? 'Break the rock' : `Mine the ${BU.NODES[n.type].name}`);
     // (round 17c: a barrel or a crate needs no tool: you break it with whatever you hold)
     const canTake = (n) => !BU.toolOf(n) || !!inventory.count(BU.toolOf(n));
     function startGather(n) {
       const tool = BU.toolOf(n), [item, , most] = BU.NODES[n.type].gives;
       if (!canTake(n)) { toast(`You need a ${itemName(tool)} for that: every trader sells one.`); return; }
-      if (!isSmash(n) && BU.roomFor(inventory, item) < most) { toast('Your materials bag is too full to carry more.'); return; }
+      if (!isSmash(n) && BU.roomFor(inventory, item) < most) { toast(isCrop(n) ? 'Your bag is too full to carry more.' : 'Your materials bag is too full to carry more.'); return; }
       if (playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
       if (building) setBuild(false);
       gathering = { n, hits: 0, t: 0, hitIn: -1, from: V.copy(player.position) };
@@ -6581,7 +6739,9 @@ varying vec3 vDetailPos;
       const moved = Math.hypot(player.position.x - g.from.x, player.position.z - g.from.z) > 0.7;
       if (moved || playerCombat.inCombat() || playerCombat.dead || den.active || travelling || !gather.up(n.id)) { stopGather(); return; }
       player.setFaceDirection(V.make(n.pos[0] - player.position.x, 0, n.pos[1] - player.position.z));
-      if ((g.t -= dt) <= 0) {                       // a swing: the axe's slash, the pick's overhead blow
+      if ((g.t -= dt) <= 0 && isCrop(n)) {          // (round 32: a crop is picked by hand: no swing, a rustle)
+        g.t = BU.BD.swing; g.hitIn = BU.BD.swing * 0.45;
+      } else if (g.t <= 0) {                        // a swing: the axe's slash, the pick's overhead blow
         g.t = BU.BD.swing;
         const tool = BU.toolOf(n), held = CD.weapons[playerCombat.weaponId];
         const w = tool ? CD.weapons[tool === 'wood_axe' ? 'axe' : 'hammer'] : held && held.kind === 'melee' ? held : CD.weapons.mace;
@@ -6590,7 +6750,7 @@ varying vec3 vDetailPos;
       }
       if (g.hitIn > 0 && (g.hitIn -= dt) <= 0) {
         g.hits++;
-        if (spec.kind === 'tree' || spec.kind === 'breakable') sound.chop(); else sound.chip();
+        if (spec.kind === 'crop') sound.equip('leather'); else if (spec.kind === 'tree' || spec.kind === 'breakable') sound.chop(); else sound.chip();
         const v = nodeVis.get(n.id);
         if (v) v.shake = 0.25;
         if (g.hits >= spec.hits) finishGather(n);
@@ -6602,7 +6762,8 @@ varying vec3 vDetailPos;
       stopGather();
       if (!got) return;
       const v = nodeVis.get(n.id);
-      if (v) {
+      if (v && isCrop(n)) nodeInstDirty = true;                // (round 32: its copy turns to stubble)
+      else if (v) {
         if (v.block) { world.removeBlock(v.block); v.block = null; }
         const d = V.make(n.pos[0] - player.position.x, 0, n.pos[1] - player.position.z), L = Math.hypot(d.x, d.z) || 1;
         v.fall = 0.0001; v.fallDir = { x: d.x / L, z: d.z / L };
@@ -6625,8 +6786,8 @@ varying vec3 vDetailPos;
       }
       const left = got.n - inventory.add(got.item, got.n);
       inventory.events.length = 0;
-      lootPop({ items: Array(got.n - left).fill(got.item), coins: 0 }, BU.NODES[n.type].kind === 'tree' ? 'The tree is down' : 'Broken out of the rock');
-      if (left) toast('Your materials bag is full: some of it was left behind.');
+      lootPop({ items: Array(got.n - left).fill(got.item), coins: 0 }, BU.NODES[n.type].kind === 'tree' ? 'The tree is down' : isCrop(n) ? 'From the field' : 'Broken out of the rock');
+      if (left) toast(isCrop(n) ? 'Your bag is full: some of it was left behind.' : 'Your materials bag is full: some of it was left behind.');
       if (BU.NODES[n.type].kind === 'tree') sound.fall();
       afterInventory();
       saveGame();
@@ -6699,7 +6860,8 @@ varying vec3 vDetailPos;
         const kind = BU.NODES[v.n.type].kind === 'tree' ? 'tree' : 'rock', smash = isSmash(v.n);
         if (check && v.fall <= 0) {                           // (round 17b: far ones are not drawn at all: there are hundreds)
           const d = Math.hypot(v.n.pos[0] - camera.position.x, v.n.pos[1] - camera.position.z);
-          const far = d > (smash ? SMASH_FAR : NODE_NEAR), mid = !smash && far && d <= NODE_FAR;     // (round 20: copies between)
+          // (round 32: a field's crops are always drawn as copies, a few draws for a whole field)
+          const far = d > (smash ? SMASH_FAR : isCrop(v.n) ? 0 : NODE_NEAR), mid = !smash && far && d <= NODE_FAR;     // (round 20: copies between)
           if (mid !== !!v.mid) { v.mid = mid; nodeInstDirty = true; }
           if (far !== !!v.far) {
             v.far = far;
@@ -8418,6 +8580,80 @@ varying vec3 vDetailPos;
       cw.dealDamage(null, playerCombat, playerCombat.health + 10, { roll: false });
       handleCombatEvents();
     });
+    // (round 32) morale, persuasion quests, the fields, loot by level, the stats to level 60
+    const lab32Out = (html) => { $('lab32-out').innerHTML = html; $('lab32-out').hidden = !html; };
+    $('lab32-persuade').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const qid = 'soc_ring', q = CD.quests[qid], n = (WD.W.npcs || []).find((x) => x.id === q.giver);
+      if (!n) return;
+      delete questLog.state[qid]; delete story.chose[qid];
+      if (den.active) leaveDen(true);
+      teleport([n.pos[0] + Math.sin(n.yaw) * 2.6, 0, n.pos[2] + Math.cos(n.yaw) * 2.6], n.yaw + Math.PI, `Lab: ${QUEST_GIVERS[q.giver].name} in Millford has a request (G to talk). Then find her sister: answer with care.`);
+      cw.respawnPoint = landRespawn(player.position);
+      if (narrow()) openPanel(null);
+      renderTracker();
+    });
+    const moraleBy = (v) => { const d = Math.max(-100, Math.min(100, story.meter + v)) - story.meter; story.meter += d; logEvent('meter', `Lab: ${d >= 0 ? '+' : ''}${d}, now ${story.meter}`); fateCue(d); syncFateLab(); toast(`Lab: morale ${story.meter > 0 ? '+' : ''}${story.meter} (${MORALE_LEAN[story.leaning()]}).`); };
+    $('lab32-down').addEventListener('click', (e) => { e.currentTarget.blur(); moraleBy(-20); });
+    $('lab32-up').addEventListener('click', (e) => { e.currentTarget.blur(); moraleBy(20); });
+    $('lab32-field').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const n = BU.SPOTS.filter((x) => x.kind === 'crop' && x.field32 === 'fr_millford').sort((a, b) => a.pos[0] - b.pos[0])[0];
+      if (!n) return;
+      if (den.active) leaveDen(true);
+      teleport([n.pos[0] - 3, 0, n.pos[1] - 3], Math.atan2(3, 3), 'Lab: a field by Millford. Walk up to a crop and press G: no tool needed. Grain and cabbages cook at a fire; berries are eaten as they are.');
+      cw.respawnPoint = landRespawn(player.position);
+      if (narrow()) openPanel(null);
+    });
+    $('lab32-food').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      for (const id of ['grain', 'cabbage', 'berries']) inventory.add(id, 5);
+      inventory.events.length = 0; afterInventory(); saveGame();
+      toast('Lab: five grain, five cabbages and five berries. Cook the first two at a fire (Flatbread: more health; Cabbage Stew: health back).');
+    });
+    $('lab32-loot').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const rows = [5, 15, 19, 20, 35].map((L) => lootTest(L, 400));
+      lab32Out(`<table class="lab-table"><tr><th>Level</th><th>Items a kill</th><th>Gear a kill</th><th>Green</th><th>Blue</th><th>Epic</th></tr>` +
+        rows.map((r) => `<tr><td>${r.level}</td><td>${r.items}</td><td>${r.gear}</td><td>${r.green}</td><td>${r.blue}</td><td>${r.purple}</td></tr>`).join('') +
+        `</table><p class="dnote">400 thornhound-pack kills at each level (elites rolled as elites). No blue below 6, no Epic below 20; a fifth of the old drops.</p>`);
+    });
+    $('lab32-balance').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const rows = balanceTable();
+      lab32Out(`<table class="lab-table"><tr><th>Level</th><th>Strength</th><th>A point</th><th>Kill</th><th>Survive</th></tr>` +
+        rows.map((r) => `<tr><td>${r.level}</td><td>${r.str}</td><td>×${r.scale}</td><td>${r.ttk} s</td><td>${r.ttd} s</td></tr>`).join('') +
+        `</table><p class="dnote">A warrior at each level in gear of that level (green under 6, blue, Epic from 20; +1 a smith's step every 12 levels), every point in Strength, against a Rot Bear of the same level: seconds to fell it, seconds it would take to fell you.</p>`);
+    });
+    // (the Lab's loot table: n kills of a common foe at a level)
+    function lootTest(L, n) {
+      const table = 'thornhound', out = { level: L, items: 0, gear: 0, green: 0, blue: 0, purple: 0 };
+      for (let k = 0; k < n; k++) {
+        const elite = k % 10 === 0;
+        const got = INV.rollLoot(table, Math.random, { il: L, level: L, cls: inventory.cls, tier: elite ? 'elite' : undefined, mob: true });
+        out.items += got.items.length;
+        for (const x of got.items) { if (!INV.isGear(INV.idOf(x))) continue; out.gear++; const r = INV.rarityOf(x); if (out[r] !== undefined) out[r]++; }
+      }
+      out.items = (out.items / n).toFixed(2); out.gear = (out.gear / n).toFixed(2);
+      return out;
+    }
+    // (round 32: the balance to level 60, worked out with the game's own rules)
+    function balanceTable(levels = [1, 6, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]) {
+      const rar = (L) => (L < 6 ? 'green' : L < 20 ? 'blue' : 'purple'), roll = { green: 2, blue: 4, purple: 5 }, LV = CD.levels, diff = CD.difficulties.normal;
+      return levels.map((L) => {
+        const inv = new INV.Inventory(); inv.level = L; inv.cls = 'melee';
+        const r = rar(L), u = Math.min(9, Math.floor(L / 12)), v = roll[r];
+        const st = r === 'green' ? { str: v } : r === 'blue' ? { str: v, agi: v } : { str: v, agi: v, int: v };
+        inv.equipped.weapon = 'sword'; inv.mods.weapon = { r, s: Object.assign({}, st), u }; inv.ils.weapon = L;
+        for (const slot of CD.armour_slots) { inv.equipped[slot] = 'iron_' + slot; inv.mods[slot] = { r, s: Object.assign({}, st), u }; inv.ils[slot] = L; }
+        const pg = new PR.Progress(); pg.level = L; pg.stats.str += L - 1;
+        const fx = pg.effects(inv.gearStats()), w = INV.weaponStats('sword', u, fx, 1), crit = 1 + CD.rules.crit_chance * (CD.rules.crit_multiplier - 1);
+        const B = CD.wildlife.fam_rot_bear, own = LV.wild.fam_rot_bear || 3;
+        const hp = B.max_health * diff.enemy_health * Math.pow(LV.growth_health, L - own), dps = B.attack.damage * diff.enemy_damage * Math.pow(LV.growth_damage, L - own) / B.attack.interval;
+        return { level: L, str: fx.stats.str, scale: fx.scale.toFixed(2), ttk: (hp / (w.dps * crit)).toFixed(1), ttd: (fx.health / (dps * inv.damageTaken(0))).toFixed(0) };
+      });
+    }
+
     // (round 30) the fog, the ruins in the water, the map
     $('lab30-clear').addEventListener('click', (e) => { e.currentTarget.blur(); atlas.clearFog(true); saveGame(); toast('Lab: the fog has lifted off the whole map.'); });
     $('lab30-fog').addEventListener('click', (e) => { e.currentTarget.blur(); atlas.clearFog(false); atlas.reveal(player.position.x, player.position.z); saveGame(); toast('Lab: fog everywhere but round the dig camp and here. It clears as you walk.'); });
@@ -9283,7 +9519,7 @@ varying vec3 vDetailPos;
       a.anim.rideBob = bob;
       R.v.root.scale.setScalar(R.scale * (0.6 + 0.4 * ride.k));     // (it grows in under you as you get up)
     }
-    const SAFE_UPDATES = [updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -9318,7 +9554,55 @@ varying vec3 vDetailPos;
           fight: { on: playerCombat.inCombat(), since: +(cw.time - playerCombat.lastFight).toFixed(1), time: +cw.time.toFixed(1), target: playerCombat.target && playerCombat.target.id,
             foes: cw.combatants.filter((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat).map((o) => o.id) } }),
         // round 17: the Frontier round you: pieces of ground built (and waiting), parts shown, the region, the ground
+        // (round 32) what is under a point of the screen (u, v from 0 to 1): the first few things hit, nearest first
+        pick: (u = 0.5, v = 0.5) => {
+          const rc = new THREE.Raycaster();
+          rc.setFromCamera(new THREE.Vector2(u * 2 - 1, 1 - v * 2), camera);
+          const name = (o) => { const out = []; for (let q = o; q && q !== scene; q = q.parent) out.push(q.name || q.type); return out.join(' < '); };
+          return rc.intersectObjects(scene.children, true).filter((h) => h.object.visible).slice(0, 5).map((h) => ({ d: Math.round(h.distance), what: name(h.object),
+            geo: h.object.geometry && h.object.geometry.type, mat: h.object.material && (h.object.material.name || h.object.material.type),
+            color: h.object.material && h.object.material.color ? h.object.material.color.getHexString() : null, inst: h.instanceId, p: [h.point.x, h.point.y, h.point.z].map(Math.round) }));
+        },
         // (round 25) what is in the scene: objects, how many have their place worked out every frame, meshes, visible meshes
+        // (round 32) the scene's top-level things, and showing or hiding one (finding what draws where)
+        tops: () => scene.children.map((c, i) => ({ i, name: c.name || c.type, type: c.type, visible: c.visible, n: (() => { let k = 0; c.traverse(() => { k++; }); return k; })() })),
+        showTop: (i, v) => { const c = scene.children[i]; if (c) c.visible = !!v; return !!c; },
+        // (round 32) morale, persuasion, fields, the HUD, loot and balance
+        morale: () => ({ value: story.meter, lean: story.leaning(), ring: $('morale-ring').getAttribute('class'), arc: $('morale-arc').getAttribute('d'), title: $('me-face').title }),
+        setMorale: (v) => { story.meter = Math.max(-100, Math.min(100, v)); return story.leaning(); },
+        persuadeStart: (qid) => {
+          const q = CD.quests[qid]; if (!q) return null;
+          delete questLog.state[qid]; delete story.chose[qid];
+          questLog.accept(qid, inventory); afterQuest();
+          const n = (WD.W.npcs || []).find((x) => x.id === q.goal.target);
+          teleport([n.pos[0] + Math.sin(n.yaw) * 2.2, 0, n.pos[2] + Math.cos(n.yaw) * 2.2], n.yaw + Math.PI);
+          return { target: q.goal.target, stage: questLog.stage(qid) };
+        },
+        persuadeTalk: (qid) => { const q = CD.quests[qid]; openDialog(q.goal.target); return !$('dialog').hidden; },
+        persuadeAnswers: () => [...document.querySelectorAll('#dialog-actions .choice')].map((b) => ({ t: b.dataset.t, text: b.textContent })),
+        persuadePick: (t) => { const b = [...document.querySelectorAll('#dialog-actions .choice')].find((x) => x.dataset.t === t); if (b) b.click(); return !!b; },
+        persuadeState: (qid) => ({ stage: questLog.stage(qid), outcome: questLog.outcome(qid), marker: questLog.marker(CD.quests[qid].goal.target), text: $('dialog-text').textContent,
+          quest: $('dialog-quest').textContent, coins: inventory.coins, bag: inventory.bag.map((e) => e.id) }),
+        handIn: (qid) => { const q = CD.quests[qid]; openDialog(q.giver); const b = [...document.querySelectorAll('#dialog-actions .btn')].find((x) => x.textContent === q.buttons.hand_in); if (b) b.click(); return { stage: questLog.stage(qid), coins: inventory.coins }; },
+        crops: () => { const L = BU.SPOTS.filter((n) => n.kind === 'crop'); const near = L.map((n) => ({ id: n.id, type: n.type, d: Math.hypot(n.pos[0] - player.position.x, n.pos[1] - player.position.z), up: gather.up(n.id) })).sort((a, b) => a.d - b.d); return { n: L.length, nearest: near[0] || null }; },
+        cropPos: (id) => { const n = BU.spot(id); return n ? n.pos.slice() : null; },
+        gatherNearest: () => { const n = gather.near(player.position, BU.BD.reach + 1.5); if (!n) return null; startGather(n); return n.type; },
+        hud: () => { const R = (sel) => { const el = document.querySelector(sel); if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
+          return { vitals: R('#vitals'), hp: R('#vitals .bar.hp'), xp: R('#xp-bar'), abil: R('#abil-row'), tabil: R('#touch .t-abil'), face: R('#me-face'), ring: R('#morale-ring'), frame: R('#me-frame'), tracker: R('#quest-tracker'), toast: R('#toast') }; },
+        balance: () => balanceTable(),
+        lootTest: (L, n = 200) => lootTest(L, n),
+        camInfo: () => ({ near: camera.near, far: camera.far, fov: camera.fov, pos: camera.position.toArray().map(Math.round), sky: sky.position.toArray().map(Math.round), skyR: SKY_R, skyCulled: sky.frustumCulled, bg: !!scene.background }),
+        // (round 32) meshes whose points are not numbers or reach far up or down (a broken piece of land draws as a dome)
+        oddGeometry: (limit = 400) => {
+          const out = [];
+          scene.traverse((o) => {
+            if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+            const a = o.geometry.attributes.position.array; let nan = 0, far = 0, minY = Infinity, maxY = -Infinity;
+            for (let i = 1; i < a.length; i += 3) { const y = a[i]; if (!Number.isFinite(y) || !Number.isFinite(a[i - 1]) || !Number.isFinite(a[i + 1])) nan++; else { if (y < minY) minY = y; if (y > maxY) maxY = y; if (Math.abs(y) > limit) far++; } }
+            if (nan || far) { const names = []; for (let q = o; q && q !== scene; q = q.parent) names.push(q.name || q.type); out.push({ what: names.join(' < '), nan, far, minY, maxY, n: a.length / 3, pos: [o.position.x, o.position.y, o.position.z].map(Math.round), visible: o.visible }); }
+          });
+          return out;
+        },
         scene: () => {
           let n = 0, auto = 0, meshes = 0, vis = 0; const tops = {};
           scene.traverse((o) => { n++; if (o.matrixAutoUpdate) auto++; if (o.isMesh || o.isSprite || o.isPoints) { meshes++; if (o.visible) vis++; } });

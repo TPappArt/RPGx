@@ -46,9 +46,10 @@ const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   let got = 0;
   const N = 20000;
-  for (let k = 0; k < N; k++) for (const x of INV.rollLoot('bandit', rnd).items) if (INV.idOf(x) === 'healing_draught') got++;
+  for (let k = 0; k < N; k++) for (const x of INV.rollLoot('bandit', rnd, { mob: true }).items) if (INV.idOf(x) === 'healing_draught') got++;   // (as a fallen foe's: lootFor)
   const rate = got / N;
-  check(Math.abs(rate - 0.25 * 0.7) < 0.012, `a bandit drops a Healing Draught ${(rate * 100).toFixed(1)}% of the time (was 25%)`);
+  // (round 32, owner: "make it 80% less overall drops": a common foe's items a fifth as often)
+  check(Math.abs(rate - 0.25 * 0.7 * 0.2) < 0.006, `a bandit drops a Healing Draught ${(rate * 100).toFixed(1)}% of the time (was 25%, then 17.5%)`);
 }
 // 3. the round 23 bands and quest bosses drop something
 {
