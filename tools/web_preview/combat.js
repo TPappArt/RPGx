@@ -22,6 +22,7 @@
   const DEG = Math.PI / 180;
   const DOT_TICK = 0.5;            // bleeding and burning deal damage every half second
   const PLAYER_REVIVE = 3.0;       // seconds after falling before the player stands up again
+  const PROVOKED = 45;             // round 31: seconds a passive one stays angry after a hit (on it or its herd)
 
   // Small repeatable random generator, so tests and the balance report give the same numbers.
   function mulberry32(seed) {
@@ -118,6 +119,8 @@
       this.resKind = null;              // player: 'melee' | 'ranged' | 'magic' (the path's bar: Fury, Focus, Arcana); set by the page
       this.res = 0;                     // player: how full it is (0..RES.max)
       this.staggerUntil = 0;            // a foe: reeling until then (it can be finished)
+      this.provokedAt = -1e9;           // round 31: when you last hit it (or its herd): a passive one fights back
+      this.force = false;               // round 31: aggressive whatever its kind (a story fight)
     }
 
     // Round 29: the path's bar
@@ -125,6 +128,11 @@
     gain(n) { if (this.resSpec() && n) this.res = Math.max(0, Math.min(RES.max, this.res + n)); }
     abilityCost(slot) { return this.resSpec() ? (RES.cost[slot] || 0) : 0; }
     staggered(now = this.cw.time) { return !this.dead && this.staggerUntil > now; }
+    // Round 31: a passive one (its kind's temper, combat_data.json wildlife) fights only once provoked: hit by you, or
+    // its herd hit, in the last PROVOKED seconds. `force` (a story fight, a test) makes it aggressive.
+    passive() { return !this.force && !!this.profile && this.profile.temper === 'passive'; }
+    provoked(now = this.cw.time) { return this.provokedAt > -1e8 && now - this.provokedAt < PROVOKED; }
+    calm(now = this.cw.time) { return this.passive() && !this.provoked(now); }
     // 'melee', 'ranged' or 'magic': how the held weapon fights (a finisher's kind and reach)
     fightKind() { const w = this.weapon(); return !w || w.kind === 'melee' ? 'melee' : (this.weaponId === 'staff' || this.weaponId === 'wand') ? 'magic' : 'ranged'; }
     finishReach() { return WT ? WT.finish_reach[this.fightKind()] || 7 : 7; }
@@ -878,7 +886,7 @@
       if (tgt.takenMultiplier) {
         const k = tgt.takenMultiplier();
         if (k <= 0) {
-          if (src && src.isPlayer) this.events.push({ type: 'immune', target: tgt, source: src });
+          if (src && src.isPlayer) { this.events.push({ type: 'immune', target: tgt, source: src }); tgt.provokedAt = this.time; }
           if (src && src !== tgt && !src.dead) this.provoke(tgt, src);
           return 0;
         }
@@ -901,6 +909,7 @@
         tgt.dps.total += amount;
         tgt.dps.last = now;
       }
+      if (src && src !== tgt && src.isPlayer) tgt.provokedAt = now;       // (round 31: you hit it: even a passive one fights back)
       this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit', basic: !!opts.basic });
       // round 21: the talents' lifesteal (a share of every hit you deal heals you; not bleeding or burning)
       if (src && src !== tgt && src.lifesteal > 0 && !src.dead && opts.kind !== 'bleed' && opts.kind !== 'burn') this.heal(src, amount * src.lifesteal);
@@ -932,6 +941,7 @@
     }
 
     // Being hit starts the fight: the victim turns on the attacker and its group joins in.
+    // (round 31: a passive one too, and its herd with it: a hit is what provokes them; see becomeHostile)
     provoke(victim, attacker) {
       if (victim.isPlayer) {
         victim.defendPaused = false;      // being hit always switches self-defence back on
@@ -939,24 +949,28 @@
         return;
       }
       if (victim.behaviour === 'dummy' || victim.state === 'yielding') return;    // (one who gave up only runs)
+      const hit = victim.provoked(this.time);
       if (victim.state !== 'hostile') this.becomeHostile(victim, attacker);
       if (victim.group) {
         for (const ally of victim.group) {
           if (ally === victim || ally.dead || ally.state === 'hostile' || ally.state === 'yielding') continue;
-          if (flatDist(ally.ch.position, victim.ch.position) <= ally.profile.help_radius) this.becomeHostile(ally, attacker);
+          if (flatDist(ally.ch.position, victim.ch.position) <= ally.profile.help_radius) { if (hit) ally.provokedAt = this.time; this.becomeHostile(ally, attacker); }
         }
       }
       // round 21: a headquarters (its chief and both rings, wildlife.js) fights as one
       if (victim.hq) {
         for (const ally of victim.hq) {
           if (ally === victim || ally.dead || ally.state === 'hostile' || ally.state === 'yielding' || this.combatants.indexOf(ally) < 0) continue;
-          if (flatDist(ally.ch.position, victim.ch.position) <= HQ_CALL) this.becomeHostile(ally, attacker);
+          if (flatDist(ally.ch.position, victim.ch.position) <= HQ_CALL) { if (hit) ally.provokedAt = this.time; this.becomeHostile(ally, attacker); }
         }
       }
     }
 
     becomeHostile(c, target) {
       if (c.state === 'yielding') return;
+      // round 31 (owner: "aggressive enemies, that attack you and passive they only attack if provoked"): a passive
+      // one does not turn on you for coming near, only for a hit on it or its herd (or one scripted to: force)
+      if (target && target.isPlayer && c.calm(this.time)) return;
       if (target && target.isPlayer && this.canYield(c, target) && this.random() < (YIELD.chance || 0)) { this.yieldTo(c, target); return; }
       c.state = 'hostile';
       c.target = target;
@@ -1223,7 +1237,7 @@
         }
       }
       const p = this.player;
-      if (p && p.dead && now - p.deadTime > PLAYER_REVIVE) this.revive(p);
+      if (p && p.dead && !this.holdRevive && now - p.deadTime > PLAYER_REVIVE) this.revive(p);     // (round 31: unless you are choosing where)
       this._giveUp(dt);
     }
 

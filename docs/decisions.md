@@ -6,6 +6,27 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-01 — Calm and fierce beasts; meat, cooking and food; the build bar in tabs; beds as homes; traders' badges (round 31)
+- **Why:** owner (2026-12-01, 16:54): "pets put icons on the merchants describing their role, above their heads under quest
+  marjer if applies. make aggressive enemies, that attack you and passive they only attack if provoked. add some new
+  building things. categorise them on the side like wood stone misc ... a bed for a save spot where you can select to
+  respawn after death [current place/home1/home2/home 3(max) ]". "pets" was read as "let's".
+- **Decided:**
+  - Calm (passive): mossback, bogback, craghorn, duskhorn, sporeback, stonetosser, plague boar, fungal brute, crystal
+    elemental (grazers and brutes; 271 of 804 creature pockets). A hit provokes the beast and its pack for 45 s after the
+    last hit. Every other foe stays aggressive. Yellow names for calm, red for aggressive.
+  - Meat by kind of beast (beast, drake, chitin); cooking is instant at any fire within 3.5 m and cooks the whole stack;
+    food heals 30% and gives one 10-minute buff at a time (eating another replaces it): -10% damage taken, +10% damage,
+    +10% speed.
+  - Building tabs Wood / Stone / Misc. A floor's top is the walls' top (2.6 m), so walls on a floor make a second storey;
+    stairs take two squares and climb one storey; tiles follow the ground and are walked over (no steeper than 0.6 m
+    across a square); crenellations only on a wall's top.
+  - Beds: up to three, Home 1-3 in the order built. "Current place" = where you get up now (the nearest waystone you
+    touched in this region). The automatic revive waits while the choice is open.
+  - Traders' badges by role (weapons, armour, smith, tools, keeper); the quest mark goes above the badge.
+- **Alternatives considered:** a fixed respawn at the last bed (the owner asked for a choice); cooking with a timer (the
+  owner said "instantly"); calm beasts that never fight back (the owner said "only attack if provoked").
+
 ## 2026-12-01 — The regions' levels in a loop round the continent; the story re-ordered to follow it (round 30, part 2)
 - **Why:** owner (2026-12-01, 00:54), on the proposal `claude/round-28-proposal.md` (its fifth decision: "Re-order the
   regions into a loop: yes, no, or later? (Tidemark would be 13-20, Brightwater 38-45.)"): "also add proposal 1,2,3,4

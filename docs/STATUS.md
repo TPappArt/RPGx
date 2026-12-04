@@ -251,6 +251,32 @@ inaccessible. Add ruins poking out here and there in the water bodies".
   way). The paths' own lines stay levels 12-30 (three steps moved to land that fits). The loading screen's road, pins and
   levels follow (`art/make_route30.py`). The app is version 34.
 
+## Round 31 (2026-12-01): traders' badges, calm and fierce beasts, the build bar in tabs, castles, cooking, beds and homes
+Owner: "...put icons on the merchants describing their role, above their heads under quest marjer if applies. make
+aggressive enemies, that attack you and passive they only attack if provoked. add some new building things. categorise
+them on the side like wood stone misc ... castle type stuff stairs wooden palisade, second floor, ground tile,
+crenelations, windows, doors, decorative and utilitary like fire to cook (cooking gives buffs. coocking meat drops from
+mobs animals dragons chittin. meat is cooked on the campfire instantly when used next to a fire. a bed for a save spot
+where you can select to respawn after death [current place/home1/home2/home 3(max) ]".
+- **Traders' badges:** a round badge over every trader's head says what they sell: crossed swords (weapons), a shield
+  (armour), an anvil (the smith), a hammer and pick (tools, the stables), a flame (supplies). It keeps one
+  size on the screen, just over the name; a trader's quest mark (! or ?) sits above the badge. Shown within 40 m.
+- **Calm and fierce:** grazers, horned beasts, boars, fungal brutes and crystal brutes (9 kinds, about a third of the
+  creature pockets) are **calm**: a yellow name; they never start a fight with you. Hit one and it (and its herd) fights
+  back for 45 s after your last hit, then calms down. Everything else is **fierce** (a red name) and attacks as before.
+- **Meat and cooking:** beasts drop Raw Meat, winged or scaled beasts Drake Meat, shelled ones Chitin Meat (60% for 1-2;
+  bosses always 3-5). Use meat within 3.5 m of a fire (your campfire, or one in a town or camp) and all of it cooks at
+  once (G at a fire does it too). Food heals 30% and gives a 10-minute buff, one at a time: Roast Meat (Hearty, take 10%
+  less damage), Drake Steak (Fire in the blood, hit 10% harder), Shell Roast (Light-footed, run 10% faster).
+- **The build bar in tabs:** Wood / Stone / Misc down the side (R changes tab; 1-9 pick in a tab). New: a palisade,
+  wood and stone floors (a second storey: a floor sits on the walls' top), plank tiles and flagstones (lie on the
+  ground), wood and stone stairs (two squares, up one storey), crenellations (on a wall's top), an arrow slit, a stone
+  door; a campfire, a bed, a torch, a banner, a table, a bench, a barrel.
+- **Beds and homes:** up to three beds; each is a home (Home 1-3). G at a bed rests there. When you fall with a home, a
+  panel asks where to get up: here (the nearest waystone you touched in this region, as before) or a home.
+- Lab → Travel → Traders, temper, building, cooking and homes. Tests `tests/round31.js`; `check_round31.py`. The app is
+  version 35.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -262,7 +288,7 @@ inaccessible. Add ruins poking out here and there in the water bodies".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`; then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`; then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -278,8 +304,10 @@ inaccessible. Add ruins poking out here and there in the water bodies".
    foe as each path.
 0. Owner playtest of round 28: Lab → Travel → Gear, gold and mounts (gear at my level, the bag's item levels, wear and
    mending, the smith to +9, a mount: run and you are up), a waystone's fare, Heroic at a dungeon.
-0. Next to build: round 31 (region chapters, town boards, road events, Rift Trials, new kinds of quest); more combat
-   (combos, a parry, foes that ask for different answers) if the owner wants it.
+0. Owner playtest of round 31: Lab → Travel → Traders, temper, building, cooking and homes (the market's badges, a calm
+   herd, the build bar's tabs and a two-storey house, cooking at your fire, falling with a home).
+0. Next to build: region chapters, town boards, road events, Rift Trials, new kinds of quest; more combat (combos, a
+   parry, foes that ask for different answers) if the owner wants it.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →

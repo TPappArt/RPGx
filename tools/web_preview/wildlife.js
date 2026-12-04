@@ -169,7 +169,7 @@
     }
     if (c.state !== 'hostile') {
       roam(c, w, dt, { grazeAnim: c.wild.model === 'shardmantis' ? 'still' : 'graze', pause: [4, 10], walk: 0.45 });
-      if (alive && flatDist(p.ch.position, ch.position) < prof.notice && flatDist(p.ch.position, home) < prof.leash) {
+      if (alive && !c.calm() && flatDist(p.ch.position, ch.position) < prof.notice && flatDist(p.ch.position, home) < prof.leash) {
         c.cw.becomeHostile(c, p);
         c.cw.provoke(c, p);
       }
@@ -212,7 +212,7 @@
       if (!c.action && d > 5 && w.timer <= 0) startCharge(c, w, t);
       return;
     }
-    if (alive && d < prof.notice && !w.calm) {
+    if (alive && d < prof.notice && !w.calm && !c.calm()) {         // (round 31: a passive one doesn't warn you off)
       // warning: face you, head down, stamp; staying close (or coming closer) starts a charge
       if (w.mood !== 'warn') { w.mood = 'warn'; w.warn = 0; }
       ch.setMoveInput(V.make(), false);
@@ -325,7 +325,7 @@
       c.state = 'returning'; c.target = null; lead.alert = false;
       if (!goHome(c, w)) return;
     }
-    if (alive && !lead.alert && d < prof.notice && flatDist(p.ch.position, home) < prof.leash) {
+    if (alive && !lead.alert && !c.calm() && d < prof.notice && flatDist(p.ch.position, home) < prof.leash) {
       lead.alert = true; lead.since = c.cw.time; lead.dart = null;
       for (const m of mates) if (m.state !== 'hostile') c.cw.becomeHostile(m, p);
       c.cw.events.push({ type: 'wild', what: 'howl', who: c });
@@ -380,7 +380,7 @@
       // statue-still: not even breathing
       ch.setMoveInput(V.make(), false);
       w.anim = 'still';
-      if (alive && flatDist(p.ch.position, ch.position) < prof.notice) {
+      if (alive && !c.calm() && flatDist(p.ch.position, ch.position) < prof.notice) {
         c.cw.becomeHostile(c, p);
         c.cw.events.push({ type: 'wild', what: 'wake', who: c });
       }

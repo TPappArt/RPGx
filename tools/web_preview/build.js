@@ -91,6 +91,28 @@
 
   const slotOf = (type) => PIECES[type].slot;
   const axisOf = (p) => p.rot % 2;                 // an edge piece: 0 runs along x, 1 along z
+  // Round 31: what kind of piece (edge: a wall, a door, a window, a palisade, crenellations; cell: a roof, a floor, a
+  // ground tile, stairs; free: a crate, a campfire, a bed and the rest), and how tall an edge piece is
+  const hOf = (type) => PIECES[type].h || H;
+  const isFloor = (type) => !!PIECES[type].floor, isTile = (type) => !!PIECES[type].tile, isStairs = (type) => !!PIECES[type].stairs;
+  const isRoof = (type) => slotOf(type) === 'cell' && !isFloor(type) && !isTile(type) && !isStairs(type);
+  const isWall = (type) => slotOf(type) === 'edge' && !PIECES[type].battlement;
+  const FLOOR_T = 0.2;                             // a floor's thickness (its y is its top, where you walk)
+  const REACH_Y = 1.6;                             // a floor near your feet (within this) is what you build on
+  const sizeOf = (type) => PIECES[type].size || BD.crate.size;
+  // the squares a cell piece covers (stairs: their own and the next one up their rise)
+  function cellsOf(p) {
+    if (!isStairs(p.type)) return [[p.x, p.z]];
+    const [dx, dz] = RISE_DIR[p.rot % 4];
+    return [[p.x, p.z], [p.x + dx * G, p.z + dz * G]];
+  }
+  // how high a cell piece reaches [from, to]
+  function spanOf(p) {
+    if (isFloor(p.type)) return [p.y - FLOOR_T, p.y];
+    if (isTile(p.type)) return [p.y - 0.1, p.y + 0.1];
+    if (isStairs(p.type)) return [p.y, p.y + H];
+    return [p.y, p.y + RISE];
+  }
   // An edge piece's two ends (x, z).
   function endsOf(p) {
     const h = G / 2;
@@ -136,6 +158,7 @@
       const slot = slotOf(type);
       const px = from.x + dx * (slot === 'free' ? 1.8 : 2.6), pz = from.z + dz * (slot === 'free' ? 1.8 : 2.6);
       const s = { type, x: 0, y: 0, z: 0, rot: 0, steep: 0, full: false, unsupported: false, ground: true };
+      const feet = Number.isFinite(from.y) ? from.y : null;
       if (slot === 'edge') {
         // a wall faces you; Turn swaps it round (and a door's hinge side every second press)
         const axis = ((Math.abs(dz) >= Math.abs(dx) ? 0 : 1) + turn) % 2;
@@ -143,23 +166,87 @@
         if (axis === 0) { s.z = Math.round(pz / G) * G; s.x = (Math.floor(px / G) + 0.5) * G; } else { s.x = Math.round(px / G) * G; s.z = (Math.floor(pz / G) + 0.5) * G; }
         const below = this.pieces.filter((p) => slotOf(p.type) === 'edge' && axisOf(p) === axis && same(p.x, s.x) && same(p.z, s.z));
         if (below.length) {
-          s.y = Math.max(...below.map((p) => p.y)) + H;           // on top of what stands there
-          s.full = below.length >= BD.stack;
-        } else this._onGround(s, endsOf(s).concat([[s.x, s.z]]), groundAt);
+          const top = below.reduce((a, b) => (b.y > a.y ? b : a));
+          s.y = top.y + hOf(top.type);                            // on top of what stands there
+          if (PIECES[top.type].top) s.capped = PIECES[top.type].name;     // (round 31: nothing goes on crenellations or a palisade)
+          s.full = !PIECES[type].battlement && below.filter((p) => isWall(p.type)).length >= BD.stack;
+        } else {
+          // (round 31: on a floor, where you stand on it; else on the ground)
+          const fl = this._floorsAtEdge(s.x, s.z, axis).filter((f) => feet === null || Math.abs(f.y - feet) < REACH_Y)
+            .sort((a, b) => Math.abs(a.y - (feet || 0)) - Math.abs(b.y - (feet || 0)))[0];
+          if (fl) s.y = fl.y;
+          else {
+            this._onGround(s, endsOf(s).concat([[s.x, s.z]]), groundAt);
+            if (PIECES[type].battlement) s.needs = 'Crenellations go on top of a wall (or the edge of a floor).';
+          }
+        }
       } else if (slot === 'cell') {
         s.x = (Math.floor(px / G) + 0.5) * G; s.z = (Math.floor(pz / G) + 0.5) * G;
         const base = Math.abs(dz) >= Math.abs(dx) ? (dz >= 0 ? 0 : 2) : (dx >= 0 ? 1 : 3);   // rises away from you
         s.rot = (base + turn) % 4;
-        const y = this._roofBase(s.x, s.z);
-        if (y === null) { s.unsupported = true; this._onGround(s, [[s.x, s.z]], groundAt); s.y += H; } else s.y = y;
+        if (isFloor(type)) {
+          // (round 31) a floor: on the walls round its square, or level with a floor beside it; the level just above
+          // your feet first (so from the ground inside, the walls' top; standing on a floor, beside it)
+          const ys = this._floorBases(s.x, s.z);
+          if (!ys.length) { s.unsupported = true; s.needs = 'A floor rests on walls round its square, or beside another floor. On the ground, lay tiles.'; this._onGround(s, [[s.x, s.z]], groundAt); s.y += H; }
+          else { const up = ys.filter((y) => feet === null || y >= feet - 0.5).sort((a, b) => a - b); s.y = up.length ? up[0] : Math.max(...ys); }
+        } else if (isTile(type)) {
+          // (round 31) ground tiles lie on the ground itself, following it (they hold nothing up)
+          const h = G / 2;
+          this._onGround(s, [[s.x - h, s.z - h], [s.x + h, s.z - h], [s.x + h, s.z + h], [s.x - h, s.z + h], [s.x, s.z]], groundAt);
+          if (s.ground) {
+            s.y = groundAt(s.x, s.z);
+            // the corners' heights in the tile's own frame (it is turned by rot): x, z of (-h,-h) (h,-h) (h,h) (-h,h)
+            const c = Math.cos(s.rot * Math.PI / 2), sn = Math.sin(s.rot * Math.PI / 2);
+            s.c = [[-h, -h], [h, -h], [h, h], [-h, h]].map(([lx, lz]) => Math.round((groundAt(s.x + lx * c + lz * sn, s.z - lx * sn + lz * c) - s.y) * 100) / 100);
+          }
+        } else if (isStairs(type)) {
+          // (round 31) stairs: from their foot (on a floor you stand on, or the ground) up one wall's height over two squares
+          const fl = this._floorAt(s.x, s.z, feet);
+          if (fl) s.y = fl.y;
+          else { const [ddx, ddz] = RISE_DIR[s.rot]; this._onGround(s, [[s.x, s.z], [s.x + ddx * G * 0.5, s.z + ddz * G * 0.5]], groundAt); s.y += 0.1; }
+        } else {
+          const y = this._roofBase(s.x, s.z);
+          if (y === null) { s.unsupported = true; this._onGround(s, [[s.x, s.z]], groundAt); s.y += H; } else s.y = y;
+        }
       } else {
         s.x = Math.round(px * 2) / 2; s.z = Math.round(pz * 2) / 2; s.rot = turn % 4;
-        const c = DATA.building.crate.size, hx = c[0] / 2, hz = c[2] / 2;
-        this._onGround(s, [[s.x - hx, s.z - hz], [s.x + hx, s.z - hz], [s.x + hx, s.z + hz], [s.x - hx, s.z + hz], [s.x, s.z]], groundAt);
-        s.y += 0.1;                                               // (a crate sits on the ground, not in it)
+        const c = sizeOf(type), hx = c[0] / 2, hz = c[2] / 2;
+        const fl = this._floorAt(s.x, s.z, feet);                 // (round 31: on a floor you stand on)
+        if (fl) s.y = fl.y;
+        else {
+          const r = s.rot % 2 ? [hz, hx] : [hx, hz];
+          this._onGround(s, [[s.x - r[0], s.z - r[1]], [s.x + r[0], s.z - r[1]], [s.x + r[0], s.z + r[1]], [s.x - r[0], s.z + r[1]], [s.x, s.z]], groundAt);
+          s.y += 0.1;                                             // (a crate sits on the ground, not in it)
+        }
+        if (PIECES[type].bed && this.homes().length >= BD.homes.max) s.needs = `You have ${BD.homes.max} homes (beds) already: take one down first.`;
       }
       return s;
     }
+    // Round 31: the floors whose square has the edge at (x, z) on its border (an edge piece's axis)
+    _floorsAtEdge(x, z, axis) {
+      const h = G / 2;
+      return this.pieces.filter((f) => isFloor(f.type) && (axis === 0 ? same(f.x, x) && (same(f.z, z - h) || same(f.z, z + h)) : same(f.z, z) && (same(f.x, x - h) || same(f.x, x + h))));
+    }
+    // ... the floor over the point (x, z) nearest your feet (within reach), or null
+    _floorAt(x, z, feet) {
+      const h = G / 2 + 0.01;
+      return this.pieces.filter((f) => isFloor(f.type) && Math.abs(f.x - x) <= h && Math.abs(f.z - z) <= h && (feet === null || Math.abs(f.y - feet) < REACH_Y))
+        .sort((a, b) => Math.abs(a.y - (feet || 0)) - Math.abs(b.y - (feet || 0)))[0] || null;
+    }
+    // ... where a floor over the square at (x, z) can rest: the tops of the walls round it, floors beside it
+    _floorBases(x, z) {
+      const h = G / 2, out = [];
+      for (const p of this.pieces) {
+        if (isWall(p.type)) {
+          const onEdge = (axisOf(p) === 0 && same(p.x, x) && (same(p.z, z - h) || same(p.z, z + h))) || (axisOf(p) === 1 && same(p.z, z) && (same(p.x, x - h) || same(p.x, x + h)));
+          if (onEdge) out.push(p.y + hOf(p.type));
+        } else if (isFloor(p.type) && Math.abs(p.x - x) + Math.abs(p.z - z) > G * 0.9 && Math.abs(p.x - x) + Math.abs(p.z - z) < G * 1.1) out.push(p.y);
+      }
+      return [...new Set(out.map((y) => Math.round(y * 1000) / 1000))];
+    }
+    // Round 31: your homes: the beds, in the order of their home number
+    homes() { return this.pieces.filter((p) => PIECES[p.type].bed).sort((a, b) => (a.home || 9) - (b.home || 9)); }
     _onGround(s, pts, groundAt) {
       const ys = pts.map(([x, z]) => groundAt(x, z));
       if (ys.some((y) => y === null || y === undefined)) { s.ground = false; s.y = 0; return; }
@@ -172,11 +259,11 @@
       const h = G / 2;
       let best = null;
       for (const p of this.pieces) {
-        if (slotOf(p.type) === 'edge') {
+        if (isWall(p.type)) {
           const onEdge = (axisOf(p) === 0 && same(p.x, x) && (same(p.z, z - h) || same(p.z, z + h)))
             || (axisOf(p) === 1 && same(p.z, z) && (same(p.x, x - h) || same(p.x, x + h)));
-          if (onEdge) best = Math.max(best === null ? -Infinity : best, p.y + H);
-        } else if (slotOf(p.type) === 'cell') {
+          if (onEdge) best = Math.max(best === null ? -Infinity : best, p.y + hOf(p.type));
+        } else if (isRoof(p.type)) {
           const ox = Math.round((x - p.x) / G), oz = Math.round((z - p.z) / G);
           if (Math.abs(ox) + Math.abs(oz) !== 1 || !same(Math.abs(x - p.x) + Math.abs(z - p.z), G)) continue;
           const [rx, rz] = RISE_DIR[p.rot];
@@ -192,9 +279,18 @@
     _clash(s) {
       const slot = slotOf(s.type);
       return this.pieces.filter((p) => {
-        if (slot === 'edge') return slotOf(p.type) === 'edge' && axisOf(p) === axisOf(s) && same(p.x, s.x) && same(p.z, s.z) && Math.abs(p.y - s.y) < H * 0.5;
-        if (slot === 'cell') return slotOf(p.type) === 'cell' && same(p.x, s.x) && same(p.z, s.z) && Math.abs(p.y - s.y) < 0.6;
-        if (slotOf(p.type) === 'free') return flatLen(p.x - s.x, p.z - s.z) < 0.95;
+        if (slot === 'edge') return slotOf(p.type) === 'edge' && axisOf(p) === axisOf(s) && same(p.x, s.x) && same(p.z, s.z) && Math.abs(p.y - s.y) < 0.5;
+        if (slot === 'cell') {
+          // (round 31: two cell pieces on a common square, reaching over the same heights; stairs over ground tiles is fine)
+          if (slotOf(p.type) !== 'cell' || (isTile(p.type) !== isTile(s.type) && (isStairs(p.type) || isStairs(s.type) || isFloor(p.type) || isFloor(s.type)))) return false;
+          if (!cellsOf(p).some(([a, b]) => cellsOf(s).some(([c, d]) => same(a, c) && same(b, d)))) return false;
+          const [a0, a1] = spanOf(p), [b0, b1] = spanOf(s);
+          return Math.min(a1, b1) - Math.max(a0, b0) > -0.05 && !(isRoof(p.type) && isRoof(s.type) && Math.abs(p.y - s.y) >= 0.6);
+        }
+        if (slotOf(p.type) === 'free') {
+          const ra = Math.hypot(sizeOf(p.type)[0], sizeOf(p.type)[2]) / 2, rb = Math.hypot(sizeOf(s.type)[0], sizeOf(s.type)[2]) / 2;
+          return flatLen(p.x - s.x, p.z - s.z) < Math.max(0.95, (ra + rb) * 0.7) && Math.abs(p.y - s.y) < 1.2;
+        }
         if (slotOf(p.type) === 'edge') {
           const [[ax, az], [bx, bz]] = endsOf(p);
           return segDist(s.x, s.z, ax, az, bx, bz) < 0.6 && s.y < p.y + H && s.y + 0.8 > p.y;
@@ -211,9 +307,11 @@
       const R = RULES, pts = [[s.x, s.z]].concat(slotOf(s.type) === 'edge' ? endsOf(s) : []);
       if (env.inDungeon) return 'No building in a dungeon.';
       if (s.full) return `Walls go no higher than ${BD.stack}.`;
+      if (s.capped) return `Nothing goes on top of the ${s.capped.toLowerCase()}.`;          // (round 31)
+      if (s.needs) return s.needs;
       if (s.unsupported) return 'A roof needs a wall under it, or a roof beside it.';
       if (!s.ground) return 'You can\'t build here.';
-      if (s.steep > R.steep) return 'Too steep here: find flatter ground.';
+      if (s.steep > (isTile(s.type) ? BD.tile_steep || 0.6 : R.steep)) return 'Too steep here: find flatter ground.';
       for (const w of env.water || []) if (pts.some(([x, z]) => flatLen(x - w.x, z - w.z) < w.r + R.water)) return 'Not in the water.';
       if (env.wet && pts.some(([x, z]) => env.wet(x, z))) return 'Not in the water.';            // (round 17: the Frontier's water)
       for (const p of env.places || []) if (flatLen(s.x - p.pos[0], s.z - p.pos[1]) < p.r + R.town) return `Not in ${p.name}: build outside it.`;
@@ -236,6 +334,8 @@
       const p = { id: this.nextId++, type: s.type, x: s.x, y: Math.round(s.y * 1000) / 1000, z: s.z, rot: s.rot };
       if (PIECES[s.type].door) p.open = false;
       if (PIECES[s.type].store) p.items = [];
+      if (isTile(s.type)) p.c = (s.c || [0, 0, 0, 0]).slice();                      // (round 31: a tile follows the ground)
+      if (PIECES[s.type].bed) { const used = this.homes().map((b) => b.home); p.home = [1, 2, 3, 4, 5].find((k) => !used.includes(k)); }
       this.pieces.push(p);
       this.events.push({ type: 'placed', piece: p });
       return p;
@@ -246,19 +346,36 @@
       const L = flatLen(dir.x, dir.z) || 1, px = from.x + dir.x / L * 1.8, pz = from.z + dir.z / L * 1.8;
       let best = null, bestD = 1.6;
       for (const p of this.pieces) {
-        const d = slotOf(p.type) === 'edge' ? segDist(px, pz, ...endsOf(p)[0], ...endsOf(p)[1]) : flatLen(px - p.x, pz - p.z) - (slotOf(p.type) === 'cell' ? 0.6 : 0);
+        const d = slotOf(p.type) === 'edge' ? segDist(px, pz, ...endsOf(p)[0], ...endsOf(p)[1]) : Math.min(...cellsOf(p).map(([x, z]) => flatLen(px - x, pz - z))) - (slotOf(p.type) === 'cell' ? 0.6 : 0);
         if (d < bestD - 0.05 || (best && Math.abs(d - bestD) < 0.05 && p.y > best.y)) { best = p; bestD = Math.min(d, bestD); }
       }
       return best;
     }
-    // What a piece holds up: walls on top of it, roofs that rest on it alone.
+    // Round 31: the pieces `q` stands on (none: it stands on the ground): an edge on the wall under it or a floor's edge;
+    // a floor on the walls round it or a floor beside it; stairs or a free piece on a floor under it.
+    restsOn(q) {
+      const slot = slotOf(q.type), h = G / 2;
+      if (slot === 'edge') {
+        const out = this.pieces.filter((w) => w !== q && slotOf(w.type) === 'edge' && axisOf(w) === axisOf(q) && same(w.x, q.x) && same(w.z, q.z) && same(w.y + hOf(w.type), q.y));
+        return out.concat(this._floorsAtEdge(q.x, q.z, axisOf(q)).filter((f) => same(f.y, q.y)));
+      }
+      if (isFloor(q.type)) {
+        return this.pieces.filter((p) => p !== q && ((isWall(p.type) && same(p.y + hOf(p.type), q.y)
+          && ((axisOf(p) === 0 && same(p.x, q.x) && (same(p.z, q.z - h) || same(p.z, q.z + h))) || (axisOf(p) === 1 && same(p.z, q.z) && (same(p.x, q.x - h) || same(p.x, q.x + h)))))
+          || (isFloor(p.type) && same(p.y, q.y) && Math.abs(Math.abs(p.x - q.x) + Math.abs(p.z - q.z) - G) < 0.1)));
+      }
+      if (isStairs(q.type) || slot === 'free') return this.pieces.filter((f) => f !== q && isFloor(f.type) && same(f.y, q.y) && Math.abs(f.x - q.x) <= h + 0.01 && Math.abs(f.z - q.z) <= h + 0.01);
+      return [];
+    }
+    // What a piece holds up: walls on top of it, roofs that rest on it alone (round 31: anything that stands on it alone).
     _restingOn(p) {
-      if (slotOf(p.type) === 'edge') {
-        const above = this.pieces.find((q) => q !== p && slotOf(q.type) === 'edge' && axisOf(q) === axisOf(p) && same(q.x, p.x) && same(q.z, p.z) && same(q.y, p.y + H));
-        if (above) return above;
+      for (const q of this.pieces) {
+        if (q === p || isRoof(q.type)) continue;
+        const on = this.restsOn(q);
+        if (on.length && on.every((x) => x === p)) return q;
       }
       for (const q of this.pieces) {
-        if (q === p || slotOf(q.type) !== 'cell') continue;
+        if (q === p || !isRoof(q.type)) continue;
         const before = this._roofBase(q.x, q.z);
         const i = this.pieces.indexOf(p);
         this.pieces.splice(i, 1);
@@ -297,7 +414,7 @@
       let best = null, bestS = Infinity;
       const L = dir ? flatLen(dir.x, dir.z) || 1 : 1;
       for (const p of this.pieces) {
-        if (!PIECES[p.type].door && !PIECES[p.type].store) continue;
+        if (!PIECES[p.type].door && !PIECES[p.type].store && !PIECES[p.type].bed) continue;       // (round 31: a bed: rest)
         if (Math.abs(pos.y - p.y) > 2.2) continue;
         const dx = p.x - pos.x, dz = p.z - pos.z, d = flatLen(dx, dz);
         if (d >= reach) continue;
@@ -337,6 +454,7 @@
         const o = [p.type, p.x, p.y, p.z, p.rot];
         if (p.open !== undefined) o.push(p.open ? 1 : 0);
         if (p.items) o.push(p.items.map(copyEntry));
+        if (p.c || p.home) o.push(p.c ? { c: p.c } : { home: p.home });            // (round 31: a tile's corners, a bed's home)
         return o;
       }) };
     }
@@ -349,7 +467,10 @@
         const p = { id: b.nextId++, type, x, y, z, rot: ((rot % 4) + 4) % 4 };
         let k = 5;
         if (PIECES[type].door) p.open = !!row[k++];
-        if (PIECES[type].store) p.items = (Array.isArray(row[k]) ? row[k] : []).filter((e) => e && DATA.items[e.id] && e.n > 0).map(copyEntry);
+        if (PIECES[type].store) p.items = (Array.isArray(row[k++]) ? row[k - 1] : []).filter((e) => e && DATA.items[e.id] && e.n > 0).map(copyEntry);
+        const x2 = row[k] && typeof row[k] === 'object' && !Array.isArray(row[k]) ? row[k] : {};
+        if (isTile(type)) p.c = Array.isArray(x2.c) && x2.c.length === 4 && x2.c.every(Number.isFinite) ? x2.c.slice() : [0, 0, 0, 0];
+        if (PIECES[type].bed) { const used = b.pieces.filter((q) => q.home).map((q) => q.home); p.home = Number.isInteger(x2.home) && !used.includes(x2.home) ? x2.home : [1, 2, 3, 4, 5].find((n) => !used.includes(n)); }
         b.pieces.push(p);
       }
       return b;
@@ -374,10 +495,11 @@
   // Is the player (a capsule standing at p) where the piece would be?
   function overlapsPlayer(s, p) {
     const slot = slotOf(s.type);
-    if (slot === 'cell') return false;
-    if (p.y + 1.8 < s.y || p.y > s.y + (slot === 'edge' ? H : 0.8)) return false;
+    if (slot === 'cell') return isStairs(s.type) && Math.abs(p.y - s.y) < 1 && cellsOf(s).some(([x, z]) => Math.abs(p.x - x) < G / 2 && Math.abs(p.z - z) < G / 2);
+    if (p.y + 1.8 < s.y || p.y > s.y + (slot === 'edge' ? hOf(s.type) : sizeOf(s.type)[1])) return false;
     if (slot === 'edge') { const [[ax, az], [bx, bz]] = endsOf(s); return segDist(p.x, p.z, ax, az, bx, bz) < 0.55; }
-    return flatLen(p.x - s.x, p.z - s.z) < 0.95;
+    const z = sizeOf(s.type);
+    return flatLen(p.x - s.x, p.z - s.z) < Math.max(0.95, Math.hypot(z[0], z[2]) / 2 + 0.3);
   }
   // Points round a piece to test for anything solid in the way: [{x, y, z, r}].
   function probesOf(s) {
@@ -387,14 +509,33 @@
       for (const k of [-0.6, 0, 0.6]) for (const h of [0.7, 1.7]) out.push({ x: s.x + (ax === 0 ? k : 0), y: s.y + h, z: s.z + (ax === 1 ? k : 0), r: 0.28 });
       return out;
     }
+    if (isStairs(s.type)) { const [dx, dz] = RISE_DIR[s.rot % 4]; return [0.3, 0.6, 0.9].map((t) => ({ x: s.x + dx * (t * 2 - 0.5) * G, y: s.y + t * H + 0.5, z: s.z + dz * (t * 2 - 0.5) * G, r: 0.3 })); }
+    if (isFloor(s.type)) return [{ x: s.x, y: s.y - 0.1, z: s.z, r: 0.25 }];
+    if (isTile(s.type)) return [];
     if (slot === 'cell') return [{ x: s.x, y: s.y + RISE / 2, z: s.z, r: 0.3 }];
-    return [{ x: s.x, y: s.y + 0.4, z: s.z, r: 0.38 }];
+    // a free piece: its middle, and its ends when it is long (a bed, a table, a bench)
+    const z = sizeOf(s.type), long = Math.max(z[0], z[2]), along = (z[2] >= z[0]) !== (s.rot % 2 === 1) ? [0, 1] : [1, 0];
+    const pts = [[0, 0]].concat(long > 1.2 ? [[-1, -1], [1, 1]].map(([a]) => [along[0] * a * (long / 2 - 0.35), along[1] * a * (long / 2 - 0.35)]) : []);
+    return pts.map(([ox, oz]) => ({ x: s.x + ox, y: s.y + Math.min(0.4, z[1] / 2), z: s.z + oz, r: Math.min(0.38, Math.min(z[0], z[2]) / 2) }));
   }
 
   // The solid boxes of a piece (sim.js Block specs: pos, size, rot in degrees). A door's leaf only
   // while it is shut.
   function blocksOf(p) {
-    const slot = slotOf(p.type), yaw = (axisOf(p) === 0 ? 0 : 90);
+    const slot = slotOf(p.type), yaw = (axisOf(p) === 0 ? 0 : 90), P = PIECES[p.type];
+    // round 31: crenellations (a low wall of merlons), a palisade (thicker logs), floors, ground tiles (nothing: you walk
+    // on the ground under them), stairs (a ramp you walk up), and the free pieces by their size (a campfire is low)
+    if (P.battlement) return [{ pos: [p.x, p.y + hOf(p.type) / 2, p.z], size: [G, hOf(p.type), 0.36], rot: [0, yaw, 0] }];
+    if (P.palisade) return [{ pos: [p.x, p.y + H / 2, p.z], size: [G, H, 0.36], rot: [0, yaw, 0] }];
+    if (isFloor(p.type)) return [{ pos: [p.x, p.y - FLOOR_T / 2, p.z], size: [G + 0.02, FLOOR_T, G + 0.02], rot: [0, 0, 0] }];
+    if (isTile(p.type)) return [];
+    if (isStairs(p.type)) {
+      const [dx, dz] = RISE_DIR[p.rot % 4], pitch = Math.atan2(H, 2 * G) * DEG, len = Math.hypot(2 * G, H);
+      return [{ pos: [p.x + dx * G / 2, p.y + H / 2 - 0.05, p.z + dz * G / 2], size: [G - 0.1, 0.16, len], rot: [-pitch, (p.rot % 4) * 90, 0], cam: false }];
+    }
+    if (slot === 'free' && P.fire) return [{ pos: [p.x, p.y + 0.15, p.z], size: [0.9, 0.3, 0.9], cam: false }];
+    if (slot === 'free' && P.light) return [{ pos: [p.x, p.y + 1, p.z], size: [0.22, 2, 0.22], cam: false }];
+    if (slot === 'free' && p.type === 'banner') return [{ pos: [p.x, p.y + 1.5, p.z], size: [0.18, 3, 0.18], rot: [0, p.rot * 90, 0], cam: false }];
     if (slot === 'edge') {
       const thick = PIECES[p.type].look === 'stone' ? 0.3 : 0.22;
       if (!PIECES[p.type].door) return [{ pos: [p.x, p.y + H / 2, p.z], size: [G, H, thick], rot: [0, yaw, 0] }];
@@ -411,8 +552,8 @@
       const pitch = Math.atan2(RISE, G) * DEG;
       return [{ pos: [p.x, p.y + RISE / 2 + 0.07, p.z], size: [G + 0.1, 0.16, Math.hypot(G, RISE) + 0.1], rot: [-pitch, p.rot * 90, 0], cam: false }];
     }
-    const c = DATA.building.crate.size;
-    return [{ pos: [p.x, p.y + c[1] / 2, p.z], size: c, rot: [0, p.rot * 90, 0] }];
+    const c = sizeOf(p.type);
+    return [{ pos: [p.x, p.y + c[1] / 2, p.z], size: c, rot: [0, p.rot * 90, 0], cam: p.type === 'crate' ? undefined : false }];
   }
   const DOOR_H = 2.15;
 
@@ -481,8 +622,10 @@
 
   // A piece's look, in its own frame: x along the wall (or across a roof square), y up from its base,
   // z through the wall (a roof rises toward +z). app.js turns it by the piece's rot.
-  function pieceShape(type, part = 'all') {
+  function pieceShape(type, part = 'all', corners = null) {
     const P = PIECES[type], m = Mesh(), h = G / 2;
+    const r31 = pieceShape31(type, part, corners);           // (round 31: the new pieces)
+    if (r31) return r31;
     if (P.slot === 'edge') {
       const stone = P.look === 'stone', t = stone ? 0.15 : 0.11, body = stone ? STONE : WOOD, layer = stone ? 'masonry' : 'planks';
       const frame = stone ? STONE_D : WOOD_D, frameLayer = stone ? 'masonry' : 'bark';
@@ -495,10 +638,12 @@
           box(m, w - 0.24, w - 0.14, 1.0, 1.12, 0.05, 0.12, [60, 58, 56], 'flat');
           return m;
         }
-        box(m, -h, -h + 0.24, -0.3, H, -0.15, 0.15, WOOD_D, 'bark');
-        box(m, h - 0.24, h, -0.3, H, -0.15, 0.15, WOOD_D, 'bark');
-        box(m, -h, h, DOOR_H, H, -0.15, 0.15, WOOD_D, 'bark');
-        box(m, -h + 0.24, h - 0.24, -0.3, 0.02, -0.12, 0.12, WOOD_D, 'bark');          // the step
+        const post = stone ? STONE_D : WOOD_D, postLayer = stone ? 'masonry' : 'bark';            // (round 31: the stone door)
+        box(m, -h, -h + 0.24, -0.3, H, -0.15, 0.15, post, postLayer);
+        box(m, h - 0.24, h, -0.3, H, -0.15, 0.15, post, postLayer);
+        box(m, -h, h, DOOR_H, H, -0.15, 0.15, stone ? STONE : post, postLayer);
+        if (stone) box(m, -h - 0.02, h + 0.02, H - 0.16, H, -0.17, 0.17, STONE_L, 'masonry');
+        box(m, -h + 0.24, h - 0.24, -0.3, 0.02, -0.12, 0.12, post, postLayer);          // the step
         return m;
       }
       if (P.window) {
@@ -536,6 +681,155 @@
       return m;
     }
     return m;           // (the crate is the land's crate shape: app.js)
+  }
+
+  // Round 31: the new pieces' looks, in their own frames (as pieceShape). null for the others.
+  const CLOTH = [222, 210, 182], RED = [150, 46, 40], GOLD = [214, 170, 80], IRON = [62, 60, 58], ASH = [44, 40, 36];
+  // a beam between two points' ends: a box of `w` x `t` along z from z0 (height y0) to z1 (height y1), at x
+  function slopeBeam(m, x, w, z0, y0, z1, y1, t, col, layer) {
+    hexa(m, [[x - w, y1, z1], [x + w, y1, z1], [x + w, y0, z0], [x - w, y0, z0], [x - w, y1 + t, z1], [x + w, y1 + t, z1], [x + w, y0 + t, z0], [x - w, y0 + t, z0]], col, layer);
+  }
+  function pieceShape31(type, part, corners) {
+    const P = PIECES[type], m = Mesh(), h = G / 2;
+    const stone = P.look === 'stone';
+    if (P.palisade) {                                     // sharpened logs, two rails behind
+      for (let k = 0; k < 7; k++) {
+        const x = -h + 0.14 + k * (G - 0.28) / 6, top = H + (k % 2 ? 0.05 : 0.2);
+        prism(m, x, 0, 0.15, 0.14, -0.3, top, 6, k % 2 ? WOOD : [138, 96, 58], 'bark', k * 0.4);
+        prism(m, x, 0, 0.14, 0, top, top + 0.42, 6, WOOD_L, 'planks', k * 0.4);
+      }
+      for (const y of [0.75, 1.95]) box(m, -h, h, y, y + 0.16, -0.26, -0.14, WOOD_D, 'bark');
+      return m;
+    }
+    if (P.battlement) {                                   // a course of stone, two merlons, gaps between
+      const t = 0.18, hh = P.h;
+      box(m, -h, h, -0.06, 0.36, -t, t, STONE, 'masonry');
+      box(m, -h - 0.02, h + 0.02, 0.3, 0.38, -t - 0.03, t + 0.03, STONE_L, 'masonry');
+      for (const [a, b] of [[-0.88, -0.26], [0.26, 0.88]]) {
+        box(m, a, b, 0.38, hh - 0.07, -t + 0.01, t - 0.01, STONE, 'masonry');
+        box(m, a - 0.03, b + 0.03, hh - 0.07, hh, -t - 0.02, t + 0.02, STONE_L, 'masonry');
+      }
+      return m;
+    }
+    if (P.slit) {                                         // a stone wall with a tall narrow slit, splayed on the inside
+      const t = 0.15, x0 = -0.07, x1 = 0.07, y0 = 0.9, y1 = 1.95;
+      box(m, -h + 0.12, x0, -0.3, H - 0.12, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, x1, h - 0.12, -0.3, H - 0.12, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, x0, x1, -0.3, y0, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, x0, x1, y1, H - 0.12, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, x0 - 0.12, x0, y0 - 0.06, y1 + 0.06, -t - 0.04, t + 0.04, STONE_D, 'masonry');
+      box(m, x1, x1 + 0.12, y0 - 0.06, y1 + 0.06, -t - 0.04, t + 0.04, STONE_D, 'masonry');
+      box(m, x0 - 0.12, x1 + 0.12, y0 - 0.1, y0, -t - 0.05, t + 0.05, STONE_L, 'masonry');
+      box(m, x0 - 0.12, x1 + 0.12, y1, y1 + 0.1, -t - 0.05, t + 0.05, STONE_L, 'masonry');
+      box(m, -h, -h + 0.14, -0.3, H, -t, t, STONE_D, 'masonry');
+      box(m, h - 0.14, h, -0.3, H, -t, t, STONE_D, 'masonry');
+      box(m, -h, h, H - 0.14, H, -t - 0.01, t + 0.01, STONE_L, 'masonry');
+      box(m, -h - 0.02, h + 0.02, -0.3, 0.32, -t - 0.03, t + 0.03, STONE_D, 'masonry');
+      return m;
+    }
+    if (P.floor) {                                        // a slab (its top at y = 0), planks or flags on top, beams under
+      if (stone) {
+        box(m, -h, h, -FLOOR_T, 0, -h, h, STONE, 'masonry', STONE_L);
+        for (const k of [-0.5, 0, 0.5]) { box(m, -h, h, 0, 0.012, k - 0.02, k + 0.02, STONE_D, 'masonry'); box(m, (k + 0.25) - 0.02, (k + 0.25) + 0.02, 0, 0.012, -h, h, STONE_D, 'masonry'); }
+      } else {
+        box(m, -h, h, -FLOOR_T, 0, -h, h, WOOD_L, 'planks');
+        for (let k = 1; k < 8; k++) box(m, -h, h, 0, 0.01, -h + k * G / 8 - 0.012, -h + k * G / 8 + 0.012, WOOD_D, 'bark');
+        for (const x of [-h + 0.3, h - 0.3]) box(m, x - 0.08, x + 0.08, -FLOOR_T - 0.16, -FLOOR_T, -h, h, WOOD_D, 'bark');
+      }
+      return m;
+    }
+    if (P.tile) {                                         // lies on the ground: its corners at the ground's heights
+      const c = corners || [0, 0, 0, 0], lift = 0.05;
+      const at = (lx, lz) => { const u = (lx + h) / G, v = (lz + h) / G; return (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[3] * (1 - u) + c[2] * u) * v + lift; };
+      const col = stone ? STONE : WOOD_L, seam = stone ? STONE_D : WOOD_D, layer = stone ? 'masonry' : 'planks';
+      const pt = (lx, lz, dy = 0) => [lx, at(lx, lz) + dy, lz];
+      const n = 4;                                        // a 4 x 4 grid of small quads, so the surface follows the ground
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const a = -h + i * G / n, b = a + G / n, d = -h + j * G / n, e = d + G / n;
+        quad(m, pt(a, e), pt(b, e), pt(b, d), pt(a, d), col, layer);
+      }
+      // a skirt round the edge, down into the ground (no gap on a slope)
+      for (const [[x0, z0], [x1, z1]] of [[[-h, h], [h, h]], [[h, h], [h, -h]], [[h, -h], [-h, -h]], [[-h, -h], [-h, h]]]) quad(m, pt(x0, z0, -0.35), pt(x1, z1, -0.35), pt(x1, z1), pt(x0, z0), seam, layer);
+      // seams: planks across, or four flags
+      const seams = stone ? [[-h, 0, h, 0], [0, -h, 0, h]] : [1, 2, 3, 4, 5, 6, 7].map((k) => [-h, -h + k * G / 8, h, -h + k * G / 8]);
+      for (const [x0, z0, x1, z1] of seams) {
+        const w = 0.02, ax = z0 === z1;
+        for (let t = 0; t < 4; t++) {
+          const p0 = ax ? [x0 + (x1 - x0) * t / 4, z0] : [x0, z0 + (z1 - z0) * t / 4], p1 = ax ? [x0 + (x1 - x0) * (t + 1) / 4, z0] : [x0, z0 + (z1 - z0) * (t + 1) / 4];
+          const ox = ax ? 0 : w, oz = ax ? w : 0;
+          quad(m, pt(p0[0] - ox, p0[1] + oz, 0.006), pt(p1[0] - ox, p1[1] + oz, 0.006), pt(p1[0] + ox, p1[1] - oz, 0.006), pt(p0[0] + ox, p0[1] - oz, 0.006), seam, layer);
+        }
+      }
+      return m;
+    }
+    if (P.stairs) {                                       // from y = 0 at z = -h up to H at z = 3h (two squares)
+      const n = 8, run = 2 * G / n, rise = H / n;
+      if (stone) {
+        for (let k = 0; k < n; k++) box(m, -h + 0.05, h - 0.05, -0.2, (k + 1) * rise, -h + k * run, -h + (k + 1) * run, STONE, 'masonry', STONE_L);
+      } else {
+        for (let k = 0; k < n; k++) box(m, -h + 0.14, h - 0.14, (k + 1) * rise - 0.08, (k + 1) * rise, -h + k * run - 0.02, -h + (k + 1) * run + 0.04, WOOD_L, 'planks');
+        for (const x of [-h + 0.08, h - 0.08]) slopeBeam(m, x, 0.07, -h, -0.35, 3 * h, H - 0.35, 0.4, WOOD_D, 'bark');
+      }
+      return m;
+    }
+    if (P.fire) {                                         // a ring of stones, crossed logs, ash
+      prism(m, 0, 0, 0.42, 0.42, 0, 0.03, 10, ASH, 'flat');
+      for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; blob(m, Math.sin(a) * 0.52, 0.08, Math.cos(a) * 0.52, 0.14, 0.11, 0.13, k % 2 ? STONE : STONE_D, 'rock', k + 3, 0.2, true); }
+      for (let k = 0; k < 4; k++) {
+        const from = m.p.length;
+        box(m, -0.06, 0.06, 0, 0.12, -0.34, 0.34, k % 2 ? WOOD_D : [70, 46, 28], 'bark');
+        rotY(m, k * Math.PI / 4 + 0.3, from);
+        shift(m, 0, 0.05 + 0.04 * k, 0, from);
+      }
+      return m;
+    }
+    if (P.bed) {                                          // long along z: the head at -z
+      box(m, -0.55, 0.55, 0.14, 0.34, -1.05, 1.05, WOOD, 'planks');
+      for (const [x, z] of [[-0.5, -1.0], [0.5, -1.0], [-0.5, 1.0], [0.5, 1.0]]) box(m, x - 0.05, x + 0.05, 0, 0.16, z - 0.05, z + 0.05, WOOD_D, 'bark');
+      box(m, -0.5, 0.5, 0.34, 0.48, -0.98, 0.98, CLOTH, 'flat');
+      box(m, -0.53, 0.53, 0.42, 0.53, -0.25, 0.99, RED, 'flat');
+      box(m, -0.53, 0.53, 0.5, 0.535, -0.27, -0.2, [196, 150, 70], 'flat');
+      box(m, -0.36, 0.36, 0.48, 0.6, -0.95, -0.62, [236, 230, 214], 'flat');
+      box(m, -0.56, 0.56, 0, 1.02, -1.1, -1.0, WOOD_D, 'bark');
+      box(m, -0.56, 0.56, 0, 0.62, 1.0, 1.08, WOOD_D, 'bark');
+      return m;
+    }
+    if (P.light) {                                        // a post, an iron cup, a torch head (the flame is the page's)
+      prism(m, 0, 0, 0.07, 0.055, -0.2, 1.65, 6, WOOD_D, 'bark');
+      prism(m, 0, 0, 0.07, 0.12, 1.6, 1.78, 8, IRON, 'flat');
+      prism(m, 0, 0, 0.1, 0.09, 1.7, 1.86, 8, [96, 70, 40], 'bark');
+      return m;
+    }
+    if (type === 'banner') {                              // a pole, a crossbar, red cloth with a gold mark
+      prism(m, 0, 0, 0.05, 0.045, -0.2, 3.0, 6, WOOD_D, 'bark');
+      prism(m, 0, 0, 0.07, 0, 3.0, 3.16, 6, GOLD, 'flat');
+      box(m, -0.46, 0.46, 2.72, 2.8, 0.03, 0.09, WOOD_D, 'bark');
+      box(m, -0.4, 0.4, 1.25, 2.72, 0.04, 0.07, RED, 'flat');
+      box(m, -0.4, 0.4, 1.19, 1.25, 0.035, 0.075, GOLD, 'flat');
+      const from = m.p.length;
+      box(m, -0.12, 0.12, -0.12, 0.12, 0.07, 0.085, GOLD, 'flat');
+      for (let i = from; i < m.p.length; i += 3) { const x = m.p[i], y = m.p[i + 1]; m.p[i] = (x - y) * 0.7071; m.p[i + 1] = (x + y) * 0.7071 + 2.05; }
+      return m;
+    }
+    if (type === 'table') {
+      box(m, -0.8, 0.8, 0.75, 0.85, -0.45, 0.45, WOOD_L, 'planks');
+      for (const [x, z] of [[-0.7, -0.36], [0.7, -0.36], [-0.7, 0.36], [0.7, 0.36]]) box(m, x - 0.05, x + 0.05, 0, 0.75, z - 0.05, z + 0.05, WOOD_D, 'bark');
+      box(m, -0.7, 0.7, 0.2, 0.27, -0.03, 0.03, WOOD_D, 'bark');
+      return m;
+    }
+    if (type === 'bench') {
+      box(m, -0.75, 0.75, 0.4, 0.48, -0.22, 0.22, WOOD_L, 'planks');
+      for (const x of [-0.6, 0.6]) box(m, x - 0.05, x + 0.05, 0, 0.4, -0.2, 0.2, WOOD_D, 'bark');
+      return m;
+    }
+    if (type === 'barrel') {
+      const wood = [150, 108, 64], band = [70, 66, 62];
+      prism(m, 0, 0, 0.3, 0.35, 0, 0.47, 10, wood, 'planks');
+      prism(m, 0, 0, 0.35, 0.3, 0.47, 0.95, 10, wood, 'planks');
+      for (const y of [0.16, 0.78]) prism(m, 0, 0, 0.335, 0.335, y, y + 0.05, 10, band, 'flat');
+      return m;
+    }
+    return null;
   }
 
   // A gathering node's look (in its own frame, standing at y = 0), or its stump / rubble once taken.
@@ -618,7 +912,8 @@
     return { pos: [n.pos[0], groundY + 0.5 * s, n.pos[1]], size: [1.7 * s, 1.0 * s, 1.5 * s], rot: [0, (n.yaw || 0) * DEG, 0] };
   }
 
-  const api = { Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
+  const api = { Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, TABS: BD.tabs || [{ id: 'all', name: 'All', pieces: BD.order }], GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
+    hOf, isFloor, isTile, isStairs, isRoof, cellsOf, sizeOf, RISE_DIR,
     toolOf, radiusOf, smashLoot, blocksOf, probesOf, overlapsPlayer, roomFor, costText, shortOf, pieceShape, nodeShape, nodeBlock, roadDist, BD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxBuild = api;

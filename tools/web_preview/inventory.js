@@ -489,7 +489,10 @@
 
     // ---- potions at work
     buffLeft(kind, time) { const b = this.buffs[kind]; return b && b.until > time ? b.until - time : 0; }
-    speedMultiplier(time) { return this.buffLeft('swift', time) > 0 ? this.buffs.swift.value : 1; }
+    speedMultiplier(time) { return (this.buffLeft('swift', time) > 0 ? this.buffs.swift.value : 1) * this.fedBy('light', time); }
+    // Round 31: food at work (one at a time): 'hearty' (you take less), 'fire' (you hit harder), 'light' (you run faster)
+    fedBy(effect, time) { const f = this.buffs.fed; return f && f.effect === effect && f.until > time ? f.value : 1; }
+    foodDamage(time) { return this.fedBy('fire', time); }
 
     unequip(slot) {
       const id = this.equipped[slot];
@@ -520,7 +523,7 @@
     // Share of a hit's damage that gets through armour and tonics (1 = none stopped).
     damageTaken(time = 0) {
       const armour = DATA.armour_k / (DATA.armour_k + this.armour());
-      return armour * (this.buffLeft('ironskin', time) > 0 ? this.buffs.ironskin.value : 1);
+      return armour * (this.buffLeft('ironskin', time) > 0 ? this.buffs.ironskin.value : 1) * this.fedBy('hearty', time);
     }
 
     // Stat bonuses of everything worn and held ({str, agi, int}).
@@ -549,9 +552,31 @@
     }
 
     // Use a potion on `combatant`. Returns false when nothing happened (none left, full health).
-    use(id, combatant) {
+    // Round 31: raw meat cooks (all of it at once) when `opts.fire` (you stand by a fire), else it waits for one; food
+    // heals and gives its buff even at full health (the one food buff you have is replaced).
+    use(id, combatant, opts = {}) {
       const it = itemOf(id);
       if (!it || it.kind !== 'consumable' || !this.count(id) || !combatant || combatant.dead) return false;
+      if (it.cooks) {
+        if (!opts.fire) { this.events.push({ type: 'need_fire', id }); return false; }
+        const n = this.count(id);
+        this.remove(id, n);
+        const got = this.add(it.cooks, n);
+        if (got < n) this.add(id, n - got);                 // (no room for all of it: the rest stays raw)
+        this.events.push({ type: 'cooked', id, to: it.cooks, n: got });
+        return got > 0;
+      }
+      if (it.food) {
+        const amount = Math.round(combatant.maxHealth * (it.heal || 0));
+        if (amount && combatant.health < combatant.maxHealth) {
+          combatant.health = Math.min(combatant.maxHealth, combatant.health + amount);
+          combatant.cw.events.push({ type: 'heal', who: combatant, amount });
+        }
+        this.buffs.fed = { until: combatant.cw.time + it.food.seconds, value: it.food.value, effect: it.food.effect, id };
+        this.remove(id, 1);
+        this.events.push({ type: 'use', id, food: true });
+        return true;
+      }
       if (it.heal) {
         if (combatant.health >= combatant.maxHealth) { this.events.push({ type: 'full_health', id }); return false; }
         const amount = Math.round(combatant.maxHealth * it.heal);

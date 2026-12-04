@@ -1482,7 +1482,7 @@ varying vec3 vDetailPos;
       playerCombat.lifesteal = tf.lifesteal;
       talentTaken = 1 - tf.taken;
       // talents (2026-10-26): the tree of the weapon in hand adds damage or speed; the ability buttons
-      playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w) * inventory.weaponMult();
+      playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w) * inventory.weaponMult() * inventory.foodDamage(cw.time);   // (round 31: Drake Steak)
       playerCombat.attackRate = () => e.rate * progress.talents.rateFor(playerCombat.weaponId);
       playerCombat.abilityFor = (slot, w) => progress.talents.ability(slot, w);
       playerCombat.bonusRegen = e.regen;
@@ -2672,6 +2672,8 @@ varying vec3 vDetailPos;
       if (it.kind === 'consumable') {
         const slot = beltSlotOf(id);
         if (where === 'buy' || where === 'sell') return `<b>${it.name}</b>${desc(it.text)}${foot(money)}`;
+        if (it.cooks) return `<b>${it.name}</b>${desc(it.text)}` + foot(nearFire(player.position) ? 'Click to cook it (all of it) on the fire here.' : 'Stand by a fire, then click it to cook it.');
+        if (it.food) return `<b>${it.name}</b>${desc(it.text)}` + foot('Click to eat it.');
         return `<b>${it.name}</b>${desc(it.text)}` + foot(slot >= 0 ? `In potion slot ${slot + 1}: press ${slot + 5} to drink.` : 'Click to put it in a potion slot.');
       }
       return `<b>${it.name}</b>${desc(it.text)}${it.kind === 'material' || where === 'buy' ? foot(money) : ''}`;
@@ -2797,7 +2799,9 @@ varying vec3 vDetailPos;
             }
             bagPicked = null;
             if (it.kind === 'armour' || it.kind === 'weapon') inventory.equipAt(i);
-            else if (it.kind === 'consumable') {
+            else if (it.kind === 'consumable' && (it.cooks || it.food)) {          // (round 31: cook it by a fire; eat it)
+              inventory.use(e.id, playerCombat, { fire: !!nearFire(player.position) });
+            } else if (it.kind === 'consumable') {
               const slot = beltSlotOf(e.id);
               // (round 23: the potion keys are 5 and 6 since round 21)
               if (slot >= 0) toast(`${it.name} is in potion slot ${slot + 1}: press ${slot + 5} to drink.`);
@@ -3140,6 +3144,10 @@ varying vec3 vDetailPos;
         }
         if (ev.type === 'use') sound.drink();
         if (ev.type === 'full_health') toast('You are already at full health.');
+        // round 31: cooking and food
+        if (ev.type === 'need_fire') toast(`Stand by a fire to cook your ${itemName(ev.id).toLowerCase()}: your campfire (Build, Misc), or a fire in a town or camp.`);
+        if (ev.type === 'cooked') { sound.place(); toast(`Cooked: ${ev.n} ${itemName(ev.id).toLowerCase()} into ${itemName(ev.to)}. Click it in your bag to eat it.`); }
+        if (ev.type === 'use' && ev.food) { const F = CD.items[ev.id].food; toast(`${itemName(ev.id)}: ${F.name} for ${Math.round(F.seconds / 60)} minutes. ${CD.items[ev.id].text.replace(/^Restores 30% of your health\. Then for 10 minutes /, 'You ')}`); }
       }
       inventory.events.length = 0;
       const key = JSON.stringify(inventory.look());
@@ -3189,10 +3197,13 @@ varying vec3 vDetailPos;
         const left = inventory.buffLeft(kind, cw.time);
         if (left > 0) parts.push([kind, id, Math.ceil(left)]);
       }
+      // (round 31: the food you ate, in minutes)
+      const fed = inventory.buffs.fed, fedLeft = inventory.buffLeft('fed', cw.time);
+      if (fed && fedLeft > 0) parts.push(['fed', fed.id, fedLeft > 90 ? Math.ceil(fedLeft / 60) + 'm' : Math.ceil(fedLeft) + 's']);
       const key = parts.map((p) => p.join(':')).join(',');
       if (key === buffKey) return;
       buffKey = key;
-      buffsEl.innerHTML = parts.map(([kind, id, s]) => `<span class="buff" title="${itemName(id)}: ${CD.items[id].text}">${IC.itemIcon(id)}${s}s</span>`).join('');
+      buffsEl.innerHTML = parts.map(([kind, id, s]) => `<span class="buff${kind === 'fed' ? ' fed' : ''}" title="${itemName(id)}: ${kind === 'fed' ? CD.items[id].food.name + '. ' : ''}${CD.items[id].text}">${IC.itemIcon(id)}${typeof s === 'number' ? s + 's' : s}</span>`).join('');
     }
 
     // What's in reach: a loot bag, a weapon on the ground, a chest or the trader. G (or the button in
@@ -3239,9 +3250,17 @@ varying vec3 vDetailPos;
         const n = gather.near(player.position);
         const dn = n ? Math.hypot(n.pos[0] - player.position.x, n.pos[1] - player.position.z) - BU.radiusOf(n) : Infinity;
         if (n && (!best || dn < bestD + 0.3)) { best = { kind: 'node', node: n }; bestD = dn; }
-        const fy = player.facingYaw, bp = builds.usable(player.position, 1.9, { x: Math.sin(fy), z: Math.cos(fy) });
+        const fy = player.facingYaw, bp = builds.usable(player.position, BU.PIECES.bed ? 2.4 : 1.9, { x: Math.sin(fy), z: Math.cos(fy) });
         const db = bp ? Math.hypot(bp.x - player.position.x, bp.z - player.position.z) : Infinity;
         if (bp && (!best || db < bestD + 0.3)) { best = { kind: 'piece', piece: bp }; bestD = db; }
+      }
+      // round 31: by a fire with raw meat in the bag: cook it
+      {
+        const f = nearFire(player.position), raw = RAW_MEAT.filter((id) => inventory.count(id));
+        if (f && raw.length) {
+          const d = Math.hypot(f.x - player.position.x, f.z - player.position.z);
+          if (!best || d < bestD + 0.3) { best = { kind: 'cook', raw }; bestD = d; }
+        }
       }
       // round 15c: a waystone
       if (!den.active && !gathering) {
@@ -3283,7 +3302,8 @@ varying vec3 vDetailPos;
           inReach.kind === 'qfind' ? `${CD.quests[inReach.qid].goal.verb || 'Pick up'}<small>${CD.quests[inReach.qid].goal.item}</small>` :
           inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
-          inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : 'Open the crate') :
+          inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` : 'Open the crate') :
+          inReach.kind === 'cook' ? `Cook your meat<small>${inReach.raw.map((id) => `${inventory.count(id)} ${itemName(id).toLowerCase()}`).join(', ')}</small>` :
           inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : guardOf(inReach) ? `Locked<small>${guardOf(inReach)} has the key</small>` : 'Open the chest') : pickupLabel(inReach);
         if (html !== interactHtml) { interactHtml = html; interactText.innerHTML = html; }
       }
@@ -3347,7 +3367,8 @@ varying vec3 vDetailPos;
       if (inReach.kind === 'node') { startGather(inReach.node); return; }
       if (inReach.kind === 'qfind') { findIt(inReach.qid); return; }
       if (inReach.kind === 'qperson') { meetEscort(inReach.qid); return; }
-      if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else openCrate(inReach.piece); return; }
+      if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else if (BU.PIECES[inReach.piece.type].bed) restAt(inReach.piece); else openCrate(inReach.piece); return; }
+      if (inReach.kind === 'cook') { cookAll(); return; }
       const got = pickups.take(inReach, inventory);
       lootPop(got, inReach.kind === 'chest' ? 'The chest held' : '');
       if (got.left) toast(lootLine(got) ? 'No room in your bags: some things were left behind.' : 'No room in your bags.');
@@ -4351,6 +4372,81 @@ varying vec3 vDetailPos;
       }
       return plates.get(actor);
     }
+    // Round 31 (owner, 2026-12-01: "put icons on the merchants describing their role, above their heads under quest
+    // marker if applies"): a round badge over every trader: crossed swords (weapons), a shield (armour; with a little anvil
+    // where the smith works), a hammer and a pick (tools; and the stables), a flame (the raid's keeper of the fires).
+    // Over their name; a quest mark, if they have one, goes above it.
+    const ROLE = (T) => (T.shop === 'weapons' ? 'weapons' : T.shop === 'armour' ? (T.smith ? 'smith' : 'armour') : T.shop === 'tools' ? 'tools' : 'keeper');
+    const ROLE_WORDS = { weapons: 'Weapons', armour: 'Armour', smith: 'Armour and the smith', tools: 'Tools and the stables', keeper: 'Supplies' };
+    const BADGE_NEAR = 40, BADGE_PX = 34, NAME_PX = 30;
+    // the badge keeps one size on the screen and sits just over the name tag (the tag is a fixed size on the screen, so
+    // the badge's height over the head grows with distance): {up, size} in metres at `d` m from the camera
+    function badgeAt(d) {
+      const k = app.clientHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
+      return { up: 0.45 + (NAME_PX + BADGE_PX / 2 + 2) * d / k, size: BADGE_PX * d / k, top: 0.45 + (NAME_PX + BADGE_PX + 6) * d / k };
+    }
+    const badgeMats = {};
+    function badgeMaterial(role) {
+      if (badgeMats[role]) return badgeMats[role];
+      const c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const g = c.getContext('2d');
+      g.beginPath(); g.arc(48, 48, 42, 0, Math.PI * 2); g.fillStyle = 'rgba(16, 26, 24, 0.9)'; g.fill();
+      g.lineWidth = 5; g.strokeStyle = '#d9a24e'; g.stroke();
+      g.beginPath(); g.arc(48, 48, 35, 0, Math.PI * 2); g.lineWidth = 1.5; g.strokeStyle = 'rgba(255, 226, 160, 0.45)'; g.stroke();
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      const steel = '#e8ecee', wood = '#b57f45', gold = '#ffd36b';
+      const blade = (x0, y0, x1, y1) => {                          // a sword from its tip (x0, y0) to its pommel
+        g.strokeStyle = steel; g.lineWidth = 6; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * 0.68, y0 + (y1 - y0) * 0.68); g.stroke();
+        const gx = x0 + (x1 - x0) * 0.68, gy = y0 + (y1 - y0) * 0.68, nx = -(y1 - y0), ny = x1 - x0, L = Math.hypot(nx, ny);
+        g.strokeStyle = gold; g.lineWidth = 5; g.beginPath(); g.moveTo(gx + nx / L * 10, gy + ny / L * 10); g.lineTo(gx - nx / L * 10, gy - ny / L * 10); g.stroke();
+        g.strokeStyle = wood; g.lineWidth = 5; g.beginPath(); g.moveTo(gx, gy); g.lineTo(x1, y1); g.stroke();
+      };
+      if (role === 'weapons') { blade(26, 24, 70, 72); blade(70, 24, 26, 72); }
+      else if (role === 'armour' || role === 'smith') {
+        g.beginPath(); g.moveTo(48, 20); g.lineTo(70, 28); g.lineTo(68, 52); g.quadraticCurveTo(64, 68, 48, 77); g.quadraticCurveTo(32, 68, 28, 52); g.lineTo(26, 28); g.closePath();
+        g.fillStyle = '#7f8c96'; g.fill(); g.lineWidth = 4; g.strokeStyle = steel; g.stroke();
+        g.beginPath(); g.moveTo(48, 24); g.lineTo(48, 72); g.moveTo(31, 40); g.lineTo(65, 40); g.lineWidth = 4; g.strokeStyle = gold; g.stroke();
+        if (role === 'smith') {                                    // a little anvil, bottom right
+          g.fillStyle = '#2b2f33'; g.strokeStyle = gold; g.lineWidth = 2;
+          g.beginPath(); g.moveTo(62, 66); g.lineTo(84, 66); g.lineTo(80, 72); g.lineTo(76, 72); g.lineTo(78, 80); g.lineTo(66, 80); g.lineTo(68, 72); g.lineTo(64, 72); g.closePath(); g.fill(); g.stroke();
+        }
+      } else if (role === 'tools') {
+        g.strokeStyle = wood; g.lineWidth = 6;
+        g.beginPath(); g.moveTo(28, 74); g.lineTo(62, 30); g.moveTo(68, 74); g.lineTo(34, 30); g.stroke();
+        g.fillStyle = steel; g.fillRect(52, 20, 22, 14);                                     // the hammer's head
+        g.strokeStyle = steel; g.lineWidth = 6; g.beginPath(); g.moveTo(20, 34); g.quadraticCurveTo(34, 18, 50, 28); g.stroke();   // the pick's
+      } else {                                                       // a flame
+        g.beginPath(); g.moveTo(48, 18); g.quadraticCurveTo(70, 42, 62, 62); g.quadraticCurveTo(56, 78, 48, 78); g.quadraticCurveTo(36, 78, 32, 64); g.quadraticCurveTo(28, 46, 48, 18);
+        g.fillStyle = '#ff8a2a'; g.fill();
+        g.beginPath(); g.moveTo(48, 40); g.quadraticCurveTo(58, 54, 54, 66); g.quadraticCurveTo(50, 74, 46, 72); g.quadraticCurveTo(38, 66, 42, 54); g.closePath(); g.fillStyle = '#ffe08a'; g.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      badgeMats[role] = new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, fog: false });
+      return badgeMats[role];
+    }
+    const badges = new Map();                    // actor -> sprite
+    function updateTraderBadges() {
+      for (const [a, T] of traderOf) {
+        let b = badges.get(a);
+        const near = a.vis && a.vis.root.visible && Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z) < BADGE_NEAR;
+        if (!near) { if (b) b.visible = false; continue; }
+        if (!b) {
+          b = new THREE.Sprite(badgeMaterial(ROLE(T)));
+          b.scale.set(0.62, 0.62, 1);
+          b.renderOrder = 7;
+          b.userData.role = ROLE(T);
+          scene.add(b);
+          badges.set(a, b);
+        }
+        b.visible = true;
+        const r = a.vis.root.position, at = badgeAt(Math.max(2, camera.position.distanceTo(r)));
+        b.position.set(r.x, r.y + a.ch.def.capsule_height + at.up, r.z);
+        b.scale.set(at.size, at.size, 1);
+      }
+      for (const [a, b] of badges) if (!traderOf.has(a)) { scene.remove(b); badges.delete(a); }
+    }
     // The nearest trader's name over their head (round 8: one in each town).
     const traderTag = $('trader-tag'), traderTagName = $('trader-tag-name');
     function updateTraderTag() {
@@ -4376,8 +4472,9 @@ varying vec3 vDetailPos;
         const d = Math.hypot(r.x - player.position.x, r.z - player.position.z);
         if (d < (mark && mark !== '…' ? 45 : 14) && d < bestD) { best = { gid, a, mark }; bestD = d; }
       }
-      const s2 = best ? screenOf(best.a.vis.root.position, best.a.ch.def.capsule_height + 0.45) : null;
+      const s2 = best ? screenOf(best.a.vis.root.position, best.a.ch.def.capsule_height + (traderOf.has(best.a) ? badgeAt(Math.max(2, camera.position.distanceTo(best.a.vis.root.position))).top : 0.45)) : null;   // (round 31: above a trader's badge)
       questTag.hidden = !s2;
+      if (s2 && traderOf.has(best.a)) traderTag.hidden = true;
       if (!s2) return;
       const g = QUEST_GIVERS[best.gid];
       if (questTagName.textContent !== g.name) { questTagName.textContent = g.name; questTagTitle.textContent = g.title || ''; }
@@ -4399,6 +4496,7 @@ varying vec3 vDetailPos;
     function updatePlates() {
       updateTraderTag();
       updateQuestTag();
+      updateTraderBadges();                      // (round 31)
       for (const actor of actors.concat(creatureActors)) {
         const c = actor.combatant;
         if (!c) continue;
@@ -4415,7 +4513,8 @@ varying vec3 vDetailPos;
         if (!s || dist > 45) { p.el.style.display = 'none'; continue; }
         p.el.style.display = '';
         p.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
-        p.el.className = 'nameplate' + (c.state === 'neutral' ? ' neutral' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
+        // (round 31: a passive one's name is yellow until you provoke it, an aggressive one's red)
+        p.el.className = 'nameplate' + (c.state === 'neutral' ? ' neutral' : '') + (c.isDummy ? '' : c.calm() ? ' passive' : c.state !== 'hostile' ? ' aggressive' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
         if (p.name.textContent !== c.name) p.name.textContent = c.name;
         const ck = c.isDummy || !c.level ? '' : c.level + ':' + progress.level;
         if (p.chipKey !== ck) { p.chipKey = ck; p.chip.innerHTML = ck ? levelChip(c.level) : ''; }
@@ -4906,7 +5005,8 @@ varying vec3 vDetailPos;
               // (round 28, owner: "tax or no we need it": falling wears everything you wear; any smith mends it)
               const broke = inventory.wear(INV.DUR.death);
               inventory.events.length = 0; afterInventory();
-              toast(`You were defeated. Back on your feet in a moment. Your gear wears (${INV.DUR.death}%)${broke.length ? ': something broke, see a smith' : ''}.`);
+              toast(`You were defeated. ${builds.homes().length ? 'Choose where to get up.' : 'Back on your feet in a moment.'} Your gear wears (${INV.DUR.death}%)${broke.length ? ': something broke, see a smith' : ''}.`);
+              offerRespawn();                  // (round 31: here, or a home)
             }
             else {
               // (round 13: a boss fight tells its own end: the dungeon, the raid, the world bosses)
@@ -6648,9 +6748,22 @@ varying vec3 vDetailPos;
       const P = BU.PIECES[p.type], g = new THREE.Group(), m = mat || envMaterial;
       g.position.set(p.x, p.y, p.z);
       g.rotation.y = p.rot * Math.PI / 2;
-      const body = new THREE.Mesh(P.slot === 'free' ? shapeOf('crate').geo : pieceGeoOf(p.type), m);
-      body.castShadow = body.receiveShadow = !mat;
+      // (round 31: a ground tile has its own shape, following the ground under it; the new free pieces their own)
+      const geo = p.type === 'crate' ? shapeOf('crate').geo : P.tile ? shapeGeo(BU.pieceShape(p.type, 'all', p.c)) : pieceGeoOf(p.type);
+      const body = new THREE.Mesh(geo, m);
+      body.castShadow = !mat && !P.tile;
+      body.receiveShadow = !mat;
       g.add(body);
+      if (P.tile) g.userData.ownGeo = geo;
+      // (round 31) a campfire's and a torch's flames, and a warm glow (not on the see-through ghost)
+      if ((P.fire || P.light) && !mat) {
+        const { geo: fg } = shapeOf('flame');
+        const flames = P.fire ? [[0, 0.1, 0, 1.0], [0.18, 0.08, 0.1, 0.7], [-0.15, 0.08, -0.12, 0.75]] : [[0, 1.84, 0, 0.42]];
+        for (const [x, y, z, sc] of flames) { const f = new THREE.Mesh(fg, fireMaterial); f.position.set(x, y, z); f.scale.setScalar(sc); f.rotation.y = sc * 3; g.add(f); }
+        const halo = glowSprite([1.0, 0.6, 0.25], P.fire ? 3.2 : 1.6);
+        halo.position.y = P.fire ? 0.7 : 2.0;
+        g.add(halo);
+      }
       let hinge = null;
       if (P.door) {
         hinge = new THREE.Group();
@@ -6679,6 +6792,7 @@ varying vec3 vDetailPos;
       const v = pieceVis.get(p.id);
       if (!v) return;
       scene.remove(v.group);
+      if (v.group.userData.ownGeo) v.group.userData.ownGeo.dispose();
       for (const b of v.blocks) { world.removeBlock(b); pieceBlocks.delete(b); }
       pieceVis.delete(p.id);
     }
@@ -6737,7 +6851,8 @@ varying vec3 vDetailPos;
       if (on && playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
       if (on && !building) {
         stopGather();
-        building = { type: building ? building.type : BU.ORDER[0], turn: 0, remove: false, spot: null, why: null };
+        building = { type: building ? building.type : BU.ORDER[0], turn: 0, remove: false, spot: null, why: null, tab: (BU.TABS.find((t) => t.pieces.includes(lastPiece)) || BU.TABS[0]).id };
+        if (lastPiece && BU.PIECES[lastPiece]) building.type = lastPiece;
         if (playerCombat.target) playerCombat.disengage();
         setWeaponVisual(playerActor.vis, 'hammer');
         openPanel(null); setShop(false); closeDialog(); setWorldMap(false); closeCrate();
@@ -6748,12 +6863,30 @@ varying vec3 vDetailPos;
       if (ghost) { scene.remove(ghost); ghost = null; ghostKey = ''; }
       buildEl.hidden = !building;
       $('actionbar').hidden = !!building;
+      $('app').classList.toggle('building', !!building);          // (round 31: a phone's ability buttons step aside)
       $('build-btn').setAttribute('aria-pressed', String(!!building));
       renderBuildBar();
     }
+    let lastPiece = null;                       // (round 31: the bar opens on the piece and tab you used last)
     function pieceIcon(type) {
       const P = BU.PIECES[type], wood = P.look === 'wood', f = wood ? '#a8743e' : '#9a968e', d = wood ? '#5a3a1e' : '#4a4740';
       const s = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
+      const k = '#1a1208';
+      // round 31: the new pieces
+      if (P.palisade) return s([5, 10, 15, 20, 25].map((x) => `<path d="M${x} 29 V9 L${x + 2.5} 4 L${x + 5} 9 V29 Z" fill="${x % 10 ? '#a8743e' : '#8a5a34'}" stroke="${k}" stroke-width="1"/>`).join('') + `<path d="M4 14h25M4 22h25" stroke="#5a3a1e" stroke-width="1.6"/>`);
+      if (P.battlement) return s(`<path d="M3 29 V14 H9 V8 H14 V14 H18 V8 H23 V14 H29 V29 Z" fill="${f}" stroke="${k}" stroke-width="1.2"/><path d="M3 21h26M10 14v7M22 14v7M16 21v8" stroke="${d}" stroke-width="0.8"/>`);
+      if (P.slit) return s(`<rect x="4" y="5" width="24" height="23" fill="${f}" stroke="${k}" stroke-width="1.2"/><path d="M4 11h24M4 17h24M4 23h24" stroke="${d}" stroke-width="0.8"/><rect x="14" y="8" width="4" height="15" fill="#1a2630" stroke="${d}" stroke-width="1.2"/>`);
+      if (P.floor) return s(`<path d="M3 17 L16 10 L29 17 L16 24 Z" fill="${wood ? '#c08a52' : '#aeaaa2'}" stroke="${k}" stroke-width="1.2"/><path d="M3 17 V20 L16 27 L29 20 V17 L16 24 Z" fill="${d}" stroke="${k}" stroke-width="1"/><path d="${wood ? 'M7 15 L20 22 M11 13 L24 20 M15 11 L27 17.6' : 'M9.5 13.5 L22.5 20.5 M9.5 20.5 L22.5 13.5'}" stroke="${d}" stroke-width="0.8"/>`);
+      if (P.tile) return s(`<path d="M3 20 L16 13 L29 20 L16 27 Z" fill="${wood ? '#c08a52' : '#aeaaa2'}" stroke="${k}" stroke-width="1.2"/><path d="${wood ? 'M7 18 L20 25 M11 16 L24 23 M15 14 L27 20.6' : 'M9.5 16.5 L22.5 23.5 M9.5 23.5 L22.5 16.5'}" stroke="${d}" stroke-width="0.8"/><path d="M5 30 Q16 26 27 30" stroke="#5f7a3a" stroke-width="1.4" fill="none"/>`);
+      if (P.stairs) return s(`<path d="M3 29 V24 H9 V19 H15 V14 H21 V9 H29 V29 Z" fill="${f}" stroke="${k}" stroke-width="1.2"/><path d="M3 24h6M9 19h6M15 14h6M21 9h8" stroke="${wood ? '#e0b070' : '#d6d2ca'}" stroke-width="1"/>`);
+      if (P.door && !wood) return s(`<rect x="4" y="5" width="24" height="23" fill="${f}" stroke="${k}" stroke-width="1.2"/><path d="M4 11h24M4 17h24M4 23h24" stroke="${d}" stroke-width="0.8"/><path d="M10 28 V14 Q16 8 22 14 V28 Z" fill="#c08a52" stroke="${d}" stroke-width="1.4"/><circle cx="19" cy="21" r="1" fill="${k}"/>`);
+      if (P.fire) return s(`<path d="M16 5 Q23 12 21 18 Q19.5 22 16 22 Q12.5 22 11 18 Q9 12 16 5 Z" fill="#ff8a2a" stroke="#7a2a0c" stroke-width="1"/><path d="M16 11 Q19 15 18 18 Q17 20 16 20 Q15 20 14 18 Q13 15 16 11 Z" fill="#ffe08a"/><path d="M6 27 L26 21 M6 21 L26 27" stroke="#5a3a1e" stroke-width="3"/><ellipse cx="16" cy="26" rx="12" ry="3" fill="none" stroke="#8a867e" stroke-width="2" stroke-dasharray="3 2"/>`);
+      if (P.bed) return s(`<path d="M3 26 V12 H7 V18 H29 V26" fill="none" stroke="${k}" stroke-width="1.4"/><rect x="7" y="17" width="22" height="6" fill="#ded2b6" stroke="${k}" stroke-width="1"/><rect x="15" y="16" width="14" height="7" fill="#96302a" stroke="${k}" stroke-width="1"/><rect x="8" y="14" width="6" height="4" rx="1" fill="#f0ead8" stroke="${k}" stroke-width="0.8"/><path d="M3 26h26" stroke="#5a3a1e" stroke-width="2.4"/>`);
+      if (P.light) return s(`<path d="M15 30 V13 H17 V30 Z" fill="#5a3a1e" stroke="${k}" stroke-width="0.8"/><path d="M12.5 13 H19.5 L18 10 H14 Z" fill="#3e3c3a" stroke="${k}" stroke-width="0.8"/><path d="M16 2 Q20.5 6 19 9.6 Q18 11 16 11 Q14 11 13 9.6 Q11.5 6 16 2 Z" fill="#ff9a3a" stroke="#7a2a0c" stroke-width="0.8"/>`);
+      if (type === 'banner') return s(`<path d="M8 30 V3" stroke="#5a3a1e" stroke-width="2"/><path d="M8 5 H25" stroke="#5a3a1e" stroke-width="1.6"/><path d="M10 5 H24 V23 L17 19 L10 23 Z" fill="#96302a" stroke="${k}" stroke-width="1"/><path d="M17 9 L20 12 L17 15 L14 12 Z" fill="#d6aa50"/>`);
+      if (type === 'table') return s(`<path d="M3 13 L22 9 L29 13 L10 17 Z" fill="#c08a52" stroke="${k}" stroke-width="1.1"/><path d="M5 14 V25 M10 17 V28 M27 14 V24 M21 11 V20" stroke="#5a3a1e" stroke-width="2"/>`);
+      if (type === 'bench') return s(`<path d="M3 17 L24 13 L29 16 L8 20 Z" fill="#c08a52" stroke="${k}" stroke-width="1.1"/><path d="M6 19 V26 M25 16 V23" stroke="#5a3a1e" stroke-width="3"/>`);
+      if (type === 'barrel') return s(`<path d="M9 5 H23 Q26 16 23 28 H9 Q6 16 9 5 Z" fill="#a8743e" stroke="${k}" stroke-width="1.2"/><path d="M8 10 H24 M7.6 22 H24.4" stroke="#46423e" stroke-width="2"/><path d="M13 5 Q12 16 13 28 M19 5 Q20 16 19 28" stroke="#5a3a1e" stroke-width="0.8" fill="none"/>`);
       if (P.slot === 'cell') return s(`<path d="M3 24 L29 10 L29 15 L3 29 Z" fill="${P.look === 'stone' ? '#5a6070' : '#8a5a34'}" stroke="#1a1208" stroke-width="1.2"/><path d="M9 23.5 L29 13 M16 20 L29 13.4" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>`);
       if (P.slot === 'free') return s(`<rect x="6" y="11" width="20" height="15" rx="1" fill="#a8743e" stroke="#1a1208" stroke-width="1.2"/><path d="M6 17h20M12 11v15M20 11v15" stroke="#5a3a1e" stroke-width="1"/>`);
       const frame = `<rect x="4" y="5" width="24" height="23" fill="${f}" stroke="#1a1208" stroke-width="1.2"/>`;
@@ -6762,11 +6895,25 @@ varying vec3 vDetailPos;
       if (P.window) return s(`${frame}${lines}<rect x="11" y="9" width="10" height="9" fill="#2a3c48" stroke="${d}" stroke-width="1.4"/><path d="M16 9v9M11 13.5h10" stroke="${d}" stroke-width="1"/>`);
       return s(frame + lines);
     }
+    const TAB_INK = { wood: '#b07a40', stone: '#a7a39b', misc: '#d9a24e' };
+    function tabOf() { return BU.TABS.find((t) => t.id === (building && building.tab)) || BU.TABS[0]; }
     function renderBuildBar() {
-      const list = $('build-pieces');
-      list.textContent = '';
+      const list = $('build-pieces'), tabs = $('build-tabs');
+      list.textContent = ''; tabs.textContent = '';
       if (!building) return;
-      BU.ORDER.forEach((type, k) => {
+      // round 31: Wood, Stone, Misc down the side (R for the next); the open one's pieces (1 to 9)
+      const open = tabOf();
+      for (const t of BU.TABS) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btab'; b.setAttribute('role', 'tab'); b.dataset.tab = t.id;
+        b.setAttribute('aria-selected', String(t === open));
+        b.style.setProperty('--k', TAB_INK[t.id] || '#888');
+        b.title = `${t.name}: ${t.pieces.map((x) => BU.PIECES[x].name).join(', ')} (R for the next kind)`;
+        b.innerHTML = `<i></i>${t.name}<span class="n">${t.pieces.length}</span>${t === open ? '<span class="key">R</span>' : ''}`;
+        b.addEventListener('click', () => { pickTab(t.id); b.blur(); });
+        tabs.appendChild(b);
+      }
+      open.pieces.forEach((type, k) => {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'bp';
         b.setAttribute('aria-pressed', String(!building.remove && building.type === type));
@@ -6784,12 +6931,24 @@ varying vec3 vDetailPos;
       $('build-place').innerHTML = building.remove ? `Take down <span class="key">${touchMode ? 'Tap' : 'Click'}</span>` : `Place <span class="key">${touchMode ? 'Tap' : 'Click'}</span>`;
       $('build-place').classList.toggle('taking', building.remove);
       $('buildbar').classList.toggle('taking', building.remove);
-      $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone`;
+      $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone` + (builds.homes().length ? ` · ${builds.homes().length} of ${BU.BD.homes.max} homes` : '');
     }
     function pickPiece(type) {
       if (!building) return;
-      building.type = type; building.remove = false; building.turn = 0;
+      building.type = type; building.remove = false; building.turn = 0; lastPiece = type;
+      const t = BU.TABS.find((x) => x.pieces.includes(type));
+      if (t) building.tab = t.id;
       renderBuildBar();
+    }
+    // round 31: open another kind of piece (its first piece, or the one you used in it last)
+    const lastInTab = {};
+    function pickTab(id) {
+      if (!building) return;
+      const t = BU.TABS.find((x) => x.id === id);
+      if (!t) return;
+      if (building.type) lastInTab[building.tab] = building.type;
+      building.tab = id;
+      pickPiece(lastInTab[id] && t.pieces.includes(lastInTab[id]) ? lastInTab[id] : t.pieces[0]);
     }
     function updateBuild() {
       if (!building) return;
@@ -6806,7 +6965,7 @@ varying vec3 vDetailPos;
       } else {
         s = builds.spot(building.type, player.position, dir, building.turn, groundAt);
         why = builds.check(s, buildEnv(), inventory);
-        key = `${s.type}:${s.rot}`;
+        key = `${s.type}:${s.rot}` + (s.c ? ':' + s.c.join(',') : '');
         buildHint.textContent = why || `${BU.PIECES[s.type].name}: ${BU.costText(s.type)}. ${touchMode ? 'Tap Place to build it here.' : 'Click, Enter or Place to build it here.'}`;
       }
       building.spot = s; building.why = why;
@@ -6814,7 +6973,7 @@ varying vec3 vDetailPos;
       const mat = building.remove ? ghostNo : why ? ghostNo : ghostOk;
       if (!s) { if (ghost) ghost.visible = false; return; }
       if (key !== ghostKey) {
-        if (ghost) scene.remove(ghost);
+        if (ghost) { scene.remove(ghost); if (ghost.userData.ownGeo) ghost.userData.ownGeo.dispose(); }
         ghost = pieceGroup(Object.assign({}, s, { open: false }), mat);
         ghost.scale.setScalar(building.remove ? 1.04 : 1);
         scene.add(ghost);
@@ -6919,14 +7078,113 @@ varying vec3 vDetailPos;
     // keys while the hammer is out (the rest of the keys work as always)
     function buildKey(code) {
       if (!building) return false;
-      const k = /^(Digit|Numpad)([1-9])$/.exec(code);
-      if (k && BU.ORDER[+k[2] - 1]) { pickPiece(BU.ORDER[+k[2] - 1]); return true; }
+      const k = /^(Digit|Numpad)([1-9])$/.exec(code), here = tabOf().pieces;
+      if (k && here[+k[2] - 1]) { pickPiece(here[+k[2] - 1]); return true; }
+      if (code === 'KeyR') { const i = BU.TABS.indexOf(tabOf()); pickTab(BU.TABS[(i + 1) % BU.TABS.length].id); return true; }     // (round 31: the next kind)
       if (code === 'KeyQ' || code === 'KeyE') { building.turn += code === 'KeyE' ? 1 : 3; return true; }
       if (code === 'KeyX') { building.remove = !building.remove; building.pinned = null; renderBuildBar(); return true; }
       if (code === 'Tab') { nextPiece(); return true; }                          // (round 23: the next piece near you)
       if (code === 'Enter' || code === 'NumpadEnter') { buildHere(); return true; }
       if (code === 'Escape' || code === 'KeyB') { setBuild(false); return true; }
       return false;
+    }
+
+    // ---- round 31: fires to cook at, beds to rest in (homes), and where you get up after a fall
+    const RAW_MEAT = Object.keys(CD.items).filter((id) => CD.items[id].cooks);
+    let worldFires = null;
+    // Every fire you can cook at: the campfires you built, the fires in towns and camps (the land's parts), a beacon you
+    // lit, the fires in the dungeon you are in. {x, y, z} of the nearest within reach of `pos`, or null.
+    function nearFire(pos, reach = (BU.BD.cook || { reach: 3.5 }).reach) {
+      if (!worldFires) {
+        worldFires = [];
+        for (const P of (WORLD.frontier && WORLD.frontier.parts) || []) for (const f of P.fires || []) worldFires.push({ x: f[0], y: f[1], z: f[2] });
+      }
+      let best = null, bestD = reach;
+      const look = (x, y, z) => { const d = Math.hypot(x - pos.x, z - pos.z); if (d < bestD && Math.abs(y - pos.y) < 3) { best = { x, y, z }; bestD = d; } };
+      for (const p of builds.pieces) if (BU.PIECES[p.type].fire) look(p.x, p.y, p.z);
+      if (!den.active) for (const f of worldFires) look(f.x, f.y, f.z);
+      for (const g of questFires.values()) look(g.position.x, g.position.y, g.position.z);
+      if (den.active && WORLD.dungeons[den.id]) {
+        const G = WORLD.dungeons[den.id], o = G.origin;
+        for (const f of G.fires || []) look(o[0] + f[0], o[1] + f[1], o[2] + f[2]);
+      }
+      return best;
+    }
+    function cookAll() {
+      const f = nearFire(player.position);
+      for (const id of RAW_MEAT) if (inventory.count(id)) inventory.use(id, playerCombat, { fire: !!f });
+      afterInventory();
+    }
+    // Rest in a bed: your health back, the game saved; it is a home you can get up at after a fall
+    function restAt(bed) {
+      if (playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
+      playerCombat.health = playerCombat.maxHealth;
+      saveGame();
+      sound.place();
+      const near = nearestPlaceName(bed.x, bed.z);
+      toast(`Home ${bed.home}${near ? ` (${near})` : ''}: you rest, and the game is saved. If you fall, you can get up here.`);
+    }
+    function nearestPlaceName(x, z) {
+      let best = null, bestD = Infinity;
+      for (const p of WD.PLACES) {
+        if (p.kind === 'territory') continue;
+        const d = Math.hypot(p.pos[0] - x, p.pos[1] - z);
+        if (d < bestD) { best = p; bestD = d; }
+      }
+      return best ? (bestD < (best.r || 30) + 20 ? `in ${best.name}` : `near ${best.name}`) : '';
+    }
+    // where you get up at a home: beside the bed, on its floor or the ground
+    function homeSpot(bed) {
+      const a = bed.rot * Math.PI / 2, side = [Math.cos(a) * 1.3, -Math.sin(a) * 1.3];
+      for (const k of [1, -1]) {
+        const x = bed.x + side[0] * k, z = bed.z + side[1] * k;
+        const onFloor = builds.pieces.some((f) => BU.isFloor(f.type) && Math.abs(f.y - bed.y) < 0.05 && Math.abs(f.x - x) <= BU.GRID / 2 && Math.abs(f.z - z) <= BU.GRID / 2);
+        const y = onFloor ? bed.y + 0.05 : world.groundY(x, z) + 0.2;
+        if (!onFloor && bed.y > world.groundY(bed.x, bed.z) + 1.2) continue;      // (a bed upstairs: get up on its floor)
+        return { x, y, z, yaw: Math.atan2(bed.x - x, bed.z - z) };
+      }
+      return { x: bed.x, y: bed.y + 0.6, z: bed.z, yaw: 0 };
+    }
+    // Owner: "a bed for a save spot where you can select to respawn after death [current place/home1/home2/home 3(max)]".
+    // You fall: a choice comes up (when you have a home): get up here (the nearest waystone you touched, as before), or
+    // at Home 1, 2 or 3. Until you choose you stay down.
+    const fallenEl = $('fallen');
+    function offerRespawn() {
+      const homes = builds.homes();
+      if (!homes.length) {
+        if (!fallenHinted) { fallenHinted = true; setTimeout(() => toast('Build a bed (Build, Misc) and it is a home: when you fall, you can choose to get up there.'), 2600); }
+        return;
+      }
+      cw.holdRevive = true;
+      const list = $('fallen-list');
+      list.textContent = '';
+      const here = cw.respawnPoint, hereName = den.active ? 'the way in' : nearestPlaceName(here.x, here.z);
+      const row = (label, sub, go) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'pick fallen-row';
+        b.innerHTML = `${label}<small>${sub}</small>`;
+        b.addEventListener('click', () => { b.blur(); go(); });
+        list.appendChild(b);
+      };
+      row('Here', den.active ? 'At the dungeon\'s way in' : `The nearest waystone you touched${hereName ? ', ' + hereName : ''}`, () => getUp(null));
+      for (const bed of homes) row(`Home ${bed.home}`, nearestPlaceName(bed.x, bed.z) || 'your bed', () => getUp(bed));
+      setTimeout(() => { if (playerCombat.dead && cw.holdRevive) { fallenEl.hidden = false; freeMouse(); } }, 900);
+    }
+    let fallenHinted = false;
+    function getUp(bed) {
+      fallenEl.hidden = true;
+      if (bed) {
+        const sp = homeSpot(bed);
+        if (den.active) leaveDen(true);
+        cw.respawnPoint = V.make(sp.x, sp.y, sp.z);
+        cw.holdRevive = false;
+        cw.revive(playerCombat);
+        teleport([sp.x, sp.y, sp.z], sp.yaw, `Home ${bed.home}: you wake in your own bed.`);
+        cw.respawnPoint = landRespawn(V.make(sp.x, sp.y, sp.z));
+      } else {
+        cw.holdRevive = false;
+        cw.revive(playerCombat);
+      }
     }
 
     // ---- a storage crate: what it holds and your bag side by side; tap a row to move it across
@@ -7724,7 +7982,8 @@ varying vec3 vDetailPos;
         pos: [round2(p.x), round2(p.y), round2(p.z)], yaw: round2(player.facingYaw), played: Math.round(played), world: pickups.state(),
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
         gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
-        story: story.save(), shop: shopStock.save() };            // round 24: the draughts you bought from each trader
+        story: story.save(), shop: shopStock.save(),             // round 24: the draughts you bought from each trader
+        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)) } : undefined };   // round 31: the food you ate
     }
     function saveGame() {
       if (mode !== 'play' || !activeSlot || playerCombat.dead) return false;
@@ -7756,6 +8015,8 @@ varying vec3 vDetailPos;
         cw.respawnPoint = V.make(...S.PLAYER_START);
       }
       inventory = INV.Inventory.load(data.inventory);
+      // (round 31: the food you ate keeps working where you left off)
+      if (data.fed && CD.items[data.fed.id] && CD.items[data.fed.id].food && data.fed.left > 0) { const F = CD.items[data.fed.id].food; inventory.buffs.fed = { until: cw.time + Math.min(F.seconds, data.fed.left), value: F.value, effect: F.effect, id: data.fed.id }; }
       inventory.events.length = 0;
       questLog = QL.QuestLog.load(data.quests);
       atlas = WD.Atlas.load(data.atlas);
@@ -8101,6 +8362,61 @@ varying vec3 vDetailPos;
       t.health = Math.max(1, t.maxHealth * 0.2); t.staggerUntil = cw.time + 8; cw.stun(t, 8);
       if (narrow()) openPanel(null);
       toast('Lab: your target reels for 8 seconds. F (or the Finish button) ends it.');
+    });
+    // (round 31) the traders' badges, a passive herd, building, cooking, homes and falling
+    $('lab31-town').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      // Millford's market square, looking along the stalls (a fixed spot: the traders' average facing put the camera
+      // behind a house)
+      const place = { pos: [205, 0, -114], yaw: 0.3 };
+      if (den.active) leaveDen(true);
+      teleport(place.pos, place.yaw, 'Lab: a market. Each trader has a badge over their head: crossed swords for weapons, a shield for armour (an anvil where the smith works), a hammer and pick for tools and the stables.');
+      cw.respawnPoint = landRespawn(player.position);
+      if (narrow()) openPanel(null);
+    });
+    $('lab31-passive').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const pk = (WD.W.pockets || []).filter((q) => CD.wildlife[q.species] && CD.wildlife[q.species].temper === 'passive' && q.species === 'mossback')
+        .sort((a, b) => Math.hypot(a.pos[0] - player.position.x, a.pos[2] - player.position.z) - Math.hypot(b.pos[0] - player.position.x, b.pos[2] - player.position.z))[0];
+      if (!pk) { toast('Lab: no passive herd in this world.'); return; }
+      if (narrow()) openPanel(null);
+      const x = pk.pos[0] + 9, z = pk.pos[2];
+      teleport([x, world.groundY(x, z) + 0.2, z], -Math.PI / 2, 'Lab: Mossbacks, passive (yellow names): walk among them. Hit one and the herd turns on you.');
+    });
+    $('lab31-kit').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (!inventory.count('builders_hammer')) inventory.add('builders_hammer', 1);
+      inventory.add('wood', 300); inventory.add('stone', 300);
+      inventory.events.length = 0; afterInventory();
+      toast('Lab: a hammer, 300 wood and 300 stone. B to build: Wood, Stone and Misc down the side of the bar (R for the next).');
+    });
+    $('lab31-meat').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      for (const id of RAW_MEAT) inventory.add(id, 5);
+      inventory.events.length = 0; afterInventory();
+      nearFire(player.position, 0);                                 // (gathers the land's fires)
+      const f = worldFires.slice().sort((a, b) => Math.hypot(a.x - player.position.x, a.z - player.position.z) - Math.hypot(b.x - player.position.x, b.z - player.position.z))[0];
+      if (!f) { toast('Lab: five of each raw meat. Build a campfire (Misc) to cook it.'); return; }
+      if (narrow()) openPanel(null);
+      const x = f.x + 1.8, z = f.z;
+      teleport([x, world.groundY(x, z) + 0.2, z], -Math.PI / 2, 'Lab: five of each raw meat, and a fire in front of you: G to cook it all, then click the food in your bag to eat it.');
+    });
+    $('lab31-home').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (den.active) { toast('Lab: not in a dungeon.'); return; }
+      if (builds.homes().length >= BU.BD.homes.max) { toast(`Lab: you have ${BU.BD.homes.max} homes already: take one down (B, then X).`); return; }
+      const fwd = player.getFacingDirection(), x = Math.round((player.position.x + fwd.x * 2.4) * 2) / 2, z = Math.round((player.position.z + fwd.z * 2.4) * 2) / 2;
+      const p = builds.place({ type: 'bed', x, y: world.groundY(x, z) + 0.1, z, rot: Math.abs(fwd.x) > Math.abs(fwd.z) ? 1 : 0 }, { remove() {} });
+      builds.events.length = 0;
+      addPieceVis(p); saveGame();
+      toast(`Lab: Home ${p.home}, a bed in front of you. G to rest in it; when you fall, you can get up here.`);
+    });
+    $('lab31-fall').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (playerCombat.dead) return;
+      if (narrow()) openPanel(null);
+      cw.dealDamage(null, playerCombat, playerCombat.health + 10, { roll: false });
+      handleCombatEvents();
     });
     // (round 30) the fog, the ruins in the water, the map
     $('lab30-clear').addEventListener('click', (e) => { e.currentTarget.blur(); atlas.clearFog(true); saveGame(); toast('Lab: the fog has lifted off the whole map.'); });
@@ -8748,9 +9064,9 @@ varying vec3 vDetailPos;
         const lk = !t.wild && CD.enemies[t.id] && CD.enemies[t.id].look ? lookOf(t.id) : null;
         const face = portraitOf(MODEL.portraitForNpc[t.id] || (lk ? MODEL.portraitFor[lk.base] : undefined));
         if (targetFace.dataset.src !== face) { targetFace.dataset.src = face; targetFace.src = face; targetFace.hidden = !face; }
-        const label = t.isDummy ? 'Training' : (STATE_LABEL[t.state] || '');
+        const label = t.isDummy ? 'Training' : t.state !== 'hostile' && t.calm() ? 'Passive: fights if provoked' : t.state === 'neutral' && t.faction !== 'friendly' ? 'Aggressive' : (STATE_LABEL[t.state] || '');     // (round 31)
         targetState.textContent = label;
-        targetState.className = 'tag ' + (t.isDummy ? '' : t.state);
+        targetState.className = 'tag ' + (t.isDummy ? '' : t.state + (t.state !== 'hostile' ? (t.calm() ? ' passive' : ' aggressive') : ''));
         targetFrame.className = 'tframe' + (t.isDummy ? '' : ' ' + t.state) + (t.elite ? ' elite' : '');
         targetFrame.title = t.isDummy ? t.name : `${t.name}: ${label}, ${Math.ceil(t.health)} / ${t.maxHealth}`;
         targetFill.style.width = Math.max(0, t.health / t.maxHealth * 100) + '%';
@@ -9085,6 +9401,21 @@ varying vec3 vDetailPos;
         foes: (n = 3, id = 'sandscar_cutthroat') => spawnFoes(n, id),
         res: () => ({ kind: playerCombat.resKind, res: Math.round(playerCombat.res), name: playerCombat.resSpec() && playerCombat.resSpec().name }),   // (29)
         setRes: (n) => { playerCombat.res = n; return playerCombat.res; },
+        // round 31: badges, temper, building, cooking, homes
+        badges: () => [...badges].filter(([, b]) => b.visible).map(([a, b]) => ({ role: b.userData.role, up: +(b.position.y - a.vis.root.position.y).toFixed(2), name: traderOf.get(a).name, screen: screenOf(b.position, 0) })),
+        questOverBadge: () => { const q = $('quest-tag'); return q.hidden ? null : q.style.transform; },
+        temper: () => creatureActors.filter((a) => a.combatant && !a.combatant.dead && a.vis && a.vis.root.visible).map((a) => ({ id: a.combatant.id, calm: a.combatant.calm(), state: a.combatant.state, d: Math.round(Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z)) })).sort((a, b) => a.d - b.d).slice(0, 12),
+        hitNearest: (id) => { const a = creatureActors.filter((x) => x.combatant && !x.combatant.dead && (!id || x.combatant.id === id)).sort((p, q) => Math.hypot(p.ch.position.x - player.position.x, p.ch.position.z - player.position.z) - Math.hypot(q.ch.position.x - player.position.x, q.ch.position.z - player.position.z))[0]; if (!a) return null; cw.dealDamage(playerCombat, a.combatant, 1, { roll: false }); return a.combatant.id; },
+        homes: () => builds.homes().map((b) => ({ home: b.home, x: b.x, z: b.z })),
+        pieces: () => builds.pieces.map((p) => ({ type: p.type, x: p.x, y: p.y, z: p.z, rot: p.rot })),
+        buildTabs: () => ({ tabs: [...document.querySelectorAll('#build-tabs .btab')].map((b) => b.textContent), open: (tabOf() || {}).id, pieces: [...document.querySelectorAll('#build-pieces .bp .bp-name')].map((b) => b.textContent) }),
+        tryBuild: (type, turn = 0) => { if (!building) setBuild(true); pickPiece(type); building.turn = turn; updateBuild(); return { why: building.why, spot: building.spot && { x: building.spot.x, y: +building.spot.y.toFixed(2), z: building.spot.z } }; },
+        buildNow: () => { const n = builds.pieces.length; buildHere(); return builds.pieces.length - n; },
+        fire: () => !!nearFire(player.position),
+        eat: (id) => { const ok = inventory.use(id, playerCombat, { fire: !!nearFire(player.position) }); afterInventory(); return ok; },
+        fed: () => (inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, effect: inventory.buffs.fed.effect, left: Math.round(inventory.buffLeft('fed', cw.time)) } : null),
+        count: (id) => inventory.count(id),
+        fallen: () => ({ shown: !fallenEl.hidden, rows: [...document.querySelectorAll('#fallen-list .fallen-row')].map((b) => b.textContent), dead: playerCombat.dead, hold: !!cw.holdRevive }),
         // round 30: the fog, where to go, the water
         fog: () => ({ share: +atlas.seenShare().toFixed(4), rev: atlas.fogRev, seen: (x, z) => atlas.seen(x, z) }),
         seen: (x, z) => atlas.seen(x, z),
