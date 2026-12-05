@@ -153,7 +153,10 @@ async def main():
         # walking off before joining in: it fails and clears
         await R("window.__rpgx.labRoadEvent('caravan')"); await page.wait_for_timeout(400)
         ev = await R("window.__rpgx.roadEvent()")
-        await R(f"window.__rpgx.teleport({ev['x']} + 300, {ev['z']} + 300, 0)"); await page.wait_for_timeout(2500)
+        await R(f"window.__rpgx.teleport({ev['x']} + 300, {ev['z']} + 300, 0)")
+        for _ in range(20):                        # (a jump of 400 m loads new ground: give the page a few seconds)
+            await page.wait_for_timeout(500)
+            if not await R("!!window.__rpgx.roadEvent()"): break
         check(not await R("!!window.__rpgx.roadEvent()"), "desk: walking far away from one ends it")
         # chapters
         c0 = await R("window.__rpgx.chapter('dig_country')")

@@ -38,7 +38,8 @@
   // bag (inv.bag, DATA.bag_size places, DATA.bag_upgrade.slots more once you bought the bigger bag: inv.bigBag).
   const MB = DATA.mat_bag || { size: 30, kinds: ['material', 'tool'] };
   const BU_ = DATA.bag_upgrade || { slots: 10, price: 10000, shop: 'tools' };
-  const isMat = (id) => !!itemOf(id) && MB.kinds.includes(itemOf(id).kind);
+  // (round 34, owner: "meat is in the other bag": what you cook, raw meat, grain and cabbages, has bag 'mats')
+  const isMat = (id) => !!itemOf(id) && (MB.kinds.includes(itemOf(id).kind) || itemOf(id).bag === 'mats');
   const isTool = (id) => !!itemOf(id) && itemOf(id).kind === 'tool';
   // An item in a loot bag, chest or reward: a plain id, or {id, r, s} for a green or blue piece.
   const idOf = (x) => (typeof x === 'string' ? x : (x && x.id) || null);
@@ -51,7 +52,8 @@
   function modOf(x) {
     if (!x || typeof x !== 'object' || !isGear(x.id)) return null;
     const leg = x.leg && LEG[x.leg] && LEG[x.leg].base === x.id ? x.leg : null;
-    const r = leg ? (LEG[leg].rarity || 'orange') : (RARITY[x.r] && x.r !== 'orange' ? x.r : 'grey');      // (round 18: a named one its own)
+    // (round 18: a named one its own; round 34: an orange piece with no legend of its own is a plain Legendary, the dice's)
+    const r = leg ? (LEG[leg].rarity || 'orange') : (RARITY[x.r] ? x.r : 'grey');
     const u = Math.max(0, Math.min(UP.max, Math.floor(Number(x.u) || 0)));
     if (r === 'grey' && !u) return null;
     const m = { r, s: r === 'grey' ? {} : cleanStats(leg ? LEG[leg].stats : x.s) };
@@ -503,7 +505,9 @@
     buffLeft(kind, time) { const b = this.buffs[kind]; return b && b.until > time ? b.until - time : 0; }
     speedMultiplier(time) { return (this.buffLeft('swift', time) > 0 ? this.buffs.swift.value : 1) * this.fedBy('light', time); }
     // Round 31: food at work (one at a time): 'hearty' (you take less), 'fire' (you hit harder), 'light' (you run faster)
+    // (round 34: `value` is the meals' together: mealValue)
     fedBy(effect, time) { const f = this.buffs.fed; return f && f.effect === effect && f.until > time ? f.value : 1; }
+    fedMeals(time) { const f = this.buffs.fed; return f && f.until > time ? f.n || 1 : 0; }
     foodDamage(time) { return this.fedBy('fire', time); }
     // Round 32: the fields' food: 'well' (your health x value) and 'warm' (value of your health back a second)
     foodHealth(time) { return this.fedBy('well', time); }
@@ -587,9 +591,13 @@
           combatant.health = Math.min(combatant.maxHealth, combatant.health + amount);
           combatant.cw.events.push({ type: 'heal', who: combatant, amount });
         }
-        this.buffs.fed = { until: combatant.cw.time + it.food.seconds, value: it.food.value, effect: it.food.effect, id };
+        // (round 34, owner: "cooking stacks to 5 x"; chose "Eating the same meal again adds to its effect, up to 5 times"):
+        // the same food again while it works adds a meal (up to food_stack) and starts its time again; another replaces it
+        const f = this.buffs.fed, now = combatant.cw.time;
+        const n = f && f.id === id && f.until > now ? Math.min(DATA.food_stack || 1, (f.n || 1) + 1) : 1;
+        this.buffs.fed = { until: now + it.food.seconds, value: mealValue(it.food, n), effect: it.food.effect, id, n };
         this.remove(id, 1);
-        this.events.push({ type: 'use', id, food: true });
+        this.events.push({ type: 'use', id, food: true, n });
         return true;
       }
       if (it.heal) {
@@ -656,6 +664,14 @@
 
   // ------------------------------------------------------------- loot
 
+  // What `n` meals of a food give together (round 34): its effect's step `per` n times (1 + per x n for the multipliers;
+  // warm: per x n of your health a second). A food with no step: its value.
+  function mealValue(food, n = 1) {
+    if (!food) return 1;
+    if (food.per === undefined) return food.value;
+    return food.effect === 'warm' ? Math.round(food.per * n * 10000) / 10000 : Math.round((1 + food.per * n) * 10000) / 10000;
+  }
+
   function randomPiece(set, random) {
     return set + '_' + SLOTS[Math.floor(random() * SLOTS.length) % SLOTS.length];
   }
@@ -680,7 +696,7 @@
   // (+2..+5 each). Weapons usually get their main stat first. `stats` fixes which ones.
   function rollMod(id, rarity, random, stats) {
     const spec = RARITY[rarity];
-    if (!isGear(id) || !spec || !spec.stats || rarity === 'orange') return id;
+    if (!isGear(id) || !spec || !spec.stats) return id;
     const pool = STAT_KEYS.slice(), picks = [];
     const main = mainStat(id);
     // round 14b: armour rolls its set's stats (cloth Int/Agi, leather Agi/Int, mail Agi/Str, plate Str/Agi)
@@ -702,12 +718,12 @@
   // a piece above its level's colour comes down a step at a time (purple to blue keeps its two best stats, blue to green
   // its best, at most +2). Named weapons keep theirs (namedFor only offers the ones a level may have).
   const GATE = DATA.rarity_gate || { blue: 0, purple: 0 };
-  const allowedAt = (r, level) => !(level && ((r === 'purple' && level < GATE.purple) || (r === 'blue' && level < GATE.blue)));
+  const allowedAt = (r, level) => !(level && ((r === 'orange' && level < (GATE.orange || GATE.purple)) || (r === 'purple' && level < GATE.purple) || (r === 'blue' && level < GATE.blue)));
   function gateRarity(x, level) {
     if (!x || typeof x !== 'object' || !level || x.leg || allowedAt(x.r, level)) return x;
     const out = Object.assign({}, x, { s: Object.assign({}, x.s || {}) });
     while (!allowedAt(out.r, level)) {
-      out.r = out.r === 'purple' ? 'blue' : 'green';
+      out.r = out.r === 'orange' ? 'purple' : out.r === 'purple' ? 'blue' : 'green';
       const keys = Object.keys(out.s).sort((a, b) => out.s[b] - out.s[a]);
       for (const k of keys.slice(out.r === 'blue' ? 2 : 1)) delete out.s[k];
       if (out.r === 'green') for (const k of Object.keys(out.s)) out.s[k] = Math.min(2, out.s[k]);
@@ -735,6 +751,30 @@
     const list = mine.length ? mine : all;
     return list.length ? legendaryItem(list[Math.floor(random() * list.length) % list.length]) : null;
   }
+  // Round 34 (owner, 2026-12-05: "Mostly white level weapons, then a lot less for each level. put a drop chance on every
+  // item and when you pick roll a dice for each type [legendary 1%, do a roll if not epic 10%, do a roll blue 35% etc]";
+  // the owner chose the "Mostly white" odds): a piece's colour, a die for each colour from the top (DATA.rarity_roll):
+  // Legendary, if not Epic, if not blue, if not green, else white ('grey'). Colours its level may not have are not rolled.
+  // `floor`: the least it may be (a boss's: blue).
+  const RR = DATA.rarity_roll || null;
+  const RANKS = ['grey', 'green', 'blue', 'purple', 'orange'];
+  function rollRarity(random, level, floor = 'grey') {
+    if (!RR) return floor;
+    for (const r of RR.order) {
+      if (RANKS.indexOf(r) <= RANKS.indexOf(floor)) break;
+      if (!allowedAt(r, level)) continue;
+      if (random() < (RR.chance[r] || 0)) return r;
+    }
+    return floor;
+  }
+  // A Legendary piece: the base's own legend when it has one (Cinderwake for a staff, Thunderhead for a gun), else a
+  // plain Legendary (orange, three big stats)
+  function legendaryOf(id, random) {
+    const own = Object.keys(LEG).filter((k) => !isNamed(k) && !LEG[k].quest && LEG[k].base === id);
+    if (own.length) return legendaryItem(own[Math.floor(random() * own.length) % own.length]);
+    return rollMod(id, 'orange', random);
+  }
+
   // The drop tier of a loot table (items_data.tier_of): 'world', 'dungeon', 'elite', 'boss', 'world_boss', 'raid'.
   const tierOf = (t) => t.tier || (t.boss ? 'boss' : (t.zone || 'world'));
 
@@ -773,11 +813,17 @@
     const [up1, up2] = UP.chance[tier] || [0, 0];
     const gear = (id, e) => {
       if (!isGear(id)) return id;
-      let r = e.rarity || (t.boss ? 'blue' : (random() < green ? 'green' : 'grey'));
-      if (!e.rarity && itemOf(id).kind === 'weapon' && random() < (UP.epic[tier] || 0)) r = 'purple';
+      let r;
+      if (e.rarity) r = e.rarity;
+      else if (RR) r = rollRarity(random, opts.il || opts.level || 0, t.boss ? (RR.floor.boss || 'blue') : 'grey');     // (round 34: the dice)
+      else {
+        r = t.boss ? 'blue' : (random() < green ? 'green' : 'grey');
+        if (itemOf(id).kind === 'weapon' && random() < (UP.epic[tier] || 0)) r = 'purple';
+      }
       const roll = random();
       const u = e.u !== undefined ? e.u : roll < up2 ? 2 : roll < up1 ? 1 : 0;
-      const x = withUp(rollMod(id, r, random, e.stats), Math.min(UP.drop_max || UP.max, u));
+      const base = r === 'orange' ? legendaryOf(id, random) : rollMod(id, r, random, e.stats);
+      const x = withUp(base, Math.min(UP.drop_max || UP.max, base && base.leg ? base.u : u));
       const g = gateRarity(x, opts.il || opts.level || 0);
       return opts.il ? carry(typeof g === 'string' ? { id: g, r: 'grey', s: {} } : g, { id, il: opts.il }) : g;
     };
@@ -786,7 +832,12 @@
     const DR = DATA.drop_rate || null;
     const rate = DR && opts.mob && !t.boss && DR.tiers.includes(tier) ? DR.mobs : 1;      // (a foe's drop: lootFor; not a chest's)
     const thin = (e) => rate < 1 && !(e.item && ((DR.keep || []).includes(e.item) || (itemOf(e.item) && itemOf(e.item).kind === 'material')));
+    // (round 34, owner: "mats drop from less of the monsters that you kill not all of them"): a foe drops materials and
+    // meat at all only now and then (drop_rate.mats_kill); a chest's or a boss's as before
+    const isMatDrop = (e) => !!e.item && !!itemOf(e.item) && (itemOf(e.item).kind === 'material' || (DR && (DR.keep || []).includes(e.item)) || itemOf(e.item).bag === 'mats');
+    const matsHere = !(DR && opts.mob && !t.boss && DR.mats_kill !== undefined && DR.tiers.includes(tier)) || random() < DR.mats_kill;
     for (const e of t.items) {
+      if (!matsHere && isMatDrop(e)) continue;
       if (random() >= e.chance * (thin(e) ? rate : 1)) continue;
       if (e.legendary_of) { const it = legendaryItem(e.legendary_of[Math.floor(random() * e.legendary_of.length) % e.legendary_of.length]); if (it) out.items.push(opts.il ? carry(it, { id: it.id, il: opts.il }) : it); continue; }
       if (e.set) { const set = setFor(e.set, opts.cls, random); out.items.push(gear(e.slot ? set + '_' + e.slot : randomPiece(set, random), e)); continue; }   // (round 25: `slot`, one piece)
@@ -1108,6 +1159,7 @@
   const api = { Inventory, Pickups, rollLoot, rollMod, lootTableFor, lootFor, upStats, statsOf, upgradeCost, classAllows, buy, sell, priceOf, sellPrice, PICK_RANGE, ITEMS, SLOTS,
     rollShopBlue, buyOffer, ShopStock,
     idOf, modOf, rarityOf, statText, isGear, mainStat, RARITY, weaponStats, nameOf, upOf, legendaryItem, isNamed, namedFor, LEG, UP, tierOf, gateRarity, allowedAt, statMult,
+    rollRarity, legendaryOf, mealValue, isMat,
     ilOf, durOf, ilMult, ilPrice, shopPrice, shopPiece, carry, clampIl, IL, DUR, MOUNTS, mountOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxInventory = api;

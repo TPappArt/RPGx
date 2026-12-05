@@ -315,6 +315,28 @@ from mobs make it 80% less overall drops".
 - Lab → Travel → Morale, persuasion, fields, loot and stats. Tests `tests/round32.js`; `check_round32.py`. The app is
   version 36.
 
+## Round 34 (2026-12-05): the colour dice, materials from some foes, meat in the materials bag, meals that add up
+Owner (2026-12-05): "meat is in the other bag. cooking stacks to 5 x. drop rate decreases as materials drop. mats drop
+from less of the monsters that you kill not all of them. Mostly white level weapons, then a lot less for each level. put a
+drop chance on every item and when you pick roll a dice for each type [legendary 1%, do a roll if not epic 10%, do a roll
+blue 35% etc]". Asked, the owner chose the "Mostly white" odds and "Eating the same meal again adds to its effect, up to 5
+times".
+- **The colour dice** (`content/r34.js` `rarity_roll`, `inventory.js rollRarity`): every piece of gear that drops (a foe,
+  a chest) rolls a die for each colour from the top: Legendary 1%, if not Epic 4%, if not blue 12%, if not green 25%, else
+  white. Colours its level may not have are not rolled (blue from 6, Epic and Legendary from 20). Out of 100 pieces at 20
+  and up: 63 white, 21 green, 11 blue, 4 Epic, 1 Legendary; 6-19: 66 / 22 / 12; under 6: 75 white, 25 green. A boss's are
+  blue at the least. A table's fixed colour (a quest reward) stays. A Legendary is the weapon's own legend where it has
+  one (Cinderwake for a staff, Thunderhead for a gun), else a plain Legendary (orange, three big stats).
+- **Materials and meat** drop from 4 fallen foes in 10 (`drop_rate.mats_kill`), the rest none; chests and bosses as before.
+- **The materials bag** now holds what you cook (raw meat, drake and shell meat, grain, cabbages); an old save's move
+  across. Cooking takes it from there; the meals go in the bag.
+- **Meals add up:** the same meal again while it works adds as much again, up to 5, and starts its 10 minutes again;
+  another food replaces it. One meal gives a little under half what it did (Roast Meat 4% less damage, Drake Steak 4%
+  harder, Shell Roast 3% faster, Flatbread 4% more health, Cabbage Stew 0.3% health a second); five give 20%, 20%, 15%,
+  20%, 1.5%. The buff by your frame shows x2, x3...
+- Lab → Travel → Loot dice, materials and meals: the dice by level, 200 kills at your level, a foe's drop chances, Meat
+  to cook, Eat a roast meat. Tests `tests/round34.js`, `check_round34.py`. The app is version 38.
+
 ## Round 33 (2026-12-05): region chapters, notice boards, road events; the screen's layout; the chase; the trader's card
 Owner (2026-12-05): "continue" (round 28's plan: chapters, boards, road events); "move the potions to above the dash target
 side fix the ui distribution. especially chech on portrait on mobile. Check every time you would get overlaps. no overlaps
@@ -359,7 +381,7 @@ like a bug. rearange so that its easy to view use".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`; then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -369,6 +391,8 @@ like a bug. rearange so that its easy to view use".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 34: Lab → Travel → Loot dice, materials and meals; kill a few packs (fewer materials, mostly
+   white gear); eat three roast meats (x3 by your frame).
 0. Owner playtest of round 33: Lab → Travel → Chapters, notice boards and road events (a caravan, a runner, a rift; G at
    Millford's notice board; the map's Chapters). On the phone, sideways and upright: the potions over Target, a fight with
    a target, a card open; pull a foe you hit far from its home (it keeps coming); a weapon at a trader's Sell list.

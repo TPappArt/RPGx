@@ -2767,7 +2767,7 @@ varying vec3 vDetailPos;
       $('item-detail').innerHTML = BAG_HELP();
     }
     const BAG_HELP = () => (bagTab === 'mats'
-      ? 'Wood and stone to build with, ore and beast trophies for the smith, pelts and horns to sell. Your tools have places of their own. Click something to see what it is.'
+      ? 'Wood and stone to build with, ore and beast trophies for the smith, pelts and horns to sell, meat, grain and cabbages to cook at a fire. Your tools have places of their own. Click something to see what it is.'
       : 'Click armour or a weapon to take it up, a potion to put it in a potion slot. Click what you wear to take it off. Green and blue items add to your stats.');
     $('bag-tab-main').insertAdjacentHTML('afterbegin', IC.bagIcon('bag'));
     $('bag-tab-mats').insertAdjacentHTML('afterbegin', IC.bagIcon('mats'));
@@ -3178,7 +3178,12 @@ varying vec3 vDetailPos;
         // round 31: cooking and food
         if (ev.type === 'need_fire') toast(`Stand by a fire to cook your ${itemName(ev.id).toLowerCase()}: your campfire (Build, Misc), or a fire in a town or camp.`);
         if (ev.type === 'cooked') { sound.place(); toast(`Cooked: ${ev.n} ${itemName(ev.id).toLowerCase()} into ${itemName(ev.to)}. Click it in your bag to eat it.`); }
-        if (ev.type === 'use' && ev.food) { const F = CD.items[ev.id].food; toast(`${itemName(ev.id)}: ${F.name} for ${Math.round(F.seconds / 60)} minutes. ${CD.items[ev.id].text.replace(/^Restores \d+% of your health\. Then for 10 minutes /, 'You ')}`); }
+        if (ev.type === 'use' && ev.food) {
+          const F = CD.items[ev.id].food, n = ev.n || 1;
+          // (round 34: meals of a kind add up, to food_stack)
+          toast(`${itemName(ev.id)}: ${F.name}${n > 1 ? ` \u00d7${n}` : ''} for ${Math.round(F.seconds / 60)} minutes: ${mealSays(F, n)}.` +
+            (n < (CD.food_stack || 1) ? ` Another adds to it (up to ${CD.food_stack}).` : ` That is the most it gives.`));
+        }
       }
       inventory.events.length = 0;
       const key = JSON.stringify(inventory.look());
@@ -3230,7 +3235,7 @@ varying vec3 vDetailPos;
       }
       // (round 31: the food you ate, in minutes)
       const fed = inventory.buffs.fed, fedLeft = inventory.buffLeft('fed', cw.time);
-      if (fed && fedLeft > 0) parts.push(['fed', fed.id, fedLeft > 90 ? Math.ceil(fedLeft / 60) + 'm' : Math.ceil(fedLeft) + 's']);
+      if (fed && fedLeft > 0) parts.push(['fed', fed.id, (fed.n > 1 ? `\u00d7${fed.n} ` : '') + (fedLeft > 90 ? Math.ceil(fedLeft / 60) + 'm' : Math.ceil(fedLeft) + 's')]);
       const key = parts.map((p) => p.join(':')).join(',');
       if (key === buffKey) return;
       buffKey = key;
@@ -7283,6 +7288,12 @@ varying vec3 vDetailPos;
 
     // ---- round 31: fires to cook at, beds to rest in (homes), and where you get up after a fall
     const RAW_MEAT = Object.keys(CD.items).filter((id) => CD.items[id].cooks);
+    // (round 34) what n meals of a food do, in words
+    function mealSays(F, n) {
+      const p = Math.round(Math.abs(F.per !== undefined ? F.per * n : (F.effect === 'warm' ? F.value : F.value - 1)) * 1000) / 10;
+      return { hearty: `you take ${p}% less damage`, fire: `you hit ${p}% harder`, light: `you run ${p}% faster`, well: `your health is ${p}% greater`,
+        warm: `you get back ${p}% of your health a second` }[F.effect] || F.name;
+    }
     let worldFires = null;
     // Every fire you can cook at: the campfires you built, the fires in towns and camps (the land's parts), a beacon you
     // lit, the fires in the dungeon you are in. {x, y, z} of the nearest within reach of `pos`, or null.
@@ -8176,7 +8187,7 @@ varying vec3 vDetailPos;
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
         gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
         story: story.save(), shop: shopStock.save(),             // round 24: the draughts you bought from each trader
-        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)) } : undefined };   // round 31: the food you ate
+        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1 } : undefined };   // round 31: the food you ate
     }
     function saveGame() {
       if (mode !== 'play' || !activeSlot || playerCombat.dead) return false;
@@ -8209,7 +8220,10 @@ varying vec3 vDetailPos;
       }
       inventory = INV.Inventory.load(data.inventory);
       // (round 31: the food you ate keeps working where you left off)
-      if (data.fed && CD.items[data.fed.id] && CD.items[data.fed.id].food && data.fed.left > 0) { const F = CD.items[data.fed.id].food; inventory.buffs.fed = { until: cw.time + Math.min(F.seconds, data.fed.left), value: F.value, effect: F.effect, id: data.fed.id }; }
+      if (data.fed && CD.items[data.fed.id] && CD.items[data.fed.id].food && data.fed.left > 0) {
+        const F = CD.items[data.fed.id].food, n = Math.max(1, Math.min(CD.food_stack || 1, Math.floor(data.fed.n) || 1));     // (round 34: how many meals)
+        inventory.buffs.fed = { until: cw.time + Math.min(F.seconds, data.fed.left), value: INV.mealValue(F, n), effect: F.effect, id: data.fed.id, n };
+      }
       inventory.events.length = 0;
       questLog = QL.QuestLog.load(data.quests);
       atlas = WD.Atlas.load(data.atlas);
@@ -8612,6 +8626,78 @@ varying vec3 vDetailPos;
       cw.dealDamage(null, playerCombat, playerCombat.health + 10, { roll: false });
       handleCombatEvents();
     });
+    // (round 34) the colour dice, materials from some foes, meals that add up
+    const lab34Out = (html) => { $('lab34-out').innerHTML = html; $('lab34-out').hidden = !html; };
+    const pct34 = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+    function diceTable(L, n, floor = 'grey') {
+      const c = { grey: 0, green: 0, blue: 0, purple: 0, orange: 0 };
+      for (let k = 0; k < n; k++) c[INV.rollRarity(Math.random, L, floor)]++;
+      return c;
+    }
+    $('lab34-dice').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const n = 20000, rows = [[3], [12], [30], [30, 'blue']].map(([L, f]) => [L, f, diceTable(L, n, f)]);
+      lab34Out(`<table class="lab-table"><tr><th>Level</th><th>White</th><th>Green</th><th>Blue</th><th>Epic</th><th>Legendary</th></tr>` +
+        rows.map(([L, f, c]) => `<tr><td>${L}${f ? ' (a boss)' : ''}</td>${['grey', 'green', 'blue', 'purple', 'orange'].map((r) => `<td>${pct34(c[r], n)}%</td>`).join('')}</tr>`).join('') +
+        `</table><p class="dnote">A die for each colour from the top: Legendary 1%, if not Epic 4%, if not blue 12%, if not green 25%, else white. No blue under 6, no Epic or Legendary under 20; a boss's pieces are blue at the least.</p>`);
+    });
+    // n kills of common foes (a hound pack and bandits) at a level: pieces by colour; kills that gave materials or meat
+    function killsTest(L, n) {
+      const out = { kills: n, gear: 0, grey: 0, green: 0, blue: 0, purple: 0, orange: 0, mats: 0, matKills: 0 };
+      const tables = ['thornhound', DATA_LOOT_FOE()].filter(Boolean);
+      for (let k = 0; k < n; k++) {
+        const got = INV.rollLoot(tables[k % tables.length], Math.random, { il: L, level: L, cls: inventory.cls, mob: true });
+        let m = 0;
+        for (const x of got.items) {
+          const id = INV.idOf(x);
+          if (INV.isGear(id)) { out.gear++; out[INV.rarityOf(x)]++; } else if (INV.isMat(id)) m++;
+        }
+        out.mats += m; if (m) out.matKills++;
+      }
+      return out;
+    }
+    const DATA_LOOT_FOE = () => CD.loot_for_enemy.sandscar_cutthroat || null;
+    $('lab34-kills').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const L = progress.level, r = killsTest(L, 200);
+      lab34Out(`<b>200 kills at level ${L}</b> (a thornhound pack and Sandscar cutthroats): ${r.gear} pieces of gear: ${r.grey} white, ${r.green} green, ${r.blue} blue, ${r.purple} Epic, ${r.orange} Legendary. ` +
+        `Materials or meat from ${r.matKills} of the 200 (${pct34(r.matKills, 200)}%), ${r.mats} things in all.`);
+    });
+    $('lab34-chances').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const L = progress.level, DR = CD.drop_rate || {};
+      const rows = [];
+      for (const [who, table] of [['Thornhound', 'thornhound'], ['Sandscar Cutthroat', DATA_LOOT_FOE()]]) {
+        const t = CD.loot[table];
+        if (!t) continue;
+        for (const en of t.items) {
+          const id = en.item, isM = id && INV.isMat(id) || (id && (DR.keep || []).includes(id));
+          const thin = !isM ? DR.mobs : 1;
+          const ch = en.chance * thin * (isM ? DR.mats_kill : 1);
+          const what = id ? itemName(id) : en.set ? `a piece of ${en.set}` : en.weapon_of ? 'a weapon' : en.legendary_of ? 'a legendary' : '?';
+          rows.push(`<tr><td>${who}</td><td>${what}</td><td>${pct34(ch, 1)}%</td></tr>`);
+        }
+      }
+      lab34Out(`<table class="lab-table"><tr><th>Foe</th><th>Drops</th><th>A kill</th></tr>${rows.join('')}</table>` +
+        `<p class="dnote">Each thing's chance a kill: its loot table's, a fifth for gear and potions (round 32), and materials and meat only from 4 kills in 10 (round 34). A piece of gear then rolls its colour (Colour dice).</p>`);
+    });
+    $('lab34-meat').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      for (const id of ['raw_meat', 'grain', 'cabbage']) inventory.add(id, 5);
+      inventory.events.length = 0;
+      afterInventory();
+      setBagTab('mats');
+      openPanel('bag');
+      toast('Lab: five raw meat, grain and cabbages, in your materials bag. Cook them at a fire (G).');
+    });
+    $('lab34-eat').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (!inventory.count('roast_meat')) inventory.add('roast_meat', 5);
+      inventory.use('roast_meat', playerCombat);
+      afterInventory();
+      if (narrow()) openPanel(null);
+    });
+
     // (round 33) road events, notice boards, chapters
     const lab33Out = (html) => { $('lab33-out').innerHTML = html; $('lab33-out').hidden = !html; };
     // a road spot to try an event from: where you are if you are out on a road, or a road out of Millford
@@ -10163,6 +10249,13 @@ varying vec3 vDetailPos;
         // (round 32) the scene's top-level things, and showing or hiding one (finding what draws where)
         tops: () => scene.children.map((c, i) => ({ i, name: c.name || c.type, type: c.type, visible: c.visible, n: (() => { let k = 0; c.traverse(() => { k++; }); return k; })() })),
         showTop: (i, v) => { const c = scene.children[i]; if (c) c.visible = !!v; return !!c; },
+        // (round 34) the colour dice, materials from some foes, meals that add up
+        dice: (L, n = 5000, floor = 'grey') => diceTable(L, n, floor),
+        kills: (L, n = 200) => killsTest(L, n),
+        bagOf: (id) => inventory.whichOf(id),
+        countOf: (id) => inventory.count(id),
+        eatOne: (id) => { if (!inventory.count(id)) inventory.add(id, 1); const ok = inventory.use(id, playerCombat); afterInventory(); return ok; },
+        buffText: () => document.getElementById('buffs').textContent,
         // (round 33) road events, notice boards, chapters
         roadEvent: () => (roadEvent ? { kind: roadEvent.kind, state: roadEvent.state, area: roadEvent.area, level: roadEvent.level, x: roadEvent.x, z: roadEvent.z, wave: roadEvent.wave, engaged: roadEvent.engaged,
           foes: roadEvent.foes.map((c) => ({ id: c.id, dead: !!c.dead, gone: cw.combatants.indexOf(c) < 0, state: c.state, level: c.level || 0, x: c.ch.position.x, z: c.ch.position.z })),
@@ -10364,7 +10457,7 @@ varying vec3 vDetailPos;
         buildNow: () => { const n = builds.pieces.length; buildHere(); return builds.pieces.length - n; },
         fire: () => !!nearFire(player.position),
         eat: (id) => { const ok = inventory.use(id, playerCombat, { fire: !!nearFire(player.position) }); afterInventory(); return ok; },
-        fed: () => (inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, effect: inventory.buffs.fed.effect, left: Math.round(inventory.buffLeft('fed', cw.time)) } : null),
+        fed: () => (inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, effect: inventory.buffs.fed.effect, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1, value: inventory.buffs.fed.value } : null),
         count: (id) => inventory.count(id),
         fallen: () => ({ shown: !fallenEl.hidden, rows: [...document.querySelectorAll('#fallen-list .fallen-row')].map((b) => b.textContent), dead: playerCombat.dead, hold: !!cw.holdRevive }),
         // round 30: the fog, where to go, the water

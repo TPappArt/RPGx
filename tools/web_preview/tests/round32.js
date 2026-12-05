@@ -65,7 +65,8 @@ const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647
     for (const x of INV.rollLoot('thornhound', rnd, { il: 5, level: 5, mob: true }).items) { if (kept(x)) meatNow++; else now++; }
   }
   check(Math.abs(now / old - 0.2) < 0.03, `a common foe drops a fifth of the gear and potions it did (${(old / N).toFixed(3)} a kill, now ${(now / N).toFixed(3)})`);
-  check(Math.abs(meatNow / meatOld - 1) < 0.05, `meat and creature materials as before (${(meatOld / N).toFixed(2)}, now ${(meatNow / N).toFixed(2)})`);
+  // (round 34, owner: "mats drop from less of the monsters that you kill not all of them": 4 kills in 10)
+  check(Math.abs(meatNow / meatOld - D.drop_rate.mats_kill) < 0.06, `meat and creature materials from ${D.drop_rate.mats_kill * 100}% of kills (${(meatOld / N).toFixed(2)} a kill before, now ${(meatNow / N).toFixed(2)})`);
 }
 
 // ------------------------------------------------------------------ stats to level 60
@@ -116,9 +117,9 @@ const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647
   inv.add('grain', 3); inv.add('cabbage', 2); inv.add('berries', 2);
   check(!inv.use('grain', who, {}) && inv.use('grain', who, { fire: true }) && inv.count('flatbread') === 3, 'grain bakes into flatbread at a fire (all of it), not away from one');
   inv.use('flatbread', who);
-  check(inv.foodHealth(150) === 1.1 && inv.foodHealth(800) === 1, 'Flatbread: 10% more health for ten minutes');
+  check(inv.foodHealth(150) === 1.04 && inv.foodHealth(800) === 1, 'Flatbread: 4% more health for ten minutes (round 34: a meal; five add up to 20%)');
   inv.use('cabbage', who, { fire: true }); inv.use('cabbage_stew', who);
-  check(inv.foodRegen(150) === 0.01 && inv.foodHealth(150) === 1, 'Cabbage Stew: 1% of your health back a second (one food at a time)');
+  check(inv.foodRegen(150) === 0.003 && inv.foodHealth(150) === 1, 'Cabbage Stew: 0.3% of your health back a second (one food at a time)');
   who.health = 400; const before = who.health; inv.use('berries', who);
   check(who.health > before && D.items.berries.snack, 'berries are eaten as they are, and heal');
 }

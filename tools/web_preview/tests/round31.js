@@ -153,12 +153,12 @@ const env = { places: [], roads: [], water: [], mouths: [], stones: [], camps: [
   const before = inv.damageTaken(cw.time);
   pc.health = pc.maxHealth * 0.5;
   inv.use('roast_meat', pc);
-  check(pc.health > pc.maxHealth * 0.75 && inv.damageTaken(cw.time) < before * 0.95, `Roast Meat heals and you take less (${(inv.damageTaken(cw.time) / before).toFixed(2)} of before)`);
+  check(pc.health > pc.maxHealth * 0.75 && inv.damageTaken(cw.time) < before * 0.97, `Roast Meat heals and you take less (${(inv.damageTaken(cw.time) / before).toFixed(2)} of before)`);
   inv.use('drake_meat', pc, { fire: true }); inv.use('drake_steak', pc);
-  check(inv.foodDamage(cw.time) > 1.05 && Math.abs(inv.damageTaken(cw.time) - before) < 1e-9, 'Drake Steak: you hit harder, and it replaces the Roast Meat (one food at a time)');
+  check(inv.foodDamage(cw.time) > 1.03 && Math.abs(inv.damageTaken(cw.time) - before) < 1e-9, 'Drake Steak: you hit harder, and it replaces the Roast Meat (one food at a time)');
   check(inv.foodDamage(cw.time + 601) === 1, 'after 10 minutes it wears off');
   inv.add('chitin_roast', 1); inv.use('chitin_roast', pc);
-  check(inv.speedMultiplier(cw.time) > 1.05, 'Shell Roast: you run faster');
+  check(inv.speedMultiplier(cw.time) > 1.02, 'Shell Roast: you run faster');      // (round 34: one meal, 3%; up to five add up)
 }
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }

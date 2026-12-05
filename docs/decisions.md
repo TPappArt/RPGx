@@ -6,6 +6,26 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-05 — Gear colours by dice; materials from some foes; meals add up (round 34)
+- **Why:** owner (2026-12-05): "Mostly white level weapons, then a lot less for each level. put a drop chance on every
+  item and when you pick roll a dice for each type [legendary 1%, do a roll if not epic 10%, do a roll blue 35% etc]";
+  "mats drop from less of the monsters that you kill not all of them"; "meat is in the other bag"; "cooking stacks to 5 x".
+  Asked (the numbers given made blue about as common as white), the owner chose the "Mostly white" odds and "Eating the
+  same meal again adds to its effect, up to 5 times".
+- **Decided:**
+  - A dropped piece's colour: Legendary 1%, if not Epic 4%, if not blue 12%, if not green 25%, else white; a colour the
+    item level may not have is not rolled (blue 6, Epic and Legendary 20: `rarity_gate.orange` added). Bosses: blue at
+    the least. This replaces the zone's green chance and the tier's Epic chance for weapons. Named weapons (their own
+    chance) and fixed colours in a table stay. A Legendary roll gives the base's own legend if it has one, else a plain
+    orange piece with three stats (4-7 before the level curve).
+  - A common foe (world, dungeon, elite, chief tiers) drops materials and meat at all 40% of the time (each of an
+    elite's rolls); chests, bosses and gathering unchanged.
+  - Items with `cooks` live in the materials bag.
+  - Meals: up to 5 of the same; each adds `food.per` (hearty -0.04, fire +0.04, light +0.03, well +0.04, warm +0.003);
+    eating again restarts the 10 minutes; another food replaces the stack.
+- **Alternatives considered:** the owner's numbers as given (blue 31% of drops at 20+, about as many as white); keeping
+  one meal's old strength and five times it (+50% speed or damage); cooking five at a time.
+
 ## 2026-12-05 — Chapters, boards and road events; the chase; the screen's layout checked (round 33)
 - **Why:** owner (2026-12-05): "continue" (round 28's plan, which the owner said yes to: chapters, town boards, road
   events); "can we make the mob that is being hit to still follow you. You can pull this guy anywhere. any ones you dont
