@@ -239,7 +239,8 @@
     inCombat() {
       if (this.dead) return false;
       if (this.cw.time - this.lastFight < R.combat_timeout) return true;
-      return this.cw.combatants.some((o) => !o.dead && o.state === 'hostile' && o.target === this);
+      // (round 33: not one far off that lost you and stands, unsimulated, out of sight: a beast boss you walked away from)
+      return this.cw.combatants.some((o) => !o.dead && o.state === 'hostile' && o.target === this && flatDist(o.ch.position, this.ch.position) < (R.combat_far || 120));
     }
 
     // Player: start attacking `other`. A neutral enemy only fights back once it is hit.
@@ -902,7 +903,7 @@
         tgt.hitFrom = V.len(away) > 1e-6 ? V.norm(away) : null;
       }
       if (src) src.lastFight = now;
-      if (src && src.isPlayer) tgt.exchangeAt = now;
+      if (src && src.isPlayer) { tgt.exchangeAt = now; tgt.struck = true; }    // (round 33: one you hit keeps after you: stays())
       if (tgt.isPlayer && src) src.exchangeAt = now;
       if (tgt.isDummy) {
         if (now - tgt.dps.last > R.dummy_reset) { tgt.dps.start = now; tgt.dps.total = 0; }
@@ -1251,9 +1252,20 @@
       const far = R.give_up_distance || 35, after = R.give_up_after || 2, stall = R.stall_give_up || 12;
       const now = this.time;
       for (const c of this.combatants) {
-        if (c === p || c.dead || c.state !== 'hostile' || c.target !== p) { c.farFor = 0; continue; }
+        if (c === p || c.dead || c.state !== 'hostile' || c.target !== p) { c.farFor = 0; if (c.state !== 'hostile') c.struck = false; continue; }
         if (c.behaviour === 'boss' || c.beastFight || (c.profile && c.profile.moves)) continue;   // bosses reset themselves (wildlife.js, bossfight.js)
         const fleeing = !!(c.wild && c.wild.mood === 'flee');
+        // (round 33) in a dungeon a foe fighting you never gives up; out in the land one you have hit only does once it
+        // has lost you altogether (chase_lost_distance m away for chase_lost_after s: you ran far, or travelled)
+        if (!fleeing && this.holdAggro) { c.farFor = 0; continue; }
+        if (!fleeing && c.struck) {
+          c.farFor = flatDist(c.ch.position, p.ch.position) > (R.chase_lost_distance || 90) ? (c.farFor || 0) + dt : 0;
+          if (c.farFor <= (R.chase_lost_after || 5)) continue;
+          c.state = 'returning'; c.target = null; c.farFor = 0; c.struck = false;
+          if (p.target === c) p.engaged = false;
+          this.events.push({ type: 'give_up', who: c, why: 'lost' });
+          continue;
+        }
         c.farFor = flatDist(c.ch.position, p.ch.position) > far ? (c.farFor || 0) + dt : 0;
         // 2026-10-26: nobody on either side (its pack or camp counts with it) landed a hit for a while
         const stalled = now - this.lastExchange(c) > stall;
@@ -1264,6 +1276,15 @@
         if (p.target === c) p.engaged = false;                 // and you stop going after it (hit it to start again)
         this.events.push({ type: 'give_up', who: c, why: fleeing ? 'fled' : stalled ? 'stalled' : 'far' });
       }
+    }
+
+    // Round 33 (owner, 2026-12-05: "you can pull mobs to a point where they start running back to their place ... can we
+    // make the mob that is being hit to still follow you ... any ones you dont attack can reset. In dungeons, once you get
+    // agro either the mob dies or you. you never lose agro"): true while `c` is after you and must not turn back at its
+    // leash: in a dungeon (holdAggro, set by the page), any foe fighting you; out in the land, one you have hit.
+    stays(c) {
+      const p = this.player;
+      return !!p && !p.dead && !c.dead && c.state === 'hostile' && c.target === p && (this.holdAggro || !!c.struck);
     }
 
     // The last hit between the player and `c` or anyone in its group (a pack, a camp), the fallen too:
@@ -1319,7 +1340,7 @@
         stop();
         return;
       }
-      if (c.leash && flatDist(ch.position, c.home) > c.leash) {
+      if (c.leash && flatDist(ch.position, c.home) > c.leash && !c.cw.stays(c)) {      // (round 33: not one you hit)
         c.state = 'returning';
         c.target = null;
         return;

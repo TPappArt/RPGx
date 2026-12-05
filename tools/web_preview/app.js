@@ -18,6 +18,7 @@
   const BU = window.RPGxBuild;            // round 16: gathering and building (build.js)
   const FR = window.RPGxFrontier;         // round 17: the Frontier, the continent as land (frontier.js)
   const STY = window.RPGxStory;           // round 14: barks and small story scenes (story.js)
+  const EVT = window.RPGxEvents;          // round 33: region chapters and road events (events.js)
   const MU = window.RPGxMusic;            // round 14: the music (music.js)
   const CD = C.DATA;
   const V = S.V;
@@ -1558,6 +1559,7 @@ varying vec3 vDetailPos;
     // (round 23: a quest's own boss is only out while that quest is under way)
     worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active';
     let atlas = new WD.Atlas();
+    let roadEvent = null;               // (round 33) the road event on now: {kind, K, x, z, yaw, area, level, foes, props, people, wave, t, engaged, state}
 
     // ---------------------------------------------------------------- the open land: creatures, loot, chests
     // wildlife.js runs the creatures (fighters join the combat world), inventory.js the loot bags
@@ -2045,7 +2047,7 @@ varying vec3 vDetailPos;
       const inDen = den.active ? denPeople(den.id) : null;
       // (round 26: some only stand there from a step of the story on: `after`, or until one: `until`)
       const want = new Set(inDen ? inDen.map((n) => n.id) : WD.npcsNear(player.position, areaPeople).filter(personShown).map((n) => n.id));
-      for (const id of [...areaPeople.keys()]) if (!want.has(id)) removePerson(id);
+      for (const id of [...areaPeople.keys()]) if (!want.has(id) && !id.startsWith('event_')) removePerson(id);     // (round 33: a road event's people)
       for (const n of inDen || WD.W.npcs || []) if (want.has(n.id) && !areaPeople.has(n.id)) addPerson(n);
       if (inDen) greetInDen(inDen);
     }
@@ -2662,8 +2664,9 @@ varying vec3 vDetailPos;
       if (!cls) return '';
       const a = [0, 1, 2, 3].map((slot) => progress.talents.preview(slot, id)).filter(Boolean);
       if (!a.length) return '';
-      const parts = a.map((p) => `${IC.abilityIcon(p.id)}<b>${p.name}</b>${p.learned ? '' : ' <i>(not learned)</i>'}`);
-      return `<p class="abil">${CD.talents.classes[cls].name} abilities: ${parts.join(' · ')}</p>`;
+      // (round 33, owner: "when you sell weapons on the weapon popup the icons are huge": each one small, by its name)
+      const parts = a.map((p) => `<span class="ab${p.learned ? '' : ' unlearned'}">${IC.abilityIcon(p.id)}<b>${p.name}</b>${p.learned ? '' : '<i>not learned</i>'}</span>`);
+      return `<div class="abil"><span class="abil-h">${CD.talents.classes[cls].name} abilities</span>${parts.join('')}</div>`;
     }
     // `where`: 'bag' (the default), 'held', 'buy' (at a trader) or 'sell'.
     // (round 28a, owner: "the text box on the side of the 8nventory is hard to read with long text. maybe make it smallr
@@ -2941,8 +2944,18 @@ varying vec3 vDetailPos;
         r.appendChild(b);
         const m = INV.modOf(x);
         r.title = (m ? `${CD.progression.rarities[m.r].name}: ${INV.statText(INV.statsOf(x))}. ` : '') + CD.items[id].text;
-        // what it is (a weapon's numbers too): pointing at the row, or tapping its name
-        const show = () => { $('shop-detail').innerHTML = itemText(x, shopTab); for (const o of list.children) o.classList.toggle('picked', o === r); };
+        // what it is (a weapon's numbers too): pointing at the row, or tapping its name; (round 33) with the row's own button
+        // on it, so you can sell (buy, upgrade) from what you are reading
+        const show = () => {
+          const d = $('shop-detail');
+          d.innerHTML = itemText(x, shopTab);
+          const act = document.createElement('button');
+          act.type = 'button'; act.className = 'btn primary det-act'; act.disabled = !enabled;
+          act.textContent = label + (price !== '' && price !== undefined ? ` \u00b7 ${price}` : '');
+          act.addEventListener('click', action);
+          d.prepend(act);
+          for (const o of list.children) o.classList.toggle('picked', o === r);
+        };
         r.addEventListener('mouseenter', show);
         r.tabIndex = -1;
         r.querySelector('span').addEventListener('click', show);
@@ -3286,6 +3299,11 @@ varying vec3 vDetailPos;
         const d = ws ? Math.hypot(ws.pos[0] - player.position.x, ws.pos[1] - player.position.z) : Infinity;
         if (ws && (!best || d < bestD + 0.6)) { best = { kind: 'stone', stone: ws }; bestD = d; }
       }
+      // (round 33) a town's notice board
+      if (!den.active && !gathering) {
+        const nb = boardNear(player.position);
+        if (nb && (!best || nb.d < bestD + 0.3)) { best = { kind: 'board', board: nb.board }; bestD = nb.d; }
+      }
       // a dungeon's way in out in the land; inside, its two ways out
       if (den.active) {
         const ex = den.exitNear(player.position);
@@ -3321,6 +3339,7 @@ varying vec3 vDetailPos;
           inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
           inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` : 'Open the crate') :
+          inReach.kind === 'board' ? `Read the notice board<small>${inReach.board.name}</small>` :
           inReach.kind === 'cook' ? `Cook your meat<small>${inReach.raw.map((id) => `${inventory.count(id)} ${itemName(id).toLowerCase()}`).join(', ')}</small>` :
           inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : guardOf(inReach) ? `Locked<small>${guardOf(inReach)} has the key</small>` : 'Open the chest') : pickupLabel(inReach);
         if (html !== interactHtml) { interactHtml = html; interactText.innerHTML = html; }
@@ -3357,6 +3376,7 @@ varying vec3 vDetailPos;
       if (got.coins) lines.push(`<div class="loot-line coins"><span class="coin">${got.coins}</span><span>coins</span></div>`);
       if (lines.length <= (head ? 1 : 0)) return;
       lootPopEl.innerHTML = lines.join('');
+      if (touchMode) placeFloaters();                // (round 33: where nothing else is)
       clearTimeout(lootPopTimer);
       lootPopTimer = setTimeout(() => { lootPopEl.textContent = ''; }, 3000);
     }
@@ -3387,6 +3407,7 @@ varying vec3 vDetailPos;
       if (inReach.kind === 'qperson') { meetEscort(inReach.qid); return; }
       if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else if (BU.PIECES[inReach.piece.type].bed) restAt(inReach.piece); else openCrate(inReach.piece); return; }
       if (inReach.kind === 'cook') { cookAll(); return; }
+      if (inReach.kind === 'board') { openBoard(inReach.board); return; }
       const got = pickups.take(inReach, inventory);
       lootPop(got, inReach.kind === 'chest' ? 'The chest held' : '');
       if (got.left) toast(lootLine(got) ? 'No room in your bags: some things were left behind.' : 'No room in your bags.');
@@ -3766,12 +3787,14 @@ varying vec3 vDetailPos;
     function renderTracker() {
       const list = questLog.tracked();
       if (onTouch()) list.sort((a, b) => atlas.isTracked('quest:' + b.id) - atlas.isTracked('quest:' + a.id));   // (28a: the followed one first)
-      trackerEl.hidden = !list.length;
+      // (round 33) a road event on now: a row of its own at the top
+      const ev = roadEvent && roadEvent.state === 'live' ? `<button type="button" class="q event${atlas.isTracked('event:road') ? ' on' : ''}" data-ev="1"><b>${roadEvent.K.name}</b><span>${roadEvent.kind === 'rift' ? 'Close the rift' : roadEvent.kind === 'runner' ? 'Save the runner' : 'Drive off the bandits'}${roadEvent.foes.length ? ` · ${roadEvent.foes.filter((c) => c.dead || cw.combatants.indexOf(c) < 0).length} / ${roadEvent.foes.length}` : ''}</span></button>` : '';
+      trackerEl.hidden = !list.length && !ev;
       trackerEl.classList.toggle('folded', trackerFolded);
       const head = `<button type="button" class="qhead" data-fold aria-expanded="${!trackerFolded}" title="${trackerFolded ? 'Show' : 'Hide'} your quests">` +
         `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
       // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
-      trackerEl.innerHTML = head + (trackerFolded ? '' : list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
+      trackerEl.innerHTML = head + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
         `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span>` +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
         (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>').join(''));
@@ -3783,7 +3806,7 @@ varying vec3 vDetailPos;
       if (!onTouch() || trackerEl.hidden) { trackerEl.style.maxHeight = ''; trackerEl.classList.remove('more'); return; }
       const t = trackerEl.getBoundingClientRect(), app = $('app').getBoundingClientRect();
       let limit = app.bottom - 8;
-      for (const b of document.querySelectorAll('#touch .tbtn, #touch .t-abil, #app.touch #vitals')) {
+      for (const b of document.querySelectorAll('#touch .tbtn, #touch .t-abil, #touch .t-pots, #app.touch #vitals')) {
         if (!b.getClientRects().length) continue;
         const r = b.getBoundingClientRect();
         if (!r.width || r.bottom <= t.top || r.right < t.left || r.left > t.right) continue;
@@ -3805,6 +3828,7 @@ varying vec3 vDetailPos;
         f.blur();
         return;
       }
+      if (e.target.closest('[data-ev]')) { track(atlas.isTracked('event:road') ? (roadEvent && roadEvent.prevTrack) || null : 'event:road'); return; }   // (round 33)
       const b = e.target.closest('[data-q]');
       if (!b) return;
       const id = 'quest:' + b.dataset.q;
@@ -3819,6 +3843,7 @@ varying vec3 vDetailPos;
       const el = $('toast');
       el.textContent = message;
       el.classList.add('show');
+      if (touchMode && typeof placeFloaters === 'function') placeFloaters();      // (round 33: where nothing else is)
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.remove('show'), Math.min(9000, Math.max(2600, 900 + String(message).length * 45)));
     }
@@ -4419,7 +4444,7 @@ varying vec3 vDetailPos;
         touchesDown.add(e.pointerId);
         if (!others) return;
         const el = e.target && e.target.closest ? e.target.closest(TAPPABLE) : null;
-        if (!el || el.disabled || el.closest('#touch') || el.id === 'target-clear') return;      // (those act on pointerdown already)
+        if (!el || el.disabled || el.closest('#touch .tbtn') || el.id === 'target-clear') return;      // (those act on pointerdown already; round 33: the potions there do not)
         tap = { id: e.pointerId, el, x: e.clientX, y: e.clientY };
       }, true);
       const lift = (e) => {
@@ -5173,6 +5198,8 @@ varying vec3 vDetailPos;
                 afterProgress();
               }
               questLog.onDefeat(e.who);
+              // (round 33: a territory's chief felled counts in its region's chapter)
+              if (e.who.chief) { const t = (e.who.wild && e.who.wild.pocket && (e.who.wild.pocket.hq || e.who.wild.pocket.territory)) || (e.who.camp && e.who.camp.spec.territory); if (t) story.flags.add('chief:' + t); }
               if (questLog.events.length) afterQuest();
               const loot = INV.lootFor(e.who, cw.random, { cls: inventory.cls, heroic: !!(den.active && den.heroic) });   // (round 13: an elite's drop is better; 14d: for your path; 28: at its level)
               if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
@@ -5664,6 +5691,7 @@ varying vec3 vDetailPos;
             setTimeout(() => note('A golden chest stands behind its bed.'), 2600);
           }
           setTimeout(() => toast(`${D.name} is cleared.`), 4400);
+          story.flags.add('den:' + ev.id);                       // (round 33: the region's chapter knows)
           questLog.onClear(ev.id);
           if (questLog.events.length) afterQuest();
         }
@@ -5803,6 +5831,7 @@ varying vec3 vDetailPos;
         const st = WD.stone(id.slice(3));
         return st ? { x: st.pos[0], z: st.pos[1], label: st.name } : null;
       }
+      if (id === 'event:road') return roadEvent && roadEvent.state === 'live' ? { x: roadEvent.x, z: roadEvent.z, label: roadEvent.K.name } : null;    // (round 33)
       if (id.startsWith('giver:')) {                            // round 30: someone to talk to (Where to go)
         const gid = id.slice(6), g = giverAt(gid);
         return g ? { x: g.x, z: g.z, label: (CD.quest_givers[gid] || {}).name || 'them' } : null;
@@ -6423,6 +6452,7 @@ varying vec3 vDetailPos;
           const h = document.createElement('h3'); h.textContent = 'Where to go'; wmList.appendChild(h);
           for (const w of go) { const b = trackButton(w.id, w.title, w.sub); b.classList.add('go', w.kind); wmList.appendChild(b); }
         }
+        renderChapters(wmList);                 // (round 33)
         // the key to the regions' level colours on the map
         const key = document.createElement('div'); key.className = 'wm-key';
         key.innerHTML = '<span style="--k:#a8e890">fits you</span><span style="--k:#ffd36b">a little above</span><span style="--k:#ff8f72">too strong</span><span style="--k:#b9b2a4">below you</span>';
@@ -8059,6 +8089,7 @@ varying vec3 vDetailPos;
         if (n && n.role === 'folk') { if (cw.random() < 0.35) line = barks.folk(n.id, n.place, stage, cw.time); }
         else if (n && n.role === 'ancient') { if (n.lines && cw.random() < 0.4) line = n.lines[Math.floor(cw.random() * n.lines.length)]; }     // (round 26)
         else if (n && n.role === 'trader') line = barks.trader(n.id, n.trader, cw.time);
+        else if (n && n.role === 'event') line = eventLine(n.id);                // (round 33: a road event's people)
         else if (HOME_FOLK[homeId]) { if (cw.random() < 0.35) line = barks.folk(homeId, HOME_FOLK[homeId], stage, cw.time); }
         else if (homeId === TRADER.npc && d < 6) line = barks.trader(homeId, 'home', cw.time);
         if (line) { bubble(a, line); folkBarkAt = cw.time + 5; return; }
@@ -8182,6 +8213,7 @@ varying vec3 vDetailPos;
       inventory.events.length = 0;
       questLog = QL.QuestLog.load(data.quests);
       atlas = WD.Atlas.load(data.atlas);
+      if (atlas.tracked === 'event:road') atlas.track(null);          // (round 33: a road event does not outlast the session)
       refreshStones();
       stopGather(); setBuild(false); closeCrate();
       gather = BU.Nodes.load(data.gather);
@@ -8580,6 +8612,74 @@ varying vec3 vDetailPos;
       cw.dealDamage(null, playerCombat, playerCombat.health + 10, { roll: false });
       handleCombatEvents();
     });
+    // (round 33) road events, notice boards, chapters
+    const lab33Out = (html) => { $('lab33-out').innerHTML = html; $('lab33-out').hidden = !html; };
+    // a road spot to try an event from: where you are if you are out on a road, or a road out of Millford
+    function labRoadSpot() {
+      const ctx = roadCtx(), at = EVT.nearestRoad(ctx.x, ctx.z);
+      if (!den.active && at && at.d < RE.near_road && !ctx.townNear(ctx.x, ctx.z)) return true;
+      const mf = WD.place('fr_millford');
+      if (!mf) return false;
+      const home = ctx.area(mf.pos[0], mf.pos[1]);
+      let best = null;
+      for (let a = 0; a < 64 && !best; a++) {
+        for (const r of [110, 140, 170]) {
+          const x = mf.pos[0] + Math.sin(a * 0.1) * r, z = mf.pos[1] + Math.cos(a * 0.1) * r, n = EVT.nearestRoad(x, z);
+          if (n && n.d < 5 && ctx.area(n.x, n.z) === home && !ctx.townNear(n.x, n.z) && ctx.ok(n.x, n.z)) { best = n; break; }
+        }
+      }
+      if (!best) return false;
+      if (den.active) leaveDen(true);
+      const away = Math.atan2(best.x - mf.pos[0], best.z - mf.pos[1]);
+      teleport([best.x, 0, best.z], away);
+      cw.respawnPoint = landRespawn(player.position);
+      return true;
+    }
+    function labRoadEvent(kind) {
+      if (roadEvent) endRoadEvent();
+      if (!labRoadSpot()) { toast('Lab: no road near here for an event.'); return false; }
+      const ctx = roadCtx(); ctx.busy = false;
+      for (const k of [0, Math.PI]) {           // ahead, or behind you if the road ends ahead
+        const c2 = Object.assign({}, ctx, { fx: Math.sin(player.facingYaw + k), fz: Math.cos(player.facingYaw + k) });
+        const ev = roadEvents.place(c2, kind);
+        if (ev) {
+          if (ev.kind === 'caravan' && !RE.bandits[ev.area]) ev.kind = 'rift';
+          startRoadEvent(ev);
+          if (narrow()) openPanel(null);
+          return true;
+        }
+      }
+      toast('Lab: no room on this road for an event; try another spot.');
+      return false;
+    }
+    for (const k of ['caravan', 'runner', 'rift']) $('lab33-' + k).addEventListener('click', (e) => { e.currentTarget.blur(); labRoadEvent(k); });
+    $('lab33-soon').addEventListener('click', (e) => { e.currentTarget.blur(); roadEvents.on = true; roadEvents.wait = 10; syncRoadLab(); toast('Lab: the next road event in about 10 seconds (out of town, near a road, out of a fight).'); });
+    const syncRoadLab = () => { const b = $('lab33-toggle'); b.textContent = `Road events: ${roadEvents.on ? 'on' : 'off'}`; b.setAttribute('aria-pressed', String(roadEvents.on)); };
+    $('lab33-toggle').addEventListener('click', (e) => { e.currentTarget.blur(); roadEvents.on = !roadEvents.on; if (!roadEvents.on && roadEvent) endRoadEvent(); syncRoadLab(); });
+    $('lab33-board').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const b = BOARDS.find((x) => x.place === 'fr_millford');
+      if (!b) return;
+      if (den.active) leaveDen(true);
+      teleport([b.pos[0] + Math.sin(b.yaw) * 2.2, 0, b.pos[2] + Math.cos(b.yaw) * 2.2], b.yaw + Math.PI, 'Lab: Millford\u2019s notice board. G reads it: pick a notice to mark who posted it.');
+      cw.respawnPoint = landRespawn(player.position);
+      if (narrow()) openPanel(null);
+    });
+    const hereChapter = () => { const a = WD.areaAt(player.position.x, player.position.z); return (a && chapterOf(a.id)) || chapterRows()[0] || EVT.CHAPTERS[0]; };
+    $('lab33-chapter').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const c = hereChapter(), st = chapterStatus(c), done = story.flags.has('chapter:' + c.area);
+      lab33Out(`<b>${c.name}</b> (levels ${c.levels.join('\u2013')}): ${done ? 'complete' : `${st.have} of ${st.of} done`}<br>` +
+        st.rows.map((r) => `${r.done ? '\u25CF' : '\u25CB'} ${r.label}: ${Math.min(r.have, r.need)} / ${r.need}${r.total > r.need ? ` (of ${r.total})` : ''}`).join('<br>') +
+        `<br>Reward: ${c.reward.coins} coins, ${c.reward.xp} experience, a ${c.reward.gear} piece at level ${c.reward.level}.`);
+    });
+    $('lab33-finish').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const c = hereChapter();
+      story.flags.delete('chapter:' + c.area);
+      finishChapter(c);
+      if (narrow()) openPanel(null);
+    });
     // (round 32) morale, persuasion quests, the fields, loot by level, the stats to level 60
     const lab32Out = (html) => { $('lab32-out').innerHTML = html; $('lab32-out').hidden = !html; };
     $('lab32-persuade').addEventListener('click', (e) => {
@@ -8911,6 +9011,10 @@ varying vec3 vDetailPos;
       if (touchMode === on) return;
       touchMode = on;
       app.classList.toggle('touch', on);
+      // (round 33, owner: "move the potions to above the dash target side"): on a touch screen the two potion slots sit
+      // over Target in the right-hand column; with a mouse, back in your frame by the coins
+      const pots = $('t-pots'), belt = document.querySelector('.me-frame .belt');
+      for (const el of pslots) { if (on) pots.appendChild(el); else belt.insertBefore(el, $('me-coins')); }
       touchEl.hidden = !on;
       $('keys-desktop').hidden = on;
       $('keys-touch').hidden = !on;
@@ -8925,7 +9029,10 @@ varying vec3 vDetailPos;
     }
     function placeStickHint() {
       const w = app.clientWidth, h = app.clientHeight;
-      placeStick(w * 0.16, h * 0.72, w * 0.16, h * 0.72);
+      // (round 33: over the build bar when it is under it)
+      const lift = parseFloat(app.style.getPropertyValue('--lift')) || 0;
+      const y = lift ? Math.min(h * 0.72, $('buildbar').getBoundingClientRect().top - app.getBoundingClientRect().top - stickRadius() - 8) : h * 0.72;
+      placeStick(w * 0.16, y, w * 0.16, y);
       touchEl.classList.add('idle');
     }
 
@@ -9330,7 +9437,8 @@ varying vec3 vDetailPos;
         trackerEl.hidden, trackerEl.textContent].join();
       if (key === topKey) return;
       topKey = key;
-      const box = app.getBoundingClientRect(), me = meFrameEl.getBoundingClientRect();
+      const box = app.getBoundingClientRect(), me0 = meFrameEl.getBoundingClientRect(), ring = $('morale-ring').getBoundingClientRect();
+      const me = { left: Math.min(me0.left, ring.left), bottom: Math.max(me0.bottom, ring.bottom) };      // (round 33: the ring hangs below the frame)
       let meLeft = me.left - box.left - 10, meBottom = me.bottom - box.top + 8;
       // the quest tracker hangs under your frame: the bars keep clear of both
       if (!trackerEl.hidden) {
@@ -9339,17 +9447,161 @@ varying vec3 vDetailPos;
         meBottom = Math.max(meBottom, tr.bottom - box.top + 8);
         meLeft = Math.min(meLeft, tr.left - box.left - 10);
       }
+      // (round 33, owner: "especially check on portrait on mobile"): and clear of the minimap, its place name and the menu
+      // buttons under it (an upright phone: the target's frame sat on the menu buttons)
+      const nav = navRect(), navRight = nav ? nav.r - box.left + 10 : -1, navBottom = nav ? nav.b - box.top + 8 : 0;
       let y = 12;
       for (const [el, least, gap] of [[bossBar, 12, 8], [targetFrame, 84, 10], [banner, 64, 10]]) {
         if (el.hidden) continue;
         el.style.top = '0px';
         const r = el.getBoundingClientRect();
         let top = Math.max(y, least);
-        if (r.right - box.left > meLeft && top < meBottom) top = meBottom;
+        for (let k = 0; k < 2; k++) {
+          if (r.right - box.left > meLeft && top < meBottom) top = meBottom;
+          if (r.left - box.left < navRight && top < navBottom) top = navBottom;
+        }
         el.style.top = top + 'px';
         y = top + r.height + gap;
       }
     }
+    // the minimap, its place name and the menu buttons, as one box (app coordinates are the page's here)
+    const navEl = $('nav');
+    function navRect() {
+      let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+      for (const el of navEl.querySelectorAll('.minimap, .mm-place, .rail-btn, .map-btn')) {
+        if (el.hidden || !el.getClientRects().length) continue;
+        const q = el.getBoundingClientRect();
+        if (!q.width || !q.height) continue;
+        l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+      }
+      return r > l ? { l, t, r, b } : null;
+    }
+
+    // ---- Round 33 (owner, 2026-12-05: "fix the ui distribution. especially chech on portrait on mobile. Check every time you
+    // would get overlaps. no overlaps of the mwnu anywhere"):
+    // 1. the screen's state as classes on #app, for the page's rules: ui-panel (a card: menu, character, talents, bag,
+    //    trader), ui-dialog (talking to someone, a story card), ui-map (the world map). On a touch screen the controls step
+    //    away while one is open (page.html).
+    const SCREEN_PANELS = ['settings', 'wardrobe', 'talents', 'bag', 'shop'].map((id) => $(id));
+    function screenState() {
+      const panel = SCREEN_PANELS.some((el) => !el.hidden), dlg = !dialogEl.hidden || !$('opening').hidden, map = !wmEl.hidden;
+      app.classList.toggle('ui-panel', panel); app.classList.toggle('ui-dialog', dlg); app.classList.toggle('ui-map', map);
+      app.classList.toggle('ui-open', panel || dlg || map);
+      layoutVars();
+      placeFloaters();
+    }
+    const screenWatch = new MutationObserver(() => screenState());
+    for (const el of SCREEN_PANELS.concat([dialogEl, $('opening'), wmEl])) screenWatch.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    // 2. where the fixed pieces end, as CSS variables for the page's rules: --nav-r, --nav-b (the minimap and menu buttons),
+    //    --frame-l (your frame's left edge)
+    let varsKey = '';
+    function layoutVars() {
+      const box = app.getBoundingClientRect(), nav = navRect(), me = meFrameEl.getBoundingClientRect();
+      const bar = $('actionbar'), foot = !touchMode && floatShown(bar) ? Math.ceil(box.bottom - bar.getBoundingClientRect().top) : 0;
+      // the hammer out on a touch screen: when the build bar reaches under the right-hand buttons (an upright phone), they
+      // and the stick's resting place go up over it by --lift
+      let lift = 0;
+      const bb = $('buildbar');
+      if (touchMode && building && !bb.hidden) {
+        const q = bb.getBoundingClientRect(), rr = parseFloat(getComputedStyle(app).getPropertyValue('--r')) || 40;
+        if (q.right - box.left > box.width - rr * 3.1) lift = Math.max(0, Math.ceil(box.bottom - q.top + 6 - rr * 0.5));
+      }
+      const v = [nav ? Math.ceil(nav.r - box.left) : 0, nav ? Math.ceil(nav.b - box.top) : 0, Math.floor(me.left - box.left), foot, lift];
+      const key = v.join();
+      if (key === varsKey) return;
+      varsKey = key;
+      app.style.setProperty('--nav-r', v[0] + 'px'); app.style.setProperty('--nav-b', v[1] + 'px'); app.style.setProperty('--frame-l', v[2] + 'px');
+      app.style.setProperty('--foot', v[3] + 'px');                    // (with a mouse: the ability bar's height from the foot)
+      app.style.setProperty('--lift', v[4] + 'px');
+      if (touchEl.classList.contains('idle')) placeStickHint();
+    }
+    // 3. on a touch screen the things that come and go in the middle (the G button, what you picked up, the message
+    //    ribbon) each go where nothing else is: as near as they can to their own place (over the ability buttons, in the
+    //    middle), searching up the screen (and then down) for a band clear of every fixed piece, each other and an open card.
+    const FLOAT_OBSTACLES = ['#nav .minimap', '#map-btn', '#mm-place', '.rail-btn', '#me-frame .me-text', '#me-face', '#me-frame .belt', '#quest-tracker',
+      '#target-frame', '#boss-bar', '#arena-banner', '#vitals', '#t-abil', '#touch .tbtn.jump', '#touch .tbtn.dash', '#touch .tbtn.target', '#t-pots',
+      '#stick-base', '#settings', '#wardrobe', '#talents', '#bag', '#shop', '#dialog', '#buildbar', '#quest-banner', '#zone-banner .zb-plate', '#levelup',
+      '#actionbar'];
+    const floatShown = (el) => {
+      if (!el || !el.getClientRects().length) return false;
+      for (let e = el; e && e !== app; e = e.parentElement) {
+        if (e.hidden) return false;
+        const cs = getComputedStyle(e);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      }
+      return true;
+    };
+    function obstacleRects(box) {
+      const out = [];
+      for (const sel of FLOAT_OBSTACLES) for (const el of document.querySelectorAll(sel)) {
+        if (!floatShown(el)) continue;
+        const q = el.getBoundingClientRect();
+        if (q.width < 2 || q.height < 2) continue;
+        out.push({ l: q.left - box.left, t: q.top - box.top, r: q.right - box.left, b: q.bottom - box.top });
+      }
+      return out;
+    }
+    // free stretches of the row [top, bottom] across the screen, `pad` px from everything
+    function freeSpans(obs, top, bottom, W, pad) {
+      const cut = obs.filter((o) => o.b + pad > top && o.t - pad < bottom).map((o) => [o.l - pad, o.r + pad]).sort((a, b) => a[0] - b[0]);
+      const spans = [];
+      let x = pad;
+      for (const [a, b] of cut) { if (a > x) spans.push([x, a]); x = Math.max(x, b); }
+      if (W - pad > x) spans.push([x, W - pad]);
+      return spans;
+    }
+    // put `el` (shown, position absolute) in a free place: a band `h` tall of its width `w` (it is narrowed down to `least`
+    // if it must, which makes it taller), starting from the row ending at `y0` and searching up, then down
+    function placeFree(el, obs, box, y0, cx, least) {
+      const W = box.width, H = box.height, pad = 6;
+      el.style.left = '0px'; el.style.top = '0px'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
+      el.style.maxWidth = Math.round(Math.min(W - 2 * pad, el.dataset.maxw ? +el.dataset.maxw : W)) + 'px';
+      const natural = el.getBoundingClientRect().width;
+      const widths = [natural];
+      for (let w = Math.floor(natural * 0.8); w >= least; w = Math.floor(w * 0.8)) widths.push(w);
+      if (widths[widths.length - 1] > least) widths.push(least);
+      let best = null;
+      const ys = [];
+      for (let y = y0; y > 0; y -= 6) ys.push(y);
+      for (let y = y0 + 6; y < H; y += 6) ys.push(y);
+      for (const w of widths) {
+        el.style.maxWidth = Math.round(w) + 'px';
+        const r = el.getBoundingClientRect(), ww = r.width, h = r.height;
+        for (const y of ys) {
+          const top = y - h;
+          if (top < pad || y > H - pad) continue;
+          const span = freeSpans(obs, top, y, W, pad).filter(([a, b]) => b - a >= ww)
+            .map(([a, b]) => [a, b, Math.min(Math.max(cx - ww / 2, a), b - ww)]).sort((p, q) => Math.abs(p[2] + ww / 2 - cx) - Math.abs(q[2] + ww / 2 - cx))[0];
+          if (span) { best = { x: span[2], top, w: ww, h, mw: el.style.maxWidth }; break; }
+        }
+        if (best) break;
+      }
+      if (!best) { el.style.cssText = ''; return null; }
+      el.style.left = Math.round(best.x) + 'px'; el.style.top = Math.round(best.top) + 'px'; el.style.maxWidth = best.mw;
+      const placed = { l: best.x, t: best.top, r: best.x + best.w, b: best.top + best.h };
+      obs.push(placed);
+      return placed;
+    }
+    const FLOATERS = [$('finish-btn'), $('interact'), $('interact-heroic'), $('loot-pop'), $('toast')];
+    $('toast').dataset.maxw = 480;
+    // Each one first where the page's rules put it; only if it would overlap something (or leave the screen) does it move,
+    // to the nearest free place from there. (A mouse too: a card open over the middle.)
+    function placeFloaters() {
+      const box = app.getBoundingClientRect(), obs = obstacleRects(box), pad = 4;
+      const hits = (q) => q.left - box.left < pad || q.top - box.top < pad || q.right - box.left > box.width - pad || q.bottom - box.top > box.height - pad ||
+        obs.some((o) => Math.min(o.r, q.right - box.left) - Math.max(o.l, q.left - box.left) > -pad && Math.min(o.b, q.bottom - box.top) - Math.max(o.t, q.top - box.top) > -pad);
+      for (const el of FLOATERS) {
+        const shown = floatShown(el) && (el.id !== 'toast' || el.classList.contains('show')) && (el.id !== 'loot-pop' || el.childElementCount > 0);
+        if (!shown || (el.id === 'finish-btn' && !touchMode)) continue;          // (with a mouse its pulse moves it: it keeps its place)
+        el.style.cssText = '';
+        if (touchMode && el.id === 'toast') el.style.maxWidth = Math.min(box.width - 12, +el.dataset.maxw) + 'px';
+        const q = el.getBoundingClientRect();
+        if (!hits(q)) { obs.push({ l: q.left - box.left, t: q.top - box.top, r: q.right - box.left, b: q.bottom - box.top }); continue; }
+        placeFree(el, obs, box, q.bottom - box.top, (q.left + q.right) / 2 - box.left, el.id === 'toast' ? 200 : 120);
+      }
+    }
+    let floatClock = 0;
+    function updateFloaters(dt) { if ((floatClock -= dt) > 0) return; floatClock = 0.25; layoutVars(); placeFloaters(); }
 
     function updateHud(dt) {
       fpsFrames++; fpsTime += dt;
@@ -9519,7 +9771,351 @@ varying vec3 vDetailPos;
       a.anim.rideBob = bob;
       R.v.root.scale.setScalar(R.scale * (0.6 + 0.4 * ride.k));     // (it grows in under you as you get up)
     }
-    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+
+    // ================================================================ Round 33 (round 28's plan, the owner's yes; owner
+    // 2026-12-05: "continue"): each region's chapter, a notice board in every town, events on the roads.
+
+    // ---- region chapters: a short list a region (events.js), checked now and then; done, it pays once
+    const chapterCtx = { stage: (q) => questLog.stage(q), flag: (f) => story.flags.has(f), stone: (id) => atlas.knowsStone(id) };
+    const chapterOf = (area) => EVT.chapterOf(area);
+    const chapterStatus = (c) => EVT.status(c, chapterCtx);
+    let chapterClock = 0;
+    function updateChapters(dt) {
+      if ((chapterClock -= dt) > 0 || mode !== 'play') return;
+      chapterClock = 2;
+      for (const c of EVT.CHAPTERS) {
+        if (story.flags.has('chapter:' + c.area) || !atlas.areas.has(c.area)) continue;
+        if (chapterStatus(c).done) finishChapter(c);
+      }
+    }
+    function finishChapter(c) {
+      story.flags.add('chapter:' + c.area);
+      const R = c.reward, got = [];
+      const Cl = (CD.talents.classes || {})[inventory.cls] || null;
+      const sets = Cl ? Cl.armour : ['leather'], weapons = Cl ? Cl.weapons.filter((w) => CD.items[w]) : ['sword'];
+      const id = cw.random() < 0.4 && weapons.length ? weapons[Math.floor(cw.random() * weapons.length)] : sets[sets.length - 1] + '_' + CD.armour_slots[Math.floor(cw.random() * CD.armour_slots.length)];
+      got.push(INV.carry(INV.gateRarity(INV.rollMod(id, R.gear, cw.random), R.level), { id, il: R.level }));
+      inventory.stampIl = INV.clampIl(R.level);
+      const kept = got.filter((x) => inventory.add(x, 1));
+      inventory.coins += R.coins;
+      if (!progress.atCap()) progress.gain(R.xp);
+      inventory.events.length = 0;
+      const el = $('quest-banner'), kick = el.querySelector('.qb-kicker');
+      kick.textContent = 'Chapter complete';
+      questBanner({ name: c.name });
+      setTimeout(() => { kick.textContent = 'Quest complete'; }, 3600);
+      sound.quest(true);
+      lootPop({ items: kept, coins: R.coins }, `${c.name}: chapter complete`);
+      toast(`${c.name}: chapter complete. +${R.coins} coins, +${R.xp} experience, and a piece of gear.`);
+      logEvent('chapter', `${c.area}: done (+${R.coins} coins, +${R.xp} xp)`);
+      afterInventory(); afterProgress(); saveGame();
+    }
+    // the chapters in the map's list: the region you are in, the one that fits your level, then how many are done
+    function chapterRows() {
+      const out = [], here = WD.areaAt(player.position.x, player.position.z), L = progress.level;
+      const fit = EVT.CHAPTERS.filter((c) => L >= c.levels[0] && L <= c.levels[1]).sort((a, b) => b.levels[0] - a.levels[0])[0];
+      for (const c of [here && chapterOf(here.id), fit].filter(Boolean)) if (!out.includes(c)) out.push(c);
+      return out;
+    }
+    function renderChapters(list) {
+      const rows = chapterRows();
+      const doneN = EVT.CHAPTERS.filter((c) => story.flags.has('chapter:' + c.area)).length;
+      const h = document.createElement('h3'); h.textContent = `Chapters · ${doneN} of ${EVT.CHAPTERS.length} done`; list.appendChild(h);
+      for (const c of rows) {
+        const st = chapterStatus(c), done = story.flags.has('chapter:' + c.area);
+        const d = document.createElement('details'); d.className = 'wm-chapter' + (done ? ' done' : '');
+        d.open = !done;
+        d.innerHTML = `<summary><b>${c.name}</b><small>${done ? 'Chapter complete' : `${st.have} of ${st.of} done`} · levels ${c.levels.join('–')}</small></summary>` +
+          `<ul>${st.rows.map((r) => `<li class="${r.done ? 'ok' : ''}"><span>${r.label}</span><em>${Math.min(r.have, r.need)} / ${r.need}${r.total > r.need ? ` <small>of ${r.total}</small>` : ''}</em></li>`).join('')}</ul>` +
+          `<p class="wm-reward">${done ? 'Paid' : 'Pays'}: <span class="coin">${c.reward.coins}</span>, ${c.reward.xp} experience and a ${{ green: 'green', blue: 'blue', purple: 'Epic' }[c.reward.gear]} piece of gear, level ${c.reward.level}.</p>`;
+        list.appendChild(d);
+      }
+    }
+
+    // ---- notice boards: one in every town; G reads what its people ask
+    const BOARDS = WD.W.boards || [];
+    const boardBlocks = [];
+    let boardGeo = null;
+    if (frontier) for (const b of BOARDS) {
+      if (!boardGeo) boardGeo = shapeGeo(BU.boardShape(7));
+      const mesh = new THREE.Mesh(boardGeo, envMaterial);
+      mesh.position.set(b.pos[0], world.groundY(b.pos[0], b.pos[2]), b.pos[2]);
+      mesh.rotation.y = b.yaw;
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.name = 'board';
+      scene.add(mesh);
+      boardBlocks.push(world.addBlock({ pos: [b.pos[0], mesh.position.y + 1.2, b.pos[2]], size: [2.3, 2.4, 0.3], rot: [0, b.yaw * 180 / Math.PI, 0] }));
+    }
+    function boardNear(pos, reach = 2.7) {
+      let best = null, bd = reach;
+      for (const b of BOARDS) {
+        const d = Math.hypot(b.pos[0] - pos.x, b.pos[2] - pos.z);
+        if (d < bd) { best = b; bd = d; }
+      }
+      return best ? { board: best, d: bd } : null;
+    }
+    // what is posted: the town's people's quests, what you can take now first
+    function boardRows(b) {
+      const order = { ready: 0, offered: 1, active: 2, done: 4 };
+      const out = [];
+      let later = 0;
+      for (const n of (WD.W.npcs || []).filter((x) => x.place === b.place && QUEST_GIVERS[x.id])) {
+        for (const [qid, q] of Object.entries(CD.quests)) {
+          if (q.giver !== n.id || q.repeat) continue;
+          const st = questLog.stage(qid);
+          if (st === 'offered' && !questLog.open(qid)) { if (!q.path || q.path === inventory.cls) later++; continue; }
+          out.push({ qid, name: q.name, level: q.level || null, who: QUEST_GIVERS[n.id].name, gid: n.id, st, persuade: q.goal.kind === 'persuade' });
+        }
+      }
+      out.sort((a, b2) => order[a.st] - order[b2.st] || (a.level || 0) - (b2.level || 0));
+      return { rows: out, later };
+    }
+    function openBoard(b) {
+      const { rows, later } = boardRows(b);
+      dialogGiver = null;
+      $('dialog-face').src = BOARD_FACE;
+      $('dialog-name').textContent = `${b.name} notice board`;
+      $('dialog-title').textContent = 'What the town’s people ask';
+      voice.stop();
+      const open = rows.filter((r) => r.st === 'offered').length;
+      $('dialog-text').textContent = rows.length ? `${open ? `${open} notice${open === 1 ? '' : 's'} you can take on.` : 'Nothing new for you just now.'} Pick one to mark who posted it on your map.` +
+        (later ? ` ${later} more go up later.` : '') : 'The board is bare for now.';
+      dialogQuest.innerHTML = '';
+      const ST = { offered: 'New', active: 'On it', ready: 'Done: go back', done: 'Done' };
+      for (const r of rows) {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'board-row ' + r.st; btn.dataset.q = r.qid;
+        btn.innerHTML = `<b>${r.name}</b><small>${r.who}${r.level ? ` · level ${r.level}` : ''}${r.persuade ? ' · talk someone round' : ''}</small><em>${ST[r.st]}</em>`;
+        btn.disabled = r.st === 'done';
+        btn.addEventListener('click', () => {
+          track(r.st === 'offered' ? 'giver:' + r.gid : 'quest:' + r.qid);
+          closeDialog();
+          toast(`${r.st === 'offered' ? r.who : r.name}: marked on your map and the compass.`);
+        });
+        dialogQuest.appendChild(btn);
+      }
+      dialogActions.textContent = '';
+      const close = document.createElement('button');
+      close.type = 'button'; close.className = 'btn primary'; close.textContent = 'Close';
+      close.addEventListener('click', closeDialog);
+      dialogActions.appendChild(close);
+      dialogEl.hidden = false;
+      freeMouse();
+      if (!touchMode) close.focus({ preventScroll: true });
+    }
+    // the board's face in the dialog: a little drawing of it
+    const BOARD_FACE = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 96;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2a3a3a'; g.fillRect(0, 0, 96, 96);
+      g.fillStyle = '#5a3a22'; g.fillRect(14, 20, 6, 70); g.fillRect(76, 20, 6, 70);
+      g.fillStyle = '#9a6a3e'; g.fillRect(10, 22, 76, 46);
+      g.fillStyle = '#7a4c2c'; g.beginPath(); g.moveTo(4, 24); g.lineTo(48, 6); g.lineTo(92, 24); g.closePath(); g.fill();
+      for (const [x, y, w, h] of [[16, 28, 18, 16], [38, 26, 20, 22], [62, 30, 18, 14], [20, 48, 22, 14], [50, 50, 24, 14]]) {
+        g.fillStyle = '#efe4c8'; g.fillRect(x, y, w, h); g.fillStyle = '#b02a22'; g.fillRect(x + w / 2 - 2, y + 1, 4, 4);
+      }
+      return c.toDataURL();
+    })();
+
+    // ---- road events: now and then on a road ahead of you
+    const RE = EVT.RE;
+    const roadEvents = new EVT.RoadEvents(() => cw.random());
+    const BEAM_GEO = new THREE.CylinderGeometry(1.1, 1.6, 70, 12, 1, true);
+    function roadCtx() {
+      return {
+        x: player.position.x, z: player.position.z, fx: Math.sin(player.facingYaw), fz: Math.cos(player.facingYaw),
+        busy: mode !== 'play' || den.active || !!building || travelling || playerCombat.dead || playerCombat.inCombat() || !!roadEvent || !frontier,
+        area: (x, z) => { const a = WD.areaAt(x, z); return a && a.levels && EVT.chapterOf(a.id) ? a.id : null; },
+        townNear: (x, z) => WD.PLACES.some((p) => (CITY(p) || p.kind === 'camp') && Math.hypot(p.pos[0] - x, p.pos[1] - z) < (p.r || 20) + RE.town_gap),
+        ok: (x, z) => frontier.waterAt(x, z) === null && !frontier.deepSea(x, z) && !(WD.W.camps || []).some((c) => Math.hypot(c.pos[0] - x, c.pos[2] - z) < (c.r || 12) + 30),
+      };
+    }
+    function updateRoadEvents(dt) {
+      if (!RE) return;
+      if (!roadEvent) { const ev = roadEvents.tick(dt, roadCtx()); if (ev) startRoadEvent(ev); return; }
+      tickRoadEvent(dt);
+    }
+    function startRoadEvent(ev) {
+      const K = RE.kinds[ev.kind], a = WD.AREAS.find((x) => x.id === ev.area);
+      const L = INV.clampIl(a && a.levels ? Math.max(a.levels[0], Math.min(a.levels[1], progress.level)) : progress.level);
+      const y = world.groundY(ev.x, ev.z), yaw = Math.atan2(ev.dx, ev.dz);
+      const E = roadEvent = { kind: ev.kind, K, x: ev.x, z: ev.z, y, yaw, area: ev.area, level: L, foes: [], props: [], people: [], wave: 0, t: 0, engaged: false, state: 'live', endT: 0 };
+      // a beam of light over it, seen from afar
+      const beam = new THREE.Mesh(BEAM_GEO, new THREE.MeshBasicMaterial({ color: new THREE.Color(...K.beam), transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+      beam.position.set(ev.x, y + 35, ev.z); beam.name = 'event-beam'; scene.add(beam); E.props.push(beam); E.beam = beam;
+      const side = (k, r) => { const a2 = yaw + Math.PI / 2 + k; return [ev.x + Math.sin(a2) * r, ev.z + Math.cos(a2) * r]; };
+      if (ev.kind === 'caravan') {
+        const wagon = new THREE.Mesh(roadGeo('wagon'), envMaterial);
+        wagon.position.set(ev.x, y, ev.z); wagon.rotation.y = yaw + 0.25; wagon.castShadow = true; wagon.name = 'event-wagon';
+        scene.add(wagon); E.props.push(wagon);
+        E.block = world.addBlock({ pos: [ev.x, y + 0.9, ev.z], size: [1.6, 1.8, 2.9], rot: [0, (yaw + 0.25) * 180 / Math.PI, 0] });
+        const [mx, mz] = side(0, 2.2);
+        E.people.push(eventPerson('event_merchant', 'human_male', [mx, world.groundY(mx, mz), mz], yaw + Math.PI / 2, { chest: 'cloth', boots: 'leather' }));
+        const B = RE.bandits[ev.area], n = K.foes[0] + Math.floor(cw.random() * (K.foes[1] - K.foes[0] + 1));
+        for (let k = 0; k < n; k++) {
+          const [fx, fz] = side(k * 1.6 + 0.6, 4.2 + cw.random() * 1.5);
+          const c = cw.spawn(B.ids[k % B.ids.length], [fx, world.groundY(fx, fz) + 0.05, fz], { yaw: Math.atan2(ev.x - fx, ev.z - fz), leash: 34, despawn: true, level: L });
+          if (k === 0) C.makeElite(c);
+          c.roadEvent = true; E.foes.push(c);
+        }
+      } else if (ev.kind === 'runner') {
+        E.people.push(eventPerson('event_runner', cw.random() < 0.5 ? 'keth_female' : 'human_male', [ev.x, y, ev.z], yaw + Math.PI, { chest: 'leather', boots: 'leather' }));
+        const runner = areaPeople.get('event_runner');
+        if (runner) runner.ch.controller = runnerController(E);
+        const kinds = RE.beasts[ev.area], pocket = E.pocket = { level: L, members: [], species: kinds[0], pos: [ev.x, y, ev.z], r: 8 };
+        for (let k = 0; k < K.foes[0]; k++) {
+          const sp = kinds[Math.floor(cw.random() * kinds.length)], back = 9 + k * 2.2;
+          const bx = ev.x + Math.sin(yaw) * back + (k - 1) * 1.8, bz = ev.z + Math.cos(yaw) * back;
+          const c = wilds.summon(pocket, sp, [bx, 0, bz], playerCombat);
+          c.roadEvent = true; E.foes.push(c);
+        }
+        E.engaged = true;
+      } else {
+        const rift = makeRiftProp();
+        rift.position.set(ev.x, y + 1.6, ev.z); rift.rotation.y = yaw;
+        scene.add(rift); E.props.push(rift); E.rift = rift;
+      }
+      E.prevTrack = atlas.tracked;
+      atlas.track('event:road');
+      handleCombatEvents();
+      renderTracker();
+      toast(K.alert);
+      sound.quest(false);
+      logEvent('event', `${ev.kind} at ${Math.round(ev.x)}, ${Math.round(ev.z)} (${ev.area}, level ${L})`);
+    }
+    const roadGeos = {};
+    const roadGeo = (k) => roadGeos[k] || (roadGeos[k] = shapeGeo(k === 'wagon' ? BU.wagonShape() : BU.boardShape(3)));
+    function eventPerson(id, base, pos, yaw, wear) {
+      if (areaPeople.has(id)) removePerson(id);
+      addPerson({ id, role: 'event', place: null, base, skin: Math.floor(cw.random() * 3), wear, pos, yaw });
+      return id;
+    }
+    // the runner: down the road towards you as fast as they can, then stops near you and waits
+    function runnerController(E) {
+      return {
+        updateIntent: (ch) => {
+          const p = player.position, dx = p.x - ch.position.x, dz = p.z - ch.position.z, d = Math.hypot(dx, dz);
+          if (E.state !== 'live' || d < 5) { ch.setMoveInput(V.make(), false); if (d < 8) ch.setFaceDirection(V.make(dx, 0, dz)); return; }
+          ch.setMoveInput(V.make(dx / d, 0, dz / d), true);
+        },
+      };
+    }
+    // what they say as you come by
+    const EVENT_LINES = {
+      event_merchant: { live: ['Help! They\u2019re taking everything!', 'Bandits! Please, drive them off!', 'My wagon! Somebody help!'],
+        won: ['Thank you, friend. Take what\u2019s in the chest.', 'I\u2019d have lost it all without you.', 'Safe roads to you. Safer than mine, I hope.'] },
+      event_runner: { live: ['Beasts! Right behind me!', 'Help! I can\u2019t outrun them!', 'Run! No, wait, help me!'],
+        won: ['I owe you my life.', 'I thought that was the end of me.', 'Gods, I need to sit down.'] },
+    };
+    function eventLine(id) {
+      const E = roadEvent, L = EVENT_LINES[id];
+      const set = E && L && (E.state === 'won' ? L.won : E.state === 'live' ? L.live : null);
+      return set ? set[Math.floor(cw.random() * set.length)] : null;
+    }
+    function makeRiftProp() {
+      const g = new THREE.Group(); g.name = 'event-rift';
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: 0xc89cff, fog: false }));
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.62, 32), new THREE.MeshBasicMaterial({ color: 0x3a1460, transparent: true, opacity: 0.85, side: THREE.DoubleSide, fog: false }));
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32), new THREE.MeshBasicMaterial({ color: 0x9a5cff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+      g.add(ring, disc, glow);
+      return g;
+    }
+    function tickRoadEvent(dt) {
+      const E = roadEvent, p = player.position, d = Math.hypot(p.x - E.x, p.z - E.z);
+      E.t += dt;
+      if (E.rift) { E.rift.children[0].rotation.z += dt * 0.8; E.rift.children[2].scale.setScalar(1 + 0.08 * Math.sin(E.t * 3)); }
+      // the beam: seen from afar, faint close by (it would fill the screen)
+      if (E.beam) E.beam.material.opacity = E.state === 'live' ? (0.16 + 0.08 * Math.sin(E.t * 2)) * Math.min(1, Math.max(0.12, (d - 12) / 45)) : Math.max(0, E.beam.material.opacity - dt * 0.05);
+      if (E.rift && E.riftClose) {                      // won: the rift shrinks shut
+        const k = Math.max(0, E.rift.scale.x - dt * 0.6);
+        E.rift.scale.setScalar(k); E.rift.visible = k > 0.02;
+      }
+      if (E.state !== 'live') {
+        // gone once you have walked on (or a good while after)
+        if (((E.endT -= dt) <= 0 && d > 45) || E.endT < -120 || d > 120) endRoadEvent();
+        return;
+      }
+      // the beasts' home is where the pack is (wildlife.js turns a beast back past its leash from home): they hunt you down
+      if (E.pocket) {
+        let n = 0, sx = 0, sz = 0;
+        for (const c of E.foes) if (c.wild && !c.dead && cw.combatants.indexOf(c) >= 0) { sx += c.ch.position.x; sz += c.ch.position.z; n++; }
+        if (n) { E.pocket.pos[0] = sx / n; E.pocket.pos[2] = sz / n; }
+      }
+      // the tracker's count
+      const downN = E.foes.filter((c) => c.dead || cw.combatants.indexOf(c) < 0).length;
+      if (downN !== E.downN) { E.downN = downN; renderTracker(); }
+      // the foes wake when you come near (a caravan's bandits), or when you hit one
+      if (d < 30 || E.foes.some((c) => c.health < c.maxHealth)) E.engaged = true;
+      if (E.kind === 'caravan' && E.engaged) for (const c of E.foes) if (!c.dead && c.state !== 'hostile') cw.becomeHostile(c, playerCombat);
+      // the rift: two waves when you come near
+      if (E.kind === 'rift' && E.wave === 0 && d < 32) riftWave(E, 1);
+      const alive = E.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0);
+      if (E.kind === 'rift' && E.wave === 1 && !alive.length) { riftWave(E, 2); return; }
+      if ((E.kind !== 'rift' || E.wave >= (E.K.waves || 1)) && E.foes.length && !alive.length) { winRoadEvent(); return; }
+      if (d > RE.away || (!E.engaged && E.t > RE.last)) loseRoadEvent();
+    }
+    function riftWave(E, n) {
+      E.wave = n; E.engaged = true;
+      const K = E.K, L = E.level;
+      if (n === 1) {
+        const pocket = E.pocket = { level: L, members: [], species: K.beast, pos: [E.x, E.y, E.z], r: 8 };
+        for (let k = 0; k < K.foes[0]; k++) {
+          const a = E.yaw + (k / K.foes[0]) * Math.PI * 2, x = E.x + Math.sin(a) * 2.5, z = E.z + Math.cos(a) * 2.5;
+          const c = wilds.summon(pocket, K.beast, [x, 0, z], playerCombat);
+          c.roadEvent = true; E.foes.push(c);
+        }
+        toast('Void hounds pour out of the rift!');
+      } else {
+        K.wave2.forEach((id, k) => {
+          const a = E.yaw + (k / K.wave2.length) * Math.PI * 2 + 0.5, x = E.x + Math.sin(a) * 2.2, z = E.z + Math.cos(a) * 2.2;
+          const c = cw.spawn(id, [x, world.groundY(x, z) + 0.05, z], { yaw: a, leash: 40, despawn: true, level: E.level, hostileTo: playerCombat });
+          if (k === K.wave2.length - 1) C.makeElite(c);
+          c.roadEvent = true; E.foes.push(c);
+        });
+        toast('Riftsworn step through the rift!');
+      }
+      handleCombatEvents();
+    }
+    function winRoadEvent() {
+      const E = roadEvent, P = RE.pay, L = E.level;
+      E.state = 'won'; E.endT = 40;
+      const coins = P.coins_base + P.coins_per_level * L, xp = Math.max(5, Math.round(PG.xp_to_next[Math.min(59, L) - 1] * P.xp / 5) * 5);
+      inventory.coins += coins;
+      if (!progress.atCap()) { progress.gain(xp); floatText(player.position, `+${xp} XP`, 'xp', 2.5); }
+      const at = V.make(E.x + Math.sin(E.yaw + Math.PI / 2) * -2.6, E.y, E.z + Math.cos(E.yaw + Math.PI / 2) * -2.6);
+      pickups.addChest(at, E.yaw + Math.PI, INV.rollLoot('road_event', cw.random, { cls: inventory.cls, il: L, level: L }));
+      sound.coin(); sound.quest(true);
+      toast(`${E.K.done} (+${coins} coins, +${xp} experience)`);
+      lootPop({ items: [], coins }, E.K.name);
+      if (E.rift) E.riftClose = true;
+      story.flags.add('road_events_won');
+      roadEvents.won = (roadEvents.won || 0) + 1;
+      if (atlas.tracked === 'event:road') { atlas.track(E.prevTrack || null); renderTracker(); }
+      logEvent('event', `${E.kind}: won (+${coins} coins, +${xp} xp)`);
+      afterInventory(); afterProgress(); saveGame();
+    }
+    function loseRoadEvent() {
+      const E = roadEvent;
+      E.state = 'lost'; E.endT = 2;
+      if (Math.hypot(player.position.x - E.x, player.position.z - E.z) < 150) toast(E.K.failed);
+      for (const c of E.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0 && c.state !== 'hostile') cw.remove(c);
+      if (atlas.tracked === 'event:road') { atlas.track(E.prevTrack || null); renderTracker(); }
+      logEvent('event', `${E.kind}: lost`);
+    }
+    function endRoadEvent() {
+      const E = roadEvent;
+      if (!E) return;
+      for (const o of E.props) { scene.remove(o); o.traverse((x) => { if (x.isMesh && x.geometry !== BEAM_GEO && x.geometry !== roadGeos.wagon) x.geometry.dispose(); }); }
+      if (E.beam) E.beam.material.dispose();
+      if (E.block) world.removeBlock(E.block);
+      for (const id of E.people) removePerson(id);
+      for (const c of E.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0 && c.state !== 'hostile') cw.remove(c);
+      if (atlas.tracked === 'event:road') atlas.track(E.prevTrack || null);
+      roadEvent = null;
+      renderTracker();
+    }
+
+    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateChapters, updateRoadEvents, updateFloaters, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -9567,6 +10163,35 @@ varying vec3 vDetailPos;
         // (round 32) the scene's top-level things, and showing or hiding one (finding what draws where)
         tops: () => scene.children.map((c, i) => ({ i, name: c.name || c.type, type: c.type, visible: c.visible, n: (() => { let k = 0; c.traverse(() => { k++; }); return k; })() })),
         showTop: (i, v) => { const c = scene.children[i]; if (c) c.visible = !!v; return !!c; },
+        // (round 33) road events, notice boards, chapters
+        roadEvent: () => (roadEvent ? { kind: roadEvent.kind, state: roadEvent.state, area: roadEvent.area, level: roadEvent.level, x: roadEvent.x, z: roadEvent.z, wave: roadEvent.wave, engaged: roadEvent.engaged,
+          foes: roadEvent.foes.map((c) => ({ id: c.id, dead: !!c.dead, gone: cw.combatants.indexOf(c) < 0, state: c.state, level: c.level || 0, x: c.ch.position.x, z: c.ch.position.z })),
+          people: roadEvent.people.filter((id) => areaPeople.has(id)), props: roadEvent.props.map((o) => o.name), tracked: atlas.tracked, row: !!document.querySelector('#quest-tracker .q.event'),
+          d: Math.hypot(player.position.x - roadEvent.x, player.position.z - roadEvent.z) } : null),
+        roadEvents: () => ({ on: roadEvents.on, wait: roadEvents.wait, started: roadEvents.started, won: roadEvents.won || 0 }),
+        labRoadEvent: (kind) => labRoadEvent(kind),
+        roadWait: (s) => { roadEvents.on = true; roadEvents.wait = s; return roadCtx().busy; },
+        roadCtxBusy: () => ({ busy: roadCtx().busy, mode, den: den.active, building: !!building, travelling, dead: playerCombat.dead, fight: playerCombat.inCombat(), event: !!roadEvent,
+          foes: cw.combatants.filter((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat).map((o) => o.id + ':' + Math.round(Math.hypot(o.ch.position.x - player.position.x, o.ch.position.z - player.position.z))) }),
+        endRoadEvent: () => { endRoadEvent(); return !roadEvent; },
+        // fell the event's foes (the rift: the wave there now)
+        killEventFoes: () => {
+          if (!roadEvent) return 0;
+          let n = 0;
+          for (const c of roadEvent.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) { cw.dealDamage(playerCombat, c, c.health + 10, { roll: false }); n++; }
+          handleCombatEvents();
+          return n;
+        },
+        boards: () => BOARDS.map((b) => ({ id: b.id, place: b.place, pos: b.pos.slice(), yaw: b.yaw })),
+        boardMeshes: () => scene.children.filter((o) => o.name === 'board').length,
+        reach: () => (inReach ? { kind: inReach.kind, board: inReach.board ? inReach.board.id : null } : null),
+        openBoard: (id) => { const b = BOARDS.find((x) => x.id === id); if (!b) return null; openBoard(b); return { rows: [...document.querySelectorAll('#dialog-quest .board-row')].map((r) => ({ q: r.dataset.q, cls: r.className, text: r.textContent })), text: $('dialog-text').textContent }; },
+        boardPick: (qid) => { const r = document.querySelector(`#dialog-quest .board-row[data-q="${qid}"]`); if (r) r.click(); return { tracked: atlas.tracked, open: !$('dialog').hidden }; },
+        chapter: (area) => { const c = chapterOf(area); return c ? Object.assign(chapterStatus(c), { done: story.flags.has('chapter:' + area), reward: c.reward }) : null; },
+        chapterFlag: (f, on = true) => { if (on) story.flags.add(f); else story.flags.delete(f); return story.flags.has(f); },
+        chapterTick: () => { chapterClock = 0; updateChapters(0.016); return EVT.CHAPTERS.filter((c) => story.flags.has('chapter:' + c.area)).map((c) => c.area); },
+        visitArea: (area) => { atlas.areas.add(area); return atlas.areas.has(area); },
+        bannerText: () => ({ kicker: document.querySelector('#quest-banner .qb-kicker').textContent, name: $('qb-name').textContent, shown: !$('quest-banner').hidden }),
         // (round 32) morale, persuasion, fields, the HUD, loot and balance
         morale: () => ({ value: story.meter, lean: story.leaning(), ring: $('morale-ring').getAttribute('class'), arc: $('morale-arc').getAttribute('d'), title: $('me-face').title }),
         setMorale: (v) => { story.meter = Math.max(-100, Math.min(100, v)); return story.leaning(); },
@@ -9587,6 +10212,48 @@ varying vec3 vDetailPos;
         crops: () => { const L = BU.SPOTS.filter((n) => n.kind === 'crop'); const near = L.map((n) => ({ id: n.id, type: n.type, d: Math.hypot(n.pos[0] - player.position.x, n.pos[1] - player.position.z), up: gather.up(n.id) })).sort((a, b) => a.d - b.d); return { n: L.length, nearest: near[0] || null }; },
         cropPos: (id) => { const n = BU.spot(id); return n ? n.pos.slice() : null; },
         gatherNearest: () => { const n = gather.near(player.position, BU.BD.reach + 1.5); if (!n) return null; startGather(n); return n.type; },
+        // (round 33, owner: "Check every time you would get overlaps. no overlaps of the mwnu anywhere"): every visible piece of
+        // the screen's furniture, and the pairs that overlap (more than `slack` px each way); `skip` pairs that may
+        overlaps: (slack = 2) => {
+          const SEL = ['#nav .minimap', '#map-btn', '#mm-place', '#menu-btn', '#look-btn', '#talent-btn', '#build-btn', '#me-frame .me-text', '#me-face', '#morale-ring',
+            '#pslot-0', '#pslot-1', '#me-coins', '#buffs', '#quest-tracker', '#target-frame', '#boss-bar', '#toast', '#loot-pop', '#interact', '#interact-heroic',
+            '#finish-btn', '#vitals', '#abil-row', '#weapon-chip', '#touch .tbtn.jump', '#touch .tbtn.dash', '#touch .tbtn.target', '#t-abil', '#stick-base',
+            '#zone-banner .zb-plate', '#quest-banner', '#levelup', '#arena-banner', '#buildbar', '#dialog', '#settings', '#bag', '#shop', '#wardrobe', '#talents',
+            '#worldmap', '#opening .card', '#crosshair'];
+          const shown = (el) => {
+            for (let e = el; e && e !== document.body; e = e.parentElement) {
+              if (e.hidden) return false;
+              const cs = getComputedStyle(e);
+              if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) return false;
+            }
+            return el.getClientRects().length > 0;
+          };
+          const boxes = [];
+          for (const sel of SEL) {
+            const el = document.querySelector(sel);
+            if (!el || !shown(el)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) continue;
+            boxes.push({ sel, el, l: r.left, t: r.top, r: r.right, b: r.bottom });
+          }
+          const W = innerWidth, H = innerHeight, out = [], offscreen = [];
+          for (const x of boxes) if (x.l < -slack || x.t < -slack || x.r > W + slack || x.b > H + slack) offscreen.push(`${x.sel} [${Math.round(x.l)},${Math.round(x.t)},${Math.round(x.r)},${Math.round(x.b)}]`);
+          // allowed: the ring round your portrait; the frame's own parts
+          const ok = new Set(['#me-face|#morale-ring', '#nav .minimap|#map-btn']);
+          const PANEL = new Set(['#dialog', '#settings', '#bag', '#shop', '#wardrobe', '#talents', '#worldmap', '#opening .card']);     // (the map button sits on the minimap's ring)
+          for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+            const a = boxes[i], c = boxes[j];
+            if (a.el.contains(c.el) || c.el.contains(a.el) || ok.has(a.sel + '|' + c.sel) || ok.has(c.sel + '|' + a.sel)) continue;
+            const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t);
+            // a card or sheet drawn over something wholly under it hides it: that is no overlap
+            const covers = (P, x) => PANEL.has(P.sel) && x.l >= P.l - 1 && x.r <= P.r + 1 && x.t >= P.t - 1 && x.b <= P.b + 1 &&
+              P.el.contains(document.elementFromPoint((x.l + x.r) / 2, (x.t + x.b) / 2));
+            if (covers(a, c) || covers(c, a)) continue;
+            if (w > slack && h > slack) out.push(`${a.sel} x ${c.sel} (${Math.round(w)}x${Math.round(h)})`);
+          }
+          return { n: boxes.length, overlaps: out, offscreen, shown: boxes.map((x) => x.sel) };
+        },
+        toastNow: (text) => { toast(text); return true; },
         hud: () => { const R = (sel) => { const el = document.querySelector(sel); if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
           return { vitals: R('#vitals'), hp: R('#vitals .bar.hp'), xp: R('#xp-bar'), abil: R('#abil-row'), tabil: R('#touch .t-abil'), face: R('#me-face'), ring: R('#morale-ring'), frame: R('#me-frame'), tracker: R('#quest-tracker'), toast: R('#toast') }; },
         balance: () => balanceTable(),
@@ -9813,6 +10480,7 @@ varying vec3 vDetailPos;
       while (accumulator >= STEP && steps < 5) {
         for (const a of actors) a.prev = V.copy(a.ch.position);
         for (const a of creatureActors) if (a.ch) a.prev = V.copy(a.ch.position);
+        cw.holdAggro = den.active;                   // (round 33: in a dungeon a foe after you never gives up)
         world.step(STEP);
         guard('pickups', () => pickups.update(cw.time, player.position));
         if (den.active) guard('dungeon', () => den.update(STEP));

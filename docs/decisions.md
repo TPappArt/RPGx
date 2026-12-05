@@ -6,6 +6,31 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-05 — Chapters, boards and road events; the chase; the screen's layout checked (round 33)
+- **Why:** owner (2026-12-05): "continue" (round 28's plan, which the owner said yes to: chapters, town boards, road
+  events); "can we make the mob that is being hit to still follow you. You can pull this guy anywhere. any ones you dont
+  attack can reset. In dungeons, once you get agro either the mob dies or you. you never lose agro"; "move the potions to
+  above the dash target side ... Check every time you would get overlaps"; "when you sell weapons on the weapon popup the
+  icons are huge".
+- **Decided:**
+  - A chapter asks for: the region's main-story steps, half (rounded up) of its plain quests, its dungeons cleared, one
+    world boss, up to three territory chiefs, its waystone(s). Reward once: 50 coins x the region's top level, 20% of a
+    level's experience, a piece of gear at the top level (green under 6, blue under 20, Epic). Dungeon and chief kills are
+    recorded from now on only (`den:`, `chief:` story flags); earlier ones are not known to the save.
+  - Road events: first after 150 s out of town, then every 240-420 s; 55-85 m along the nearest road (within 45 m), ahead
+    first, in the region you are in, 30 m clear of towns; kinds by weight caravan 0.4, runner 0.35, rift 0.25 (no caravan
+    where the region has no bandit camp). An unjoined event ends after 180 s, any event when you are 260 m off. Pay: 10 + 3
+    coins a level, 6% of a level's experience, a chest (loot table road_event at the event's level).
+  - The chase: a foe hit by the player ignores its leash; it gives up only after 5 s more than 90 m from you. In a
+    dungeon a foe after you never gives up. Bosses (world, beast, dungeon) keep their own resets. A hostile foe further
+    than 120 m does not keep the player "in combat".
+  - Layout: on a touch screen the potions live in the right-hand column over Target; open cards, conversations and the
+    map hide the touch controls under them; the floating pieces (messages, G, loot lines, Finish) are placed by the page
+    where nothing else is. `check_layout.py` (six screens, about twenty states) joins every round's checks.
+- **Alternatives considered:** a fixed spot for every floating piece per screen size (too many sizes and states to keep
+  right by hand); leashes off for every foe in the open (the owner wanted the ones you did not attack to reset); hiding
+  the frame and quest list while any card is open (the frame's coins are useful at a trader).
+
 ## 2026-12-04 — Morale shown and deciding the endings; persuasion quests; loot by level and fewer drops; stats to 60 (round 32)
 - **Why:** owner (2026-12-01, 18:43): the morale ring, social quests ("75 % where the initial questgivers motives are bad
   ... most paths lead to bad 2 to neutral and 1 to the good outcome"), the endings by morale ("beneath -30 ... -30 and +50

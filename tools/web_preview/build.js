@@ -944,6 +944,58 @@
     return m;
   }
 
+  // Round 33: a town's notice board (two posts, a board with a frame and a little roof, notes pinned to it), facing +z;
+  // a merchant's wagon (a bed on four wheels, a hooped cover, crates); both on the ground at 0.
+  function boardShape(seed = 1) {
+    const m = Mesh();
+    let r = seed;
+    const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
+    for (const x of [-0.98, 0.98]) box(m, x - 0.08, x + 0.08, 0, 2.45, -0.08, 0.08, WOOD_D, 'planks');
+    box(m, -1.05, 1.05, 0.9, 2.15, -0.05, 0.03, WOOD, 'planks');                                    // the board
+    box(m, -1.1, 1.1, 2.1, 2.2, -0.08, 0.08, WOOD_D, 'planks');                                     // its frame
+    box(m, -1.1, 1.1, 0.84, 0.92, -0.08, 0.08, WOOD_D, 'planks');
+    // a little roof: two slanted boards
+    const roof = (z0, z1, y0, y1) => quad(m, [-1.25, y0, z0], [1.25, y0, z0], [1.25, y1, z1], [-1.25, y1, z1], [120, 70, 44], 'planks');
+    roof(0.45, 0, 2.25, 2.62); roof(0, -0.45, 2.62, 2.25); roof(-0.45, 0, 2.25, 2.62); roof(0, 0.45, 2.62, 2.25);
+    // notes
+    const papers = [[236, 226, 198], [226, 214, 180], [242, 236, 216]];
+    for (let k = 0; k < 7; k++) {
+      const w = 0.26 + rnd() * 0.14, h = 0.3 + rnd() * 0.16, x = -0.82 + (k % 4) * 0.5 + rnd() * 0.1, y = 1.08 + Math.floor(k / 4) * 0.5 + rnd() * 0.06;
+      box(m, x - w / 2, x + w / 2, y, y + h, 0.03, 0.045, papers[k % 3], 'flat');
+      box(m, x - 0.025, x + 0.025, y + h - 0.07, y + h - 0.02, 0.045, 0.06, [168, 40, 34], 'flat');            // a red pin
+    }
+    return m;
+  }
+  function wagonShape() {
+    const m = Mesh();
+    box(m, -0.75, 0.75, 0.55, 0.75, -1.4, 1.4, WOOD, 'planks');                                    // the bed
+    for (const x of [-0.78, 0.78]) box(m, x - 0.04, x + 0.04, 0.75, 1.1, -1.4, 1.4, WOOD_D, 'planks');
+    for (const z of [-1.42, 1.42]) box(m, -0.78, 0.78, 0.75, 1.0, z - 0.04, z + 0.04, WOOD_D, 'planks');
+    // wheels: an eight-sided disc each side, front and back
+    for (const x of [-0.86, 0.86]) for (const z of [-0.9, 0.9]) {
+      const R = 0.52, n = 8, col = [96, 64, 38];
+      for (let k = 0; k < n; k++) {
+        const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2, y0 = 0.52;
+        const p = (a, dx) => [x + dx, y0 + Math.sin(a) * R, z + Math.cos(a) * R];
+        tri(m, [x + 0.07, y0, z], p(a0, 0.07), p(a1, 0.07), col, 'planks');
+        tri(m, [x - 0.07, y0, z], p(a1, -0.07), p(a0, -0.07), col, 'planks');
+        quad(m, p(a0, 0.07), p(a0, -0.07), p(a1, -0.07), p(a1, 0.07), [70, 46, 28], 'planks');
+      }
+    }
+    box(m, -0.06, 0.06, 0.5, 0.62, -2.3, -1.4, WOOD_D, 'planks');                                  // the shaft
+    // the hooped cover
+    const cloth = [214, 202, 170];
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k / 6) * Math.PI, a1 = ((k + 1) / 6) * Math.PI, R = 0.8, y = 1.0;
+      const p = (a, z) => [Math.cos(a) * R, y + Math.sin(a) * R * 0.9, z];
+      quad(m, p(a0, -1.2), p(a1, -1.2), p(a1, 1.2), p(a0, 1.2), k % 2 ? cloth : [204, 190, 156], 'flat');
+      quad(m, p(a0, 1.2), p(a1, 1.2), p(a1, -1.2), p(a0, -1.2), [150, 136, 106], 'flat');
+    }
+    box(m, -0.5, 0.1, 0.75, 1.25, 1.45, 2.0, [140, 100, 60], 'planks');                            // crates spilled behind
+    box(m, 0.2, 0.7, 0, 0.45, 1.9, 2.4, [126, 90, 54], 'planks');
+    return m;
+  }
+
   // The solid box of a standing node (a tree's trunk, a rock), sim.js Block spec. (Round 32: none for a crop: you walk
   // through a field.)
   function nodeBlock(n, groundY) {
@@ -955,7 +1007,7 @@
     return { pos: [n.pos[0], groundY + 0.5 * s, n.pos[1]], size: [1.7 * s, 1.0 * s, 1.5 * s], rot: [0, (n.yaw || 0) * DEG, 0] };
   }
 
-  const api = { Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, TABS: BD.tabs || [{ id: 'all', name: 'All', pieces: BD.order }], GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
+  const api = { boardShape, wagonShape, Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, TABS: BD.tabs || [{ id: 'all', name: 'All', pieces: BD.order }], GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
     hOf, isFloor, isTile, isStairs, isRoof, cellsOf, sizeOf, RISE_DIR,
     toolOf, radiusOf, smashLoot, blocksOf, probesOf, overlapsPlayer, roomFor, costText, shortOf, pieceShape, nodeShape, nodeBlock, roadDist, BD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

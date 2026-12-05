@@ -115,7 +115,7 @@
   function grazer(c, w, p, dt) {
     const ch = c.ch, prof = c.profile;
     const home = w.spot ? V.make(w.spot[0], 0, w.spot[1]) : V.make(w.pocket.pos[0], 0, w.pocket.pos[2]);
-    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash)) {
+    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash && !c.cw.stays(c))) {
       c.state = 'returning'; c.target = null; c.action = null;
       if (w.mood !== 'home') { w.mood = 'home'; w.shelled = false; }
       if (goHome(c, w)) w.mood = null;
@@ -162,7 +162,7 @@
     const ch = c.ch, prof = c.profile;
     const home = w.spot ? V.make(w.spot[0], 0, w.spot[1]) : V.make(w.pocket.pos[0], 0, w.pocket.pos[2]);
     const alive = p && !p.dead;
-    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash)) {
+    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash && !c.cw.stays(c))) {
       c.state = 'returning'; c.target = null; c.action = null;
       if (goHome(c, w)) w.mood = null;
       return;
@@ -192,7 +192,7 @@
     const ch = c.ch, prof = c.profile;
     const alive = p && !p.dead;
     const d = alive ? flatDist(p.ch.position, ch.position) : Infinity;
-    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, V.make(w.pocket.pos[0], 0, w.pocket.pos[2])) > prof.leash)) {
+    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, V.make(w.pocket.pos[0], 0, w.pocket.pos[2])) > prof.leash && !c.cw.stays(c))) {
       c.state = 'returning'; c.target = null; w.mood = 'home';
       if (goHome(c, w)) w.calm = 3;
       return;
@@ -321,7 +321,7 @@
       if (goHome(c, w)) { w.mood = null; lead.alert = false; }
       return;
     }
-    if (c.state === 'returning' || (alive && flatDist(ch.position, home) > prof.leash)) {
+    if (c.state === 'returning' || (alive && flatDist(ch.position, home) > prof.leash && !c.cw.stays(c))) {
       c.state = 'returning'; c.target = null; lead.alert = false;
       if (!goHome(c, w)) return;
     }
@@ -332,7 +332,7 @@
     }
     if (lead.alert && (!alive || flatDist(p.ch.position, home) > prof.leash * 1.2)) {
       lead.alert = false;
-      for (const m of mates) { m.state = 'returning'; m.target = null; }
+      for (const m of mates) if (!m.cw.stays(m)) { m.state = 'returning'; m.target = null; }      // (round 33: not one you hit)
     }
     if (c.state !== 'hostile' || !c.target || c.target.dead) { roam(c, w, dt, { grazeAnim: 'idle', pause: [3, 8], walk: 0.4 }); return; }
     const t = c.target;
@@ -371,7 +371,7 @@
     const ch = c.ch, prof = c.profile;
     const home = V.make(w.pocket.pos[0], 0, w.pocket.pos[2]);
     const alive = p && !p.dead;
-    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash)) {
+    if (c.state === 'returning' || (c.state === 'hostile' && flatDist(ch.position, home) > prof.leash && !c.cw.stays(c))) {
       c.state = 'returning'; c.target = null;
       if (goHome(c, w)) { ch.setFaceDirection(V.make(Math.sin(c.homeYaw), 0, Math.cos(c.homeYaw))); w.mood = 'still'; }
       return;

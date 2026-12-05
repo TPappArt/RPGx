@@ -315,6 +315,39 @@ from mobs make it 80% less overall drops".
 - Lab → Travel → Morale, persuasion, fields, loot and stats. Tests `tests/round32.js`; `check_round32.py`. The app is
   version 36.
 
+## Round 33 (2026-12-05): region chapters, notice boards, road events; the screen's layout; the chase; the trader's card
+Owner (2026-12-05): "continue" (round 28's plan: chapters, boards, road events); "move the potions to above the dash target
+side fix the ui distribution. especially chech on portrait on mobile. Check every time you would get overlaps. no overlaps
+of the mwnu anywhere. In combat you can move to a point where you can pull mobs to a point where they start running back to
+their place ... can we make the mob that is being hit to still follow you ... any ones you dont attack can reset. In
+dungeons, once you get agro either the mob dies or you"; "when you sell weapons on the weapon popup the icons are huge seems
+like a bug. rearange so that its easy to view use".
+- **Region chapters** (`content/r33.js`, `events.js`): each of the 12 regions has a short list in the map's side list
+  (the region you are in, and the one that fits your level): the story there, half its quests, its dungeons cleared, a
+  world boss, three territory chiefs, its waystone. Done, it pays once: 50 coins a level, a fifth of a level's experience
+  and a piece of gear for your path at the region's top level (green, blue or Epic by level), with a "Chapter complete"
+  banner. New records count from now: `den:<dungeon>`, `chief:<territory>` (earlier clears are not known).
+- **Notice boards:** one in each of the 20 towns, in its square. G reads it: the town's people's quests, new ones first;
+  picking one marks who posted it on the map and the compass.
+- **Road events:** out of town on a road, about 2.5 minutes in and then every 4-7 minutes, something happens 55-85 m
+  ahead (or behind) in the region you are in, marked by a beam of light, the compass and a row over the quests: an
+  ambushed caravan (a wagon, its merchant, 3-4 of the region's bandits who turn on you when you come near), a runner
+  chased by beasts, or a rift (void hounds, then riftsworn). Win it: coins, a little experience and a chest. Walk off or
+  wait 3 minutes without joining in and it is gone.
+- **The screen** (phones above all): the two potions sit over Target in the right-hand column; the target's frame keeps
+  clear of the minimap and its buttons (it sat on them upright); messages, the G button, what you picked up and Finish
+  each go where nothing else is; with a card, a conversation or the map open on a phone the controls under it step away;
+  cards start right of the menu buttons; the hammer out upright lifts the right-hand buttons over the build bar.
+  `check_layout.py` measures every piece on six screens in about twenty states and fails on any overlap.
+- **The chase:** a foe you have hit follows you past its leash (it gives up only once it lost you: 90 m off for 5 s);
+  ones you never touched still turn back. In a dungeon a foe after you never gives up. Bosses reset as before. A foe
+  further than 120 m no longer keeps you "in combat".
+- **The trader's card:** a weapon picked in the list no longer draws its four ability icons at full width (they were 233
+  px); the card is in rows that stay put (who and your coins, Buy / Sell / Upgrade, the list, then what you picked with
+  its own Sell / Buy button), so the list stays in view.
+- Lab → Travel → Chapters, notice boards and road events. Tests `tests/round33.js`; `check_round33.py`; `check_layout.py`.
+  The app is version 37.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -326,15 +359,19 @@ from mobs make it 80% less overall drops".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
 - `check_round25.py` and `sweep_check.py` (in `tools/web_preview/`) play the built page in a browser: round 25's features,
-  and a bug sweep through most of the game.
+  and a bug sweep through most of the game. `check_layout.py`: the screen's pieces on six screens, no overlaps (run it
+  after any change to the page's look).
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 33: Lab → Travel → Chapters, notice boards and road events (a caravan, a runner, a rift; G at
+   Millford's notice board; the map's Chapters). On the phone, sideways and upright: the potions over Target, a fight with
+   a target, a card open; pull a foe you hit far from its home (it keeps coming); a weapon at a trader's Sell list.
 0. Owner playtest of round 30: the map (M): Where to go, the fog clearing as you walk, Show everything; Lab → Travel → The
    map, fog and water → Ruins in the water, then walk out until it is too deep. The loop: a new game, follow the story
    (Lab → Travel → The main story: step 10 Back to the Dig, 15 the Crags, 19 the caravan); the region plates' levels.
@@ -347,7 +384,7 @@ from mobs make it 80% less overall drops".
    abilities on the phone.
 0. Owner playtest of round 31: Lab → Travel → Traders, temper, building, cooking and homes (the market's badges, a calm
    herd, the build bar's tabs and a two-storey house, cooking at your fire, falling with a home).
-0. Next to build: region chapters, town boards, road events, Rift Trials, new kinds of quest; more combat (combos, a
+0. Next to build: Rift Trials, new kinds of quest (defend a camp, hold a point, chase a thief); more combat (combos, a
    parry, foes that ask for different answers) if the owner wants it.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.

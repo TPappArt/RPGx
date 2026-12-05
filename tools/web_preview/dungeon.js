@@ -282,7 +282,8 @@
         // end of its leash could otherwise shoot into the next room for ever)
         room.away = room.awake && d > room.spec.r + this.spec.leash ? (room.away || 0) + (dt || 1 / 60) : 0;
         if (room.away > 3) {
-          for (const m of living) if (m.state === 'hostile') { m.state = 'returning'; m.target = null; }
+          // (round 33, owner: "In dungeons, once you get agro either the mob dies or you"): one after you stays after you
+          for (const m of living) if (m.state === 'hostile' && !this.cw.stays(m)) { m.state = 'returning'; m.target = null; }
           room.away = 0;
         }
         if (!room.cleared && !living.length) {

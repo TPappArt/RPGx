@@ -95,6 +95,8 @@ body {
 @keyframes pip { 50% { box-shadow: 0 0 0 2px rgba(9, 29, 31, 0.85), 0 0 3px rgba(255, 205, 120, 0.3); } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .card.side { left: calc(var(--edge) + var(--mm) + 14px); top: 12px; width: min(434px, calc(100% - 2 * var(--edge) - var(--mm) - 14px)); max-height: calc(100% - 24px); }
+/* (round 33: clear of the menu buttons under the minimap too, when they are wider than it; --nav-r from app.js) */
+.card.side, #shop { left: max(calc(var(--edge) + var(--mm) + 14px), calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px)); }
 .tabs { display: flex; gap: 6px; margin: 4px 0 10px; flex-wrap: wrap; align-items: center; }
 .tab-sep { font: 600 11px/1 var(--ui); letter-spacing: 0.08em; color: var(--muted); margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); }
 .chip {
@@ -133,6 +135,38 @@ body {
 .wm-row.go.quests { border-left-color: #fff1c9; background: rgba(255, 241, 201, 0.05); }
 .wm-key { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 8px 2px; font: 600 11px/1.2 var(--ui); color: var(--muted); }
 .wm-key span::before { content: ''; display: inline-block; width: 10px; height: 7px; margin-right: 5px; border-radius: 2px; background: var(--k); vertical-align: 1px; }
+/* round 33: the chapters in the map's list, a notice board's notices, a road event over the quests */
+.wm-chapter { border-radius: 8px; background: rgba(255, 255, 255, 0.03); border-left: 3px solid #c9a86a; }
+.wm-chapter.done { border-left-color: #8fd18a; }
+.wm-chapter summary { cursor: pointer; display: grid; gap: 2px; padding: 6px 8px; list-style: none; }
+.wm-chapter summary::-webkit-details-marker { display: none; }
+.wm-chapter summary:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; border-radius: 8px; }
+.wm-chapter summary b { font: 400 14px/1.2 var(--display); letter-spacing: 0.03em; color: #ffe2b8; }
+.wm-chapter summary small { font: 600 11px/1.2 var(--ui); color: var(--muted); }
+.wm-chapter.done summary small { color: #a8e890; }
+.wm-chapter ul { list-style: none; margin: 0; padding: 0 8px 4px; display: grid; gap: 2px; }
+.wm-chapter li { display: flex; align-items: baseline; gap: 6px; font: 600 12px/1.35 var(--ui); color: var(--text); }
+.wm-chapter li::before { content: '\25CB'; color: var(--muted); font-size: 10px; }
+.wm-chapter li.ok::before { content: '\25CF'; color: #8fd18a; }
+.wm-chapter li span { flex: 1; }
+.wm-chapter li em { font-style: normal; color: var(--muted); white-space: nowrap; }
+.wm-chapter li em small { font-weight: 500; }
+.wm-chapter li.ok em { color: #a8e890; }
+.wm-chapter .wm-reward { margin: 0; padding: 2px 8px 7px; font: 500 11.5px/1.35 var(--ui); color: var(--muted); }
+.dialog-quest:has(.board-row) { max-height: min(46vh, 340px); overflow: auto; padding: 6px; gap: 5px; }
+.board-row { appearance: none; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; text-align: left; padding: 6px 8px; border-radius: 7px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; cursor: pointer; }
+.board-row b { grid-column: 1; }
+.board-row small { grid-column: 1; font: 600 11.5px/1.25 var(--ui); color: var(--muted); }
+.board-row em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 700 11px/1 var(--ui); font-style: normal; padding: 4px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06); color: var(--muted); white-space: nowrap; }
+.board-row.offered em { background: rgba(255, 211, 107, 0.16); color: #ffd36b; }
+.board-row.ready em { background: rgba(143, 209, 138, 0.16); color: #a8e890; }
+.board-row.active em { color: #d7dde3; }
+.board-row:hover:not(:disabled), .board-row:focus-visible { border-color: var(--brass); outline: none; }
+.board-row:disabled { opacity: 0.5; cursor: default; }
+.quest-tracker .q.event b { color: #ffb27a; }
+.quest-tracker .q.event span { color: #ffd2b0; }
 .card {
   position: absolute; background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
@@ -764,7 +798,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .card { z-index: 5; }
 
 /* ---- bag, trader, pickups ---- */
-#shop { left: calc(var(--edge) + var(--mm) + 14px); top: 12px; width: min(454px, calc(100% - 2 * var(--edge) - var(--mm) - 14px)); max-height: calc(100% - 24px); }
+#shop { left: max(calc(var(--edge) + var(--mm) + 14px), calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px)); top: 12px;
+  width: min(454px, calc(100% - 2 * var(--edge) - var(--mm) - 14px)); max-height: calc(100% - 24px); }
 /* the bag opens under your portrait */
 #bag { right: var(--edge); top: 136px; width: min(660px, calc(100% - 2 * var(--edge) - var(--mm) - 24px)); max-height: calc(100% - 150px); }
 /* round 23 (owner, 2026-11-30: "make the item description in the inventory appear on the side rather than over the whole
@@ -838,9 +873,15 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .idetail .wcmp { margin: 6px 0 0; font-size: 12px; }
 .idetail .legend { margin: 7px 0 0; font-size: 12px; line-height: 1.45; }
 .idetail .desc { font-size: 12px; line-height: 1.5; color: rgba(243, 230, 203, 0.74); }
-.idetail .abil { font-size: 11.5px; line-height: 1.4; }
-.idetail .abil b { font: 600 11.5px/1.3 var(--ui); letter-spacing: 0; }
-.idetail .abil i { font-style: normal; color: var(--muted); }
+/* (round 33) a weapon's abilities: a small icon by each name, two to a row */
+.idetail .abil { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 8px 0 0; font-size: 11.5px; line-height: 1.3; }
+.idetail .abil-h { grid-column: 1 / -1; color: var(--muted); }
+.idetail .abil .ab { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.idetail .abil .ab .ico { width: 22px; height: 22px; flex: none; }
+.idetail .abil b { font: 600 11.5px/1.25 var(--ui); letter-spacing: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idetail .abil i { font-style: normal; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.idetail .abil .unlearned .ico { filter: grayscale(0.7); opacity: 0.7; }
+.idetail .ico { max-width: 32px; max-height: 32px; }
 /* (round 28: item level, better or worse than what you wear, how worn) */
 .idetail .ilv { display: block; margin-top: 2px; font: 600 11.5px/1.35 var(--ui); color: #cfd7d2; letter-spacing: 0.02em; }
 .idetail .ilv i { font-style: normal; }
@@ -870,6 +911,32 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .ware button.reforge { padding-inline: 8px; }
 .idetail .foot { margin-top: 9px; padding-top: 6px; border-top: 1px solid rgba(217, 162, 78, 0.22); font-size: 11.5px; line-height: 1.4; color: #e9c98d; }
 .trader-head { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; margin-bottom: 8px; }
+/* ---- round 33 (owner: "rearange so that its easy to view use"): the trader's card in rows that stay put: who and your
+   coins, Buy / Sell / Upgrade, the list (it scrolls), and what you picked under it with its own button */
+#shop:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+#shop > h2, #shop > .trader-head, #shop > .purse, #shop > .tabs { flex: none; }
+#shop > .x-close { position: absolute; top: 8px; right: 8px; float: none; margin: 0; z-index: 2; }
+#shop > .trader-head { grid-template-columns: 48px 1fr; gap: 10px; margin-bottom: 6px; }
+#shop .trader-head img { width: 48px; height: 48px; }
+#shop .trader-head b { font-size: 17px; }
+#shop .trader-head i { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#shop > .purse { margin-bottom: 6px; gap: 4px 10px; }
+#shop > .purse .armour-sum { font-size: 11.5px; line-height: 1.3; }
+#shop > .tabs { margin-bottom: 6px; }
+#shop > .wares { flex: 1 1 auto; min-height: 96px; overflow: auto; overscroll-behavior: contain; align-content: start; padding-right: 2px; }
+#shop > #shop-detail { flex: 0 1 auto; position: static; min-height: 64px; max-height: 46%; margin: 8px -12px -10px; padding: 8px 12px 10px; overflow: auto; overscroll-behavior: contain; }
+#shop .ware { grid-template-columns: 24px 1fr auto auto; min-height: 36px; }
+#shop .ware > .ico { width: 24px; height: 24px; }
+#shop .ware > span { cursor: pointer; }
+#shop .det-act { float: right; margin: 0 0 6px 10px; min-height: 34px; padding: 4px 12px; font-size: 13px; }
+@media (max-height: 520px) {
+  #shop > h2 { display: none; }                                  /* (the trader's name says it) */
+  #shop > .trader-head { grid-template-columns: 40px 1fr; margin-right: 40px; }
+  #shop .trader-head img { width: 40px; height: 40px; }
+  #shop .trader-head b { font-size: 15px; }
+  #shop .trader-head i { -webkit-line-clamp: 1; }
+  #shop > #shop-detail { max-height: 50%; }
+}
 .trader-head img { width: 64px; height: 64px; }
 .trader-head b { display: block; font: 400 20px/1.1 var(--display); letter-spacing: 0.04em; }
 .trader-head i { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; margin-top: 3px; }
@@ -1266,13 +1333,14 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   .nav .map-btn svg { width: 15px; height: 15px; }
   /* (round 28a, owner: "on mobile sokeimes elements overlap in menu"): clear of the minimap's gilt ring, and as wide as
      the strip between it and your frame (it was 394 px: over the ring on the left and your life bar on the right) */
-  .card.side, #shop { top: 6px; max-height: calc(100% - 12px); left: calc(var(--edge) + var(--mm) + 26px);
-    width: min(394px, max(280px, calc(100% - 2 * var(--edge) - var(--mm) - 26px - min(300px, 40vw) - 10px))); }
+  .card.side, #shop { --card-l: max(calc(var(--edge) + var(--mm) + 26px), calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px));
+    top: 6px; max-height: calc(100% - 12px); left: var(--card-l);
+    width: min(394px, max(256px, calc(100% - var(--card-l) - var(--edge) - min(300px, 40vw) - 10px))); }
   .me-frame { top: 6px; width: min(300px, 40vw); }
   .pslot { width: 34px; height: 34px; }
   /* (round 28a: the bag had only the bottom two thirds of a sideways phone; now the whole height, over your frame, from
      the minimap's edge to the right) */
-  #bag { top: 6px; max-height: calc(100% - 12px); left: calc(var(--edge) + var(--mm) + 26px); right: var(--edge); width: auto; }
+  #bag { top: 6px; max-height: calc(100% - 12px); left: max(calc(var(--edge) + var(--mm) + 26px), calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px)); right: var(--edge); width: auto; }
   #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(130px, 34%); gap: 8px; }
   #bag #item-detail { padding: 8px 10px; }
   .boss-bar { top: 6px; }
@@ -1299,6 +1367,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 @media (max-width: 560px) {
   .card.side, #shop, #bag { top: auto; bottom: var(--edge); left: var(--edge); right: var(--edge); width: auto; max-height: 58%; }
   #bag { max-height: 64%; }
+  #shop { max-height: 66%; }                       /* (round 33: room for the list and what you picked) */
   #bag .bag-body { grid-template-columns: minmax(0, 1fr) minmax(112px, 36%); gap: 8px; }
   #bag .grid, #bag .gear, #bag .belt-slots, #bag .tool-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
   #bag #item-detail { padding: 8px; }
@@ -1451,7 +1520,13 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .zone-banner.on .zb-plate { animation: plate 5.4s ease-out forwards; }
 @keyframes plate { 0% { opacity: 0; transform: translateY(-10px); } 8% { opacity: 1; transform: translateY(0); } 86% { opacity: 1; } 100% { opacity: 0; transform: translateY(-4px); } }
 @media (max-height: 520px) {
-  .zone-banner { top: 6px; left: calc(var(--edge) + var(--mm) + 26px); right: calc(var(--edge) + min(300px, 40vw) + 10px); }
+  .zone-banner { top: 6px; left: max(calc(var(--edge) + var(--mm) + 26px), calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px)); right: calc(var(--edge) + min(300px, 40vw) + 10px); }
+  /* (round 33: the big "Quest complete" between the minimap and your frame, not over them) */
+  .quest-banner { left: calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px); right: calc(var(--edge) + min(300px, 40vw) + 10px); width: auto; transform: none; }
+  .quest-banner b { white-space: normal; letter-spacing: 0.06em; }
+  /* your frame sits a little lower: the morale ring round the portrait stays on the screen; the bag covers the frame */
+  .me-frame { top: 10px; }
+  #app.bag-open .me-frame { visibility: hidden; }
   .zone-banner .zb-plate { padding: 4px 12px 5px; border-width: 5px; }
   .zone-banner b { font-size: 15px; }
   .zone-banner span, .zone-banner small { font-size: 11px; }
@@ -1476,6 +1551,44 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   font-family: var(--display); font-weight: 700; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.35); }
 .tbtn.down { background: radial-gradient(circle at 50% 35%, #ffe7a8, #d9a24e 70%); border-color: #fff0c4; color: var(--gilt-ink); }
 .stick-base { border-color: rgba(217, 162, 78, 0.5) !important; }
+
+/* ---- Round 33 (owner, 2026-12-05: "move the potions to above the dash target side fix the ui distribution. especially
+   chech on portrait on mobile. Check every time you would get overlaps. no overlaps of the mwnu anywhere") ---- */
+/* the two potions on a touch screen: over Target, in the right-hand column, stone discs like the buttons under them */
+.t-pots { position: absolute; right: calc(var(--r) * 0.5); bottom: calc(var(--r) * 6.2); display: flex; gap: calc(var(--r) * 0.16); pointer-events: none; }
+#touch .pslot { pointer-events: auto; width: calc(var(--r) * 1.12); height: calc(var(--r) * 1.12); border-radius: calc(var(--r) * 0.2); backdrop-filter: none; touch-action: manipulation;
+  border: 2px solid rgba(217, 162, 78, 0.6); background: radial-gradient(circle at 50% 35%, rgba(30, 55, 57, 0.62), rgba(5, 12, 13, 0.62));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.35); }
+#touch .pslot.empty { border-style: dashed; border-color: rgba(237, 241, 244, 0.3); background: rgba(14, 19, 25, 0.2); }
+#touch .pslot .pico { width: 70%; height: 70%; margin-top: 0; }
+#touch .pslot .key { display: none; }
+#touch .pslot .n { right: 3px; top: 3px; font-size: 11px; }
+/* the hammer out on an upright phone: the right-hand buttons go up over the build bar (--lift, app.js) */
+#app.touch.building .tbtn.jump { bottom: calc(var(--r) * 0.5 + var(--lift, 0px)); }
+#app.touch.building .tbtn.dash { bottom: calc(var(--r) * 2.4 + var(--lift, 0px)); }
+#app.touch.building .tbtn.target { bottom: calc(var(--r) * 4.3 + var(--lift, 0px)); }
+#app.touch.building .t-pots { bottom: calc(var(--r) * 6.2 + var(--lift, 0px)); }
+/* a card, a conversation or the map open on a touch screen: the controls under it step away (nothing half-covered) */
+#app.touch.ui-open #touch, #app.touch.ui-open .actionbar, #app.touch.ui-open #interact, #app.touch.ui-open #interact-heroic, #app.touch.ui-open #finish-btn,
+#app.touch.ui-open #loot-pop, #app.touch.ui-open .tframe, #app.touch.ui-open .boss-bar, #app.touch.ui-open .banner { visibility: hidden !important; }
+#app.touch.ui-dialog .me-frame, #app.touch.ui-dialog .quest-tracker, #app.touch.ui-map .quest-tracker { visibility: hidden !important; }
+/* the big "Quest complete" clear of the minimap's buttons on a tablet or a small window */
+@media (min-width: 601px) and (min-height: 521px) { .quest-banner { width: min(760px, calc(100% - 2 * var(--nav-r, 16px) - 20px)); } }
+/* with a mouse: a card and the conversation end above the ability bar (--foot, app.js) */
+@media (min-width: 561px) {
+  #app:not(.touch) .card.side, #app:not(.touch) #shop { max-height: calc(100% - 24px - var(--foot, 0px)); }
+  #app:not(.touch) #bag { max-height: calc(100% - 136px - 12px - var(--foot, 0px)); }
+  #app:not(.touch) .dialog { bottom: calc(var(--foot, 92px) + 8px); max-height: calc(100% - var(--foot, 92px) - 30px); }
+}
+@keyframes banner-at { 0% { opacity: 0; transform: translateY(10px) scale(0.97); } 12% { opacity: 1; transform: none; } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+@media (max-height: 520px) and (prefers-reduced-motion: no-preference) { .quest-banner.on { animation-name: banner-at; } }
+/* the conversation on a touch screen: in the room the controls left, clear of the minimap and its buttons */
+@media (max-height: 520px) {
+  #app.touch .dialog { left: calc(var(--nav-r, calc(var(--edge) + var(--mm) + 16px)) + 10px); right: var(--edge); width: auto; max-width: 680px; margin: 0 auto; transform: none; top: 6px; bottom: auto; max-height: calc(100% - 12px); }
+}
+@media (max-width: 600px) and (min-height: 521px) {
+  #app.touch .dialog { left: var(--edge); right: var(--edge); width: auto; transform: none; bottom: var(--edge); max-height: calc(100% - var(--nav-b, 220px) - 16px); }
+}
 </style>
 
 <div id="app">
@@ -1741,6 +1854,18 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>Chapters, notice boards and road events (round 33)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab33-caravan" title="On a road near Millford (or the road you are on): a caravan under attack just ahead. Drive the bandits off for coins, experience and a chest">Ambushed caravan</button>
+        <button class="pick" type="button" id="lab33-runner" title="Someone runs down the road towards you with beasts at their heels">Runner chased by beasts</button>
+        <button class="pick" type="button" id="lab33-rift" title="A rift tears open on the road ahead: two waves come through when you get near">Rift on the road</button>
+        <button class="pick" type="button" id="lab33-soon" title="The next road event in 10 seconds (out of town, near a road)">Next event in 10 s</button>
+        <button class="pick" type="button" id="lab33-toggle" aria-pressed="true" title="Road events on or off">Road events: on</button>
+        <button class="pick" type="button" id="lab33-board" title="Millford's notice board: G reads it">Millford's notice board</button>
+        <button class="pick" type="button" id="lab33-chapter" title="The chapter of the region you are in: what it asks, and how far you are">This region's chapter</button>
+        <button class="pick" type="button" id="lab33-finish" title="Complete this region's chapter now and get its reward (again, if it was done)">Complete the chapter</button>
+      </div>
+      <div class="lab-out" id="lab33-out" hidden></div>
       <h3>Morale, persuasion, fields, loot and stats (round 32)</h3>
       <div class="chips">
         <button class="pick" type="button" id="lab32-persuade" title="Millford: Brisa wants her sister's ring. Take the quest, then talk Lenne round: three rounds of answers">A persuasion quest</button>
@@ -2104,6 +2229,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <button class="tbtn dash" type="button" data-action="dash">DASH</button>
     <div class="t-abil" id="t-abil"></div>
     <button class="tbtn target" type="button" data-action="target">TARGET</button>
+    <!-- round 33 (owner: "move the potions to above the dash target side"): on a touch screen the two potion slots move here -->
+    <div class="t-pots" id="t-pots"></div>
   </div>
 
   <section class="pathpick" id="path-pick" hidden aria-label="Choose your path">
@@ -2179,6 +2306,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 <script src="dungeon.js"></script>
 <script src="world.js"></script>
 <script src="story.js"></script>
+<script src="events.js"></script>
 <script src="music.js"></script>
 <script src="build.js"></script>
 <script src="frontier.js"></script>
