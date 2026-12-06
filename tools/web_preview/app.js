@@ -7667,6 +7667,7 @@ varying vec3 vDetailPos;
       const bus = {};
       let music = null, musicId = null;              // round 14: the music player (music.js) and what it plays
       const director = new MU.Director();
+      let musicForced = null;                          // (round 35: the Lab's "Play" holds a piece until "Back to where you are")
       function start() {
         if (ctx || !cfg.on) return;
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -7737,7 +7738,8 @@ varying vec3 vDetailPos;
           if (!ready()) return;
           // round 14: the music for where you are (a fight, a boss, the raid, a dungeon, a town, the area)
           if (music) {
-            const id = cfg.music > 0 ? director.update(musicState(), t) : null;
+            const where = director.update(musicState(), t);
+            const id = cfg.music > 0 ? musicForced || where : null;
             if (id !== musicId) { music.play(id); musicId = id; }
             music.update();
           }
@@ -7761,6 +7763,9 @@ varying vec3 vDetailPos;
           }
         },
         get musicId() { return musicId; },
+        // (round 35) the Lab: hold a piece (null: back to where you are); what plays now and why
+        forceMusic(id) { musicForced = id && MU.MUSIC.themes[id] ? id : null; if (!ctx) start(); if (ctx && ctx.state === 'suspended') ctx.resume(); return musicForced; },
+        musicNow() { return { id: musicId, forced: musicForced, where: director.theme, on: !!ctx && cfg.on, volume: cfg.music, name: musicId && MU.MUSIC.themes[musicId] ? MU.MUSIC.themes[musicId].name : null }; },
         bell(at) {
           if (!ready()) return;
           const vol = 0.09 * Math.max(0.08, 1 - near(at) / 150);
@@ -7873,13 +7878,32 @@ varying vec3 vDetailPos;
 
     // Round 14 (owner, 2026-10-27: "make the music a bit better"): what the music should fit
     // (music.js pickTheme): the menu, the Shade, a boss, a fight, the raid, a dungeon, a town, the area.
+    // (round 35, owner: "use different music for danger or normal areas dungeons. give big areas individual audios";
+    // "in combat music too"): the region (a dungeon's own, inside one), which dungeon, a boss in the land or below it, and
+    // danger: ground whose lowest level is well over yours, the heart of a hostile territory, near a bandit camp, a road
+    // event near (combat_data.json music.danger)
+    let musicDangerAt = -1, musicDangerWas = false;
+    function musicDanger(p, area) {
+      const now = performance.now();
+      if (now - musicDangerAt < 500) return musicDangerWas;
+      musicDangerAt = now;
+      const DG = MU.MUSIC.danger || {};
+      let d = !!(area && area.levels && area.levels[0] >= progress.level + (DG.above || 3));
+      if (!d) d = (WD.W.territories || []).some((t) => (DG.kinds || []).includes(t.kind) && Math.hypot(t.pos[0] - p.x, t.pos[1] - p.z) < t.r * (DG.heart || 0.55));
+      if (!d) d = (WD.W.camps || []).some((c) => Math.hypot(c.pos[0] - p.x, c.pos[2] - p.z) < (c.r || 10) + (DG.camp || 35));
+      if (!d && roadEvent && roadEvent.state === 'live') d = Math.hypot(roadEvent.x - p.x, roadEvent.z - p.z) < (DG.event || 90);
+      return (musicDangerWas = d);
+    }
     function musicState() {
       const p = player.position, D = den.active ? DUNGEONS[den.id] : null;
       const place = den.active ? null : WD.placeAt(p.x, p.z), area = den.active ? null : WD.areaAt(p.x, p.z);
       const boss = bossActive && !bossActive.dead ? (bossActive.bossFight ? bossActive.bossFight.id : bossActive.id) : null;
       const fighting = mode === 'play' && !playerCombat.dead && cw.combatants.some((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat && !o.isDummy);
-      return { mode: travelling ? 'play' : mode, shade: boss === 'the_shade', boss: !!boss, fighting, raid: !!(D && D.raid), inDungeon: den.active,
-        town: !!(place && (place.kind === 'town' || place.kind === 'camp')), area: area ? area.id : null };
+      const town = !!(place && (place.kind === 'town' || place.kind === 'camp'));
+      return { mode: travelling ? 'play' : mode, shade: boss === 'the_shade', boss: !!boss, bossTheme: den.active ? 'boss' : 'boss_world', fighting,
+        raid: !!(D && D.raid), inDungeon: den.active, dungeon: den.active ? den.id : null, town,
+        danger: !den.active && !town && mode === 'play' ? musicDanger(p, area) : false,
+        area: area ? area.id : null, region: D ? D.area : area ? area.id : null };
     }
 
     // Round 14 (owner, 2026-10-27: "main story quests might have a bit of voiceover here and there"):
@@ -8627,6 +8651,30 @@ varying vec3 vDetailPos;
       cw.dealDamage(null, playerCombat, playerCombat.health + 10, { roll: false });
       handleCombatEvents();
     });
+    // (round 35) the music: every piece to hear; what plays here and why
+    {
+      const sel = $('lab35-pick'), MUS = MU.MUSIC, out = (html) => { $('lab35-out').innerHTML = html; $('lab35-out').hidden = !html; };
+      const add = (group, items) => {
+        const g = document.createElement('optgroup'); g.label = group;
+        for (const [id, label] of items) { const o = document.createElement('option'); o.value = id; o.textContent = label; g.appendChild(o); }
+        sel.appendChild(g);
+      };
+      const KIND = { explore: 'out in the land', town: 'in town', danger: 'danger', combat: 'a fight' };
+      add('The main theme', [['menu', 'The menu']]);
+      for (const [rid, set] of Object.entries(MUS.regions || {})) add((WD.AREAS.find((a) => a.id === rid) || { name: rid }).name, Object.entries(set).map(([k, id]) => [id, KIND[k] || k]));
+      add('Dungeons', Object.keys(MUS.themes).filter((k) => k.startsWith('dungeon_')).map((k) => [k, MUS.themes[k].name]));
+      add('Bosses and the raid', [['boss', 'A boss (dungeon, raid)'], ['boss_world', 'A great beast in the land'], ['raid', 'The Sealed Rift'], ['shade', 'The Shade']]);
+      const say = () => {
+        const n = sound.musicNow(), s = musicState();
+        const why = s.mode !== 'play' ? 'the menu' : s.boss ? 'a boss' : s.fighting ? 'a fight' : s.raid ? 'the raid' : s.inDungeon ? 'a dungeon' : s.town ? 'a town' : s.danger ? 'danger here' : 'the land';
+        out(n.on ? `Playing <b>${n.name || 'nothing'}</b>${n.forced ? ' (held from the Lab)' : ''}. Here: ${why}${s.region ? `, ${(WD.AREAS.find((a) => a.id === s.region) || { name: s.region }).name}` : ''}.` +
+          (n.volume <= 0 ? ' Music is off: Settings → Sound → Music.' : '') : 'Sound is off: turn it on in Settings → Sound.');
+      };
+      $('lab35-play').addEventListener('click', (e) => { e.currentTarget.blur(); sound.forceMusic(sel.value); setTimeout(say, 50); });
+      $('lab35-back').addEventListener('click', (e) => { e.currentTarget.blur(); sound.forceMusic(null); setTimeout(say, 50); });
+      $('lab35-now').addEventListener('click', (e) => { e.currentTarget.blur(); say(); });
+    }
+
     // (round 34) the colour dice, materials from some foes, meals that add up
     const lab34Out = (html) => { $('lab34-out').innerHTML = html; $('lab34-out').hidden = !html; };
     const pct34 = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
@@ -10250,6 +10298,10 @@ varying vec3 vDetailPos;
         // (round 32) the scene's top-level things, and showing or hiding one (finding what draws where)
         tops: () => scene.children.map((c, i) => ({ i, name: c.name || c.type, type: c.type, visible: c.visible, n: (() => { let k = 0; c.traverse(() => { k++; }); return k; })() })),
         showTop: (i, v) => { const c = scene.children[i]; if (c) c.visible = !!v; return !!c; },
+        // (round 35) the music
+        musicNow: () => Object.assign(sound.musicNow(), { state: musicState() }),
+        forceMusic: (id) => sound.forceMusic(id),
+        musicPick: (s) => MU.pickTheme(Object.assign({ mode: 'play' }, s)),
         // (round 34) the colour dice, materials from some foes, meals that add up
         dice: (L, n = 5000, floor = 'grey') => diceTable(L, n, floor),
         kills: (L, n = 200) => killsTest(L, n),

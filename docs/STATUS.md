@@ -375,6 +375,42 @@ like a bug. rearange so that its easy to view use".
 - Lab → Travel → Chapters, notice boards and road events. Tests `tests/round33.js`; `check_round33.py`; `check_layout.py`.
   The app is version 37.
 
+## Round 35 (2026-12-06): new music: every region its own, in town, in danger and in a fight; dungeons and bosses
+Owner (2026-12-06): "can we update the audio. use different music for danger or normal areas dungeons. give big areas
+individual audios. Think lotr meets pirates of the caraibean ... make epic audios :)"; "in combat music too".
+- **Still made in the page** (`music.js`, no sound files, nothing to download): an orchestra played by the browser:
+  strings, a choir, low driving strings, brass and horns, harp, tin whistle, fiddle, flute, bells, plucked strings, bass,
+  and drums (a great drum, kettle drums, a hand drum, snare, a cymbal swell and crash). A phone plays a lighter set.
+- **Each of the 12 regions has four pieces** (`content/music35.js`), each in its own key, mode, time and tempo, with its own
+  written tune: out in the land, in its towns (a dance on a fiddle or whistle over a hand drum), in danger (low, slow,
+  darker chords) and in a fight (fast, a hit as it starts, driving strings, brass, great drums). The rolling 6/8 regions
+  (the Dig Country, Reedmere, the Drowned Coast, the Sunken Sands) fight in 6/8 like a sea battle; the rest march in 4/4.
+  | Region | Out in the land |
+  |---|---|
+  | The Dig Country | D mixolydian 6/8, a tin whistle over harp: the Shire's road |
+  | Hollow Vale | A dorian, a flute, bells: wonder |
+  | Reedmere | E minor 6/8, whistle and a drone: mist on the water |
+  | The Thornwood | B minor, a horn under dark strings |
+  | The Ochre Wastes | D hijaz (the "desert" scale), a fiddle over a drone |
+  | Greyspine | C minor, a horn and brass: mountains |
+  | The Drowned Coast | D minor 6/8 at a gallop, a fiddle: the pirate one |
+  | The Bellkite Crags | F lydian, a horn and bells: wind and sky |
+  | The Sunken Sands | E hijaz 6/8, a choir |
+  | The Greening | G lydian, slow, a choir: elvish |
+  | The Ashen Marches | G minor, low, a horn: grim |
+  | The Shattered Reach | C# phrygian, very slow, a choir: doom |
+- **Danger** is ground well above you (a region whose lowest level is 3 or more over yours), the heart of a bandit hold,
+  hound run, mire or ruin, near a camp (35 m), or near a live road event (90 m). A town is never danger. It waits about a
+  second and a half before it takes over and stays 8 s after you leave it.
+- **A fight** takes over at once (with a hit: great drum, cymbal, brass) and stays 6 s after the last foe; in a dungeon
+  the fight is the region's.
+- **Dungeons** by kind: a den, a crypt, a forge-mine, a grotto. **Bosses:** a dungeon's boss, a great beast (6/8), the
+  Sealed Rift, the Shade. **The menu** has the main theme (6/8, a horn tune).
+- **Loudness evened out:** each piece was rendered and measured; its `gain` brings them level (fights and bosses a little
+  over, danger a little under), none near clipping.
+- Lab → Travel → Music: every piece in a list; Play it (holds it wherever you are), Back to where you are, What plays here.
+  Tests `tests/music35.js`, `check_round35.py` (also renders four pieces in the page). The app is version 40.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -386,7 +422,7 @@ like a bug. rearange so that its easy to view use".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`; then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -396,6 +432,9 @@ like a bug. rearange so that its easy to view use".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 35: Lab → Travel → Music → play a few pieces; then walk from a town out into the land, into
+   ground above your level (Lab → Travel → Waystones → Remember every waystone, then Greyspine's, and walk out of its
+   town), start a fight, enter a dungeon: the music follows.
 0. Owner playtest of round 34: Lab → Travel → Loot dice, materials and meals; kill a few packs (fewer materials, mostly
    white gear); eat three roast meats (x3 by your frame).
 0. Owner playtest of round 33: Lab → Travel → Chapters, notice boards and road events (a caravan, a runner, a rift; G at

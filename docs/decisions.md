@@ -6,6 +6,26 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-06 — New music: four pieces per region (land, town, danger, fight), dungeons by kind, bosses (round 35)
+- **Why:** owner (2026-12-06): "use different music for danger or normal areas dungeons. give big areas individual
+  audios. Think lotr meets pirates of the caraibean ... make epic audios"; "in combat music too". "Download extra skills
+  if you think it helps but no extra costs": none was needed.
+- **Decided:**
+  - The music stays made in the page (Web Audio, no files): nothing to license or download, the app stays small, and a
+    piece can follow the game (danger, a fight) at once. Written as data (`combat_data.json` `music`, version 2, from
+    `content/music35.js`): a piece is a key, a mode, a time, chords, layers of instruments and a written tune.
+  - Each of the 12 regions: out in the land, in town, in danger, in a fight; each region a different key, mode, time and
+    tune. The style: an orchestra with folk leads (tin whistle, fiddle, horn, choir); 6/8 jigs and gallops for the coast
+    and the farmlands ("pirates"), slow horns and choirs for the far, dark regions ("Lord of the Rings"). Original tunes.
+  - Danger: ground 3+ levels over you, the heart of a hostile territory (bandit hold, hound run, mire, ruins), within 35 m
+    of a camp or 90 m of a live road event; never a town. A fight: as soon as one starts, with a hit; it stays 6 s after,
+    danger 8 s; a change of place settles for 1.5 s.
+  - Dungeons by kind (den, crypt, forge-mine, grotto), a fight in a dungeon is its region's fight; bosses: a dungeon's, a
+    world boss's, the raid's, the Shade's. The menu: a main theme.
+- **Alternatives considered:** recorded tracks (free libraries are not "epic" in this style, licences to check, the app
+  grows by tens of MB, and switching on danger or a fight needs many stems); one danger piece and one fight piece for all
+  regions (the owner asked for each big area to have its own).
+
 ## 2026-12-05 — Gear colours by dice; materials from some foes; meals add up (round 34)
 - **Why:** owner (2026-12-05): "Mostly white level weapons, then a lot less for each level. put a drop chance on every
   item and when you pick roll a dice for each type [legendary 1%, do a roll if not epic 10%, do a roll blue 35% etc]";
