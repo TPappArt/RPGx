@@ -42,6 +42,9 @@ Lab version 56, app 40.
   waystone's town), a caravan fight, Sandscar Den, four pieces rendered in the page (sound, no clipping, no gaps), no
   problems, no page errors.
 
+- `check_round26.py`: its ending check set the meter to 10 as "low"; since round 32 the meter is morale (-100 to +100,
+  refusing needs -30 or more), so 10 was no longer low and the check failed. Now -40; the game was right.
+
 ## For the owner to test
 Lab → Travel → Music: pick a few pieces and Play it (the Drowned Coast's fight, the Greening, a boss). Back to where you
 are, then walk from Millford out into the land, start a fight, go into a dungeon. Lab → Travel → Waystones → Remember every

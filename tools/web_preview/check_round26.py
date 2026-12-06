@@ -108,7 +108,7 @@ async def run():
         check(r['card'] == 'The Black Stone', f"reaching the black stone shows what it says ({r['card']})")
         await card_done(page)
         await page.evaluate("window.__rpgx.storyStep('story_29')"); await page.wait_for_timeout(2000)
-        await page.evaluate("window.__rpgx.setMeter(10)")
+        await page.evaluate("window.__rpgx.setMeter(-40)")   # (round 32: morale runs -100 to +100; under -30 is low)
         await page.evaluate("window.__rpgx.talkTo('st26_iona')"); await page.wait_for_timeout(300)
         await press(page, "I'll do it"); await page.wait_for_timeout(300)
         await page.evaluate("document.querySelector('[data-close=dialog]').click()")
@@ -123,7 +123,7 @@ async def run():
 
         # ------------------------------------------------ the ending
         await page.evaluate("window.__rpgx.storyStep('story_30')"); await page.wait_for_timeout(2000)
-        await page.evaluate("window.__rpgx.setMeter(10)")
+        await page.evaluate("window.__rpgx.setMeter(-40)")   # (round 32: morale runs -100 to +100; under -30 is low)
         await page.evaluate("window.__rpgx.talkTo('st26_caretaker')"); await page.wait_for_timeout(300)
         await press(page, "I'll do it"); await page.wait_for_timeout(300)
         await page.evaluate("window.__rpgx.finishActive()"); await page.wait_for_timeout(300)
