@@ -336,6 +336,11 @@ times".
   20%, 1.5%. The buff by your frame shows x2, x3...
 - Lab → Travel → Loot dice, materials and meals: the dice by level, 200 kills at your level, a foe's drop chances, Meat
   to cook, Eat a roast meat. Tests `tests/round34.js`, `check_round34.py`. The app is version 38.
+- **34b (2026-12-06, the owner's phone: "froze" at a rift):** beasts called up on the spot (a rift's void hounds, a
+  runner's chasers) had no pack state, and the pack's code failed every frame ("reading 'alert'"). `wildlife.js summon`
+  gives the pocket one; `pack()` makes one if missing; and a creature whose code fails now stops alone (`w.broken`) and is
+  listed under Problems: the world goes on. Road-event beasts hunt you without turning back (`struck`). The checks now
+  let event foes hunt for a few seconds and fail on any logged problem (`problemsLog()`). App version 39.
 
 ## Round 33 (2026-12-05): region chapters, notice boards, road events; the screen's layout; the chase; the trader's card
 Owner (2026-12-05): "continue" (round 28's plan: chapters, boards, road events); "move the potions to above the dash target

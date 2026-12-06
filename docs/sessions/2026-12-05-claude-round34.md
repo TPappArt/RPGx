@@ -51,3 +51,18 @@ Lab version 54, app 38.
 ## For the owner to test
 Lab → Travel → Loot dice, materials and meals. Kill a few packs: mostly white gear, materials now and then. Eat three
 roast meats: x3 by your frame. Meat, grain and cabbages are in the materials bag (the second tab).
+
+## 34b (2026-12-06): the freeze at a rift
+Owner (13:23, a screenshot at a rift: "Something went wrong (Cannot read properties of undefined (reading 'alert'))";
+"froze"; then the Problems line: "frame: Cannot read properties of undefined (reading 'alert') at pack").
+- Cause: `Wilds.summon` (the herd call, and since round 33 a runner's beasts and a rift's hounds) gave the creature no
+  `packState`; a pack-behaving one (thornhounds, void hounds) read `lead.alert` of nothing in `pack()` every step, so the
+  frame threw each time and the world stood still. Round 33's checks killed the event foes at once, so `pack()` never ran
+  long enough there, and the page's caught errors are not page errors.
+- Fix: `summon` gives the pocket a `packState`; `pack()` makes one if it is missing; the page's event pockets bring one.
+  `WildController` catches a creature's own error: that creature stands (`w.broken`), the page lists it under Problems
+  (a 'problem' combat event), the world goes on. Road-event beasts are `struck` (they hunt you, no leash).
+- Tests: `tests/round34.js` (hounds called up on the spot hunt as a pack for 4 s with no error; it failed on the old
+  code with the owner's message; a deliberately broken creature stops alone); `check_round33.py` lets each event's foes
+  hunt for 3.5 s and checks the Problems list; `check_round33/34.py` fail on any logged problem (`problemsLog()` hook).
+- App version 39, Lab version 55.

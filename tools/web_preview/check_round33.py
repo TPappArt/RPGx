@@ -83,6 +83,11 @@ async def event_run(page, mode, kind, shoot=True):
     if kind == 'rift':
         check(ev['wave'] == 1 and len(ev['foes']) == 3, f"{mode}: near the rift the first wave comes through ({ev['wave']}, {[f['id'] for f in ev['foes']]})")
     if shoot: await page.screenshot(path=str(OUT / f'{mode}_{kind}.png'))
+    # (round 34b, the owner's phone: a rift's hounds froze the game) the foes hunt for a few seconds: nothing goes wrong
+    await page.wait_for_timeout(3500)
+    probs = await R("window.__rpgx.problemsLog()")
+    moved = await R("window.__rpgx.roadEvent()")
+    check(not probs, f"{mode}: the {kind}'s foes hunt for a few seconds, no problems ({probs[:2]})")
     for _ in range(3):
         await R("window.__rpgx.killEventFoes()"); await page.wait_for_timeout(700)
         ev = await R("window.__rpgx.roadEvent()")
@@ -187,6 +192,8 @@ async def main():
         await page.screenshot(path=str(OUT / 'desk_map_chapter.png'))
         await page.keyboard.press('Escape'); await page.wait_for_timeout(400)
         check(not errs, f"desk: no page errors ({errs[:3]})")
+        probs = await R("window.__rpgx.problemsLog()")
+        check(not probs, f"desk: no problems logged ({probs[:3]})")
         await ctx.close()
 
         for mode, args in [('phone', dict(viewport={'width': 844, 'height': 390}, is_mobile=True, has_touch=True, device_scale_factor=2)),

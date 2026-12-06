@@ -83,6 +83,8 @@ async def main():
         check(leg and 'Legendary' in leg['text'] and leg['color'].startswith('rgb(255, 1'), f"desk: a plain Legendary sword reads Legendary, in orange ({leg})")
         await page.screenshot(path=str(OUT / 'desk_legendary.png'))
         check(not errs, f"desk: no page errors ({errs[:3]})")
+        probs = await R("window.__rpgx.problemsLog()")
+        check(not probs, f"desk: no problems logged ({probs[:3]})")
         await ctx.close()
         for mode, args in [('phone', dict(viewport={'width': 844, 'height': 390}, is_mobile=True, has_touch=True, device_scale_factor=2)),
                            ('upright', dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2))]:

@@ -57,15 +57,23 @@
         if (c.health >= c.maxHealth) w.healAt = 0;
       }
       if (c.state === 'hostile') w.healAt = 0;
-      if (!w.awake) { ch.setMoveInput(V.make(), false); w.anim = w.rest; return; }
-      switch (c.behaviour) {
-        case 'grazer': grazer(c, w, p, dt); break;
-        case 'spitter': spitter(c, w, p, dt); break;
-        case 'territorial': territorial(c, w, p, dt); break;
-        case 'pack': pack(c, w, p, dt); break;
-        case 'ambusher': ambusher(c, w, p, dt); break;
-        case 'boss': boss(c, w, p, dt); break;
-        default: ch.setMoveInput(V.make(), false);
+      if (!w.awake || w.broken) { ch.setMoveInput(V.make(), false); w.anim = w.rest; return; }
+      // (2026-12-06, owner's phone: a rift's hounds froze the game: one creature's mistake now stops that creature,
+      // not the world; the page lists it under Settings -> Game -> Problems)
+      try {
+        switch (c.behaviour) {
+          case 'grazer': grazer(c, w, p, dt); break;
+          case 'spitter': spitter(c, w, p, dt); break;
+          case 'territorial': territorial(c, w, p, dt); break;
+          case 'pack': pack(c, w, p, dt); break;
+          case 'ambusher': ambusher(c, w, p, dt); break;
+          case 'boss': boss(c, w, p, dt); break;
+          default: ch.setMoveInput(V.make(), false);
+        }
+      } catch (err) {
+        w.broken = true;
+        ch.setMoveInput(V.make(), false);
+        c.cw.events.push({ type: 'problem', part: 'wildlife ' + c.id, msg: (err && err.message) || String(err), stack: err && err.stack });
       }
     }
   }
@@ -291,7 +299,8 @@
   function pack(c, w, p, dt) {
     const ch = c.ch, prof = c.profile;
     const mates = (c.group || [c]).filter((m) => !m.dead);
-    const lead = w.packState;          // shared object for the pocket
+    // shared by the pocket (one called up on the spot, a road event's hounds, gets its own: round 34b)
+    const lead = w.packState || (w.packState = w.pocket.packState || (w.pocket.packState = { alert: false, dart: null, dartUntil: 0 }));
     const home = V.make(w.pocket.pos[0], 0, w.pocket.pos[2]);
     const alive = p && !p.dead;
     const d = alive ? flatDist(p.ch.position, ch.position) : Infinity;
@@ -829,7 +838,8 @@
       c.maxHealth = c.health = Math.round(prof.max_health * this.cw.diff().enemy_health * c.hpScale);
       c.despawn = true;
       c.encounter = this;
-      c.wild = { species, pocket, mood: null, anim: 'run', rest: 'idle', t: 0, timer: 0, act: 0, lastDart: -1e9, awake: true,
+      if (!pocket.packState) pocket.packState = { alert: false, dart: null, dartUntil: 0 };     // (round 34b: a pack's shared state)
+      c.wild = { species, pocket, packState: pocket.packState, mood: null, anim: 'run', rest: 'idle', t: 0, timer: 0, act: 0, lastDart: -1e9, awake: true,
         seed: this.cw.random(), wilds: this, summoned: true };
       this.cw.events.push({ type: 'spawn', ch, who: c, id: species });
       this.cw.becomeHostile(c, target);

@@ -5122,6 +5122,7 @@ varying vec3 vDetailPos;
 
     function handleCombatEvents() {
       for (const e of cw.events) {
+        if (e.type === 'problem') { noteProblem(e.part, e.msg, e.stack); continue; }                 // (round 34b: a creature that broke)
         try { handleCombatEvent(e); } catch (err) { console.error('combat event', e.type, err); }    // one bad event never stops the game
       }
       cw.events.length = 0;
@@ -10048,12 +10049,12 @@ varying vec3 vDetailPos;
         E.people.push(eventPerson('event_runner', cw.random() < 0.5 ? 'keth_female' : 'human_male', [ev.x, y, ev.z], yaw + Math.PI, { chest: 'leather', boots: 'leather' }));
         const runner = areaPeople.get('event_runner');
         if (runner) runner.ch.controller = runnerController(E);
-        const kinds = RE.beasts[ev.area], pocket = E.pocket = { level: L, members: [], species: kinds[0], pos: [ev.x, y, ev.z], r: 8 };
+        const kinds = RE.beasts[ev.area], pocket = E.pocket = { level: L, members: [], species: kinds[0], pos: [ev.x, y, ev.z], r: 8, packState: { alert: true, dart: null, dartUntil: 0 } };
         for (let k = 0; k < K.foes[0]; k++) {
           const sp = kinds[Math.floor(cw.random() * kinds.length)], back = 9 + k * 2.2;
           const bx = ev.x + Math.sin(yaw) * back + (k - 1) * 1.8, bz = ev.z + Math.cos(yaw) * back;
           const c = wilds.summon(pocket, sp, [bx, 0, bz], playerCombat);
-          c.roadEvent = true; E.foes.push(c);
+          c.roadEvent = true; c.struck = true; E.foes.push(c);         // (they hunt you: no turning back at a leash, combat.js stays())
         }
         E.engaged = true;
       } else {
@@ -10144,11 +10145,11 @@ varying vec3 vDetailPos;
       E.wave = n; E.engaged = true;
       const K = E.K, L = E.level;
       if (n === 1) {
-        const pocket = E.pocket = { level: L, members: [], species: K.beast, pos: [E.x, E.y, E.z], r: 8 };
+        const pocket = E.pocket = { level: L, members: [], species: K.beast, pos: [E.x, E.y, E.z], r: 8, packState: { alert: true, dart: null, dartUntil: 0 } };
         for (let k = 0; k < K.foes[0]; k++) {
           const a = E.yaw + (k / K.foes[0]) * Math.PI * 2, x = E.x + Math.sin(a) * 2.5, z = E.z + Math.cos(a) * 2.5;
           const c = wilds.summon(pocket, K.beast, [x, 0, z], playerCombat);
-          c.roadEvent = true; E.foes.push(c);
+          c.roadEvent = true; c.struck = true; E.foes.push(c);
         }
         toast('Void hounds pour out of the rift!');
       } else {
@@ -10156,7 +10157,7 @@ varying vec3 vDetailPos;
           const a = E.yaw + (k / K.wave2.length) * Math.PI * 2 + 0.5, x = E.x + Math.sin(a) * 2.2, z = E.z + Math.cos(a) * 2.2;
           const c = cw.spawn(id, [x, world.groundY(x, z) + 0.05, z], { yaw: a, leash: 40, despawn: true, level: E.level, hostileTo: playerCombat });
           if (k === K.wave2.length - 1) C.makeElite(c);
-          c.roadEvent = true; E.foes.push(c);
+          c.roadEvent = true; c.struck = true; E.foes.push(c);
         });
         toast('Riftsworn step through the rift!');
       }
@@ -10284,6 +10285,7 @@ varying vec3 vDetailPos;
         chapterFlag: (f, on = true) => { if (on) story.flags.add(f); else story.flags.delete(f); return story.flags.has(f); },
         chapterTick: () => { chapterClock = 0; updateChapters(0.016); return EVT.CHAPTERS.filter((c) => story.flags.has('chapter:' + c.area)).map((c) => c.area); },
         visitArea: (area) => { atlas.areas.add(area); return atlas.areas.has(area); },
+        problemsLog: () => problems.map((p) => `${p.part}: ${p.msg}`),
         bannerText: () => ({ kicker: document.querySelector('#quest-banner .qb-kicker').textContent, name: $('qb-name').textContent, shown: !$('quest-banner').hidden }),
         // (round 32) morale, persuasion, fields, the HUD, loot and balance
         morale: () => ({ value: story.meter, lean: story.leaning(), ring: $('morale-ring').getAttribute('class'), arc: $('morale-arc').getAttribute('d'), title: $('me-face').title }),

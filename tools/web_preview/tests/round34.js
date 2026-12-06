@@ -121,5 +121,34 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   check(chestMats / 3000 > kills / N * 2, `the same table rolled for a chest (not a foe): materials ${(chestMats / 3000 * 100).toFixed(1)}% of the time`);
 }
 
+// ------------------------------------------------------------------ round 34b (owner's phone, 2026-12-06: "froze": a rift's
+// void hounds, called up on the spot, had no pack state: "Cannot read properties of undefined (reading 'alert') at pack")
+{
+  const WL = require(path.join(HERE, 'wildlife.js'));
+  const CR = require(path.join(HERE, 'data/creatures.json'));
+  const world = new S.World([], null);
+  const ch = new S.GameCharacter(S.DEFINITIONS.wanderer, [0, 0, 0], null);
+  world.characters.push(ch);
+  const cw = new C.CombatWorld(world, 9), pc = cw.addPlayer(ch);
+  pc.maxHealth = pc.health = 1e9;
+  const wilds = new WL.Wilds(cw, { wildlife: [] }, CR.species);
+  // the page's pockets for a road event (a runner's thornhounds, a rift's void hounds), and a bare one like the herd call's
+  const pockets = [{ level: 10, members: [], species: 'fam_void_hound', pos: [6, 0, 6], r: 8 }, { level: 10, members: [], species: 'thornhound', pos: [-6, 0, 6], r: 8 }];
+  const foes = [];
+  for (const pk of pockets) for (let k = 0; k < 3; k++) foes.push(wilds.summon(pk, pk.species, [pk.pos[0] + k, 0, pk.pos[2]], pc));
+  let err = null;
+  try { for (let k = 0; k < 240; k++) { world.step(1 / 60); wilds.update && wilds.update(1 / 60); } } catch (e) { err = e; }
+  const problems = cw.events.filter((e) => e.type === 'problem');
+  check(!err && !problems.length, `hounds called up on the spot hunt as a pack, no error (${err ? err.message : problems.map((p) => p.msg).join('; ') || 'none'})`);
+  check(foes.every((c) => c.wild.packState && !c.wild.broken) && foes.some((c) => Math.hypot(c.ch.position.x, c.ch.position.z) < 8), 'they share a pack\'s state and close in');
+  // and a creature that does break stops alone, with a note for the page (it does not stop the world)
+  const odd = wilds.summon({ level: 5, members: [], species: 'thornhound', pos: [0, 0, 12], r: 8 }, 'thornhound', [0, 0, 12], pc);
+  odd.wild.pocket = null;               // (a deliberate fault)
+  cw.events.length = 0;
+  let err2 = null;
+  try { for (let k = 0; k < 30; k++) world.step(1 / 60); } catch (e) { err2 = e; }
+  check(!err2 && odd.wild.broken && cw.events.some((e) => e.type === 'problem' && /thornhound/.test(e.part)), 'one creature\'s mistake stops that creature and is noted, the world goes on');
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log('all passed');
