@@ -398,6 +398,11 @@
       return { x: m[0], z: m[2], label: p.name };
     }
     // (round 18) a thing to find; someone to bring home (where they wait, then where they're going); things to bring
+    // (round 36) defend, hold, chase, rescue: where it happens
+    if (['defend', 'hold', 'chase', 'rescue'].includes(goal.kind)) {
+      const sp = questSpot(goal.spot);
+      return sp ? { x: sp.pos[0], z: sp.pos[2], label: goal.label } : null;
+    }
     if (goal.kind === 'find' || (goal.kind === 'escort' && !following)) {
       const sp = questSpot(q.id || goal.spot);
       return sp ? { x: sp.pos[0], z: sp.pos[2], label: goal.kind === 'find' ? goal.item : goal.person.name } : null;

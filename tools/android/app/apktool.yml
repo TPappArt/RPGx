@@ -12,8 +12,8 @@ packageInfo:
   forcedPackageId: 127
   renameManifestPackage: null
 versionInfo:
-  versionCode: 40
-  versionName: Lab round 35
+  versionCode: 41
+  versionName: Lab round 36
 resourcesAreCompressed: false
 sharedLibrary: false
 sparseResources: false

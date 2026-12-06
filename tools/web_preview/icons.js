@@ -492,6 +492,16 @@
     escort: () => dot(11, 8, 3.2, '#e9e2cf', '#3a3424', 1) + path('M6 27 V18 Q6 13 11 13 Q16 13 16 18 V27 Z', '#9fb4c8', '#3a3424') +
       dot(21.5, 10, 2.8, '#e9e2cf', '#3a3424', 1) + path('M17 27 V19.6 Q17 15 21.5 15 Q26 15 26 19.6 V27 Z', '#c8a46a', '#3a3424'),
     bring: () => path('M6 13 H26 L23.6 27 H8.4 Z', '#b98a52', '#4a3412') + path('M9 13 Q16 3 23 13', 'none', '#4a3412', 1.6) + line('M8 18 H24 M8.6 22.4 H23.4', '#4a3412', 1),
+    // (round 36) defend a place: a shield; hold a spot: a banner over its ring; chase a thief: a bag on the run; rescue:
+    // a broken chain; a Rift Trial: the rift's ring
+    defend: () => path('M16 3.6 L26.4 7.4 V15 Q26.4 24 16 28.6 Q5.6 24 5.6 15 V7.4 Z', '#9fb4c8', '#26323e') + path('M16 7.2 L22.6 9.6 V15 Q22.6 21.4 16 24.6 Z', '#c8d6e2', 'none', 0),
+    hold: () => path('M4.6 25.4 Q16 20.6 27.4 25.4 Q16 30.2 4.6 25.4 Z', '#e8b452', '#5a3a0c', 1.1) + line('M11 25 V4.6', '#4a3412', 2.2) +
+      path('M11.6 5 H24.6 L21.4 9.4 L24.6 13.8 H11.6 Z', '#c8483a', '#4a1a12', 1),
+    chase: () => line('M3.6 11 H10.4 M2.6 16 H9.4 M3.6 21 H10.4', '#7a6a52', 1.6) + path('M12 26.6 Q10 18 14.6 14.6 L13.4 10.6 Q19 8.4 24.6 10.6 L23.4 14.6 Q28 18 26 26.6 Z', '#c2a170', '#4a3412') +
+      line('M14.4 12.2 Q19 13.6 23.6 12.2', '#4a3412', 1.1) + dot(19, 20.4, 2.2, '#ffd27a', '#6a4a0c', 0.9),
+    rescue: () => path('M3.8 18.6 a5.4 5.4 0 0 1 9.6 -4.6 l1.2 2.2', 'none', '#5a6470', 3) + path('M28.2 13.4 a5.4 5.4 0 0 1 -9.6 4.6 l-1.2 -2.2', 'none', '#5a6470', 3) +
+      line('M15.6 6 L14.4 10.4 M19.4 7.4 L17.4 11 M12.4 21.6 L14.4 25.6', '#ffd27a', 1.5),
+    trial: () => dot(16, 16, 11, '#3a1460', '#c89cff', 2.2) + dot(16, 16, 6.4, '#9a5cff', 'none', 0) + dot(16, 16, 2.6, '#f0e2ff', 'none', 0),
     main: () => path('M16 3 L19.6 11.4 L28.6 12 L21.6 17.8 L23.8 26.6 L16 21.8 L8.2 26.6 L10.4 17.8 L3.4 12 L12.4 11.4 Z', '#ffd27a', '#6a4a0c', 1.1),
   };
   function goalIcon(kind, cls) { return GOAL[kind] ? wrap(GOAL[kind](), cls) : ''; }

@@ -6,6 +6,29 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-06 — Rift Trials at three gates, no wait; 16 quests become defend, hold, chase and rescue (round 36)
+- **Why:** owner (2026-12-06): "continue": the last part of round 28's plan (said yes to on 2026-12-01): "Fewer 'defeat
+  10' quests ... New kinds of quest: defend a camp from waves; hold a point; chase a thief; a timed rescue. Rift Trials
+  ... a ticket bought with gold opens a timed event at your level: waves, then a boss, with item-level loot ... the
+  repeatable fight in place of the arena's 20-minute wait."
+- **Decided:**
+  - Rift gates in Tidemark and Brightwater (the game's two capitals) and in Millford (so the trial is there from level
+    1); the trial is always at your level, whichever gate.
+  - A ticket of 30 + 6 coins a level; no wait between trials (the ticket is the price; the plan's "runs every so often"
+    would bring back the arena's wait the owner disliked). The trial: 5 waves and a boss (the Gatebreaker, a rift
+    behemoth made a chief) in 5 minutes; a win pays about 2.4 tickets in coins, 12% of a level's experience and two
+    pieces of gear (green at the least); under 3 minutes 1.5x the coins and experience and a third piece, blue at the
+    least (MU's Blood Castle: quicker is better). It happens on its own floor off the land (like the dungeons), so a
+    town's people and the open land are never in it.
+  - 16 of the 86 "put down N" quests become the new kinds (4 each across 9 regions), not the main story, path lines,
+    castle garrisons or the opening; their words rewritten to fit (the old goals are kept in the data). The arena stays
+    as it is.
+  - Leaving (80 m) or falling starts a defend, hold or rescue again; a thief who gets 60 m ahead and a captive moved
+    when the clock runs out come back after a few seconds; nothing is lost but time.
+- **Alternatives considered:** a trial that opens on a timer (MU's way: a wait); one gate per region (twelve arches; the
+  plan said capitals); a trial in the open land (people, camps and road events in the way); turning all 86 quests at
+  once (a lot of rewritten words to check; better to see how the owner likes these first).
+
 ## 2026-12-06 — New music: four pieces per region (land, town, danger, fight), dungeons by kind, bosses (round 35)
 - **Why:** owner (2026-12-06): "use different music for danger or normal areas dungeons. give big areas individual
   audios. Think lotr meets pirates of the caraibean ... make epic audios"; "in combat music too". "Download extra skills

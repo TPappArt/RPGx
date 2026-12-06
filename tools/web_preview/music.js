@@ -188,6 +188,7 @@
     if (s.mode !== 'play') return 'menu';
     if (s.shade) return 'shade';
     if (s.boss) return (s.bossTheme && M.themes[s.bossTheme] && s.bossTheme) || 'boss';
+    if (s.trial && M.themes.trial) return 'trial';             // (round 36: the Rift Trial, its waves; its Gatebreaker is a boss)
     const region = s.region || s.area;
     if (s.fighting) return themeFor(region, 'combat') || 'combat';
     if (s.raid) return 'raid';
@@ -196,7 +197,7 @@
     if (s.danger) return themeFor(region, 'danger') || 'danger';
     return themeFor(region, 'explore') || M.areas[s.area || 'home'] || 'home';
   }
-  const isFight = (id) => !!id && (id === 'combat' || id === 'boss' || id === 'shade' || /_combat$|^boss/.test(id));
+  const isFight = (id) => !!id && (id === 'combat' || id === 'boss' || id === 'shade' || id === 'trial' || /_combat$|^boss/.test(id));
   const isDanger = (id) => !!id && (id === 'danger' || /_danger$/.test(id));
   // Holds on to a fight's music a little after the fight (fade.fight_after s), danger's a while after it passes
   // (fade.danger_after), and a place's until you have been out of it a moment (walking along a border doesn't flip it).

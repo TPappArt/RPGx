@@ -23,6 +23,11 @@
 // rounds of answers, q.persuade); settle() records how it went ('bad', 'neutral', 'good'). The outcome the giver wanted
 // (`persuade.pays`) sends you back to them for the reward; the others end the quest there and then (the page pays what
 // they bring: a gift, a bribe, a little experience).
+// Round 36 (round 28's plan: "Fewer 'defeat 10' quests ... New kinds of quest: defend a camp from waves; hold a point;
+// chase a thief; a timed rescue"): goals 'defend' (count: the waves), 'hold' (count: seconds held), 'chase' and 'rescue'
+// (count 1), each at its quest spot (goal.spot). The page runs them (trials.js has their rules) and tells the log how
+// far along it is: progressTo(id, n); a try that failed (you left, fell, or the time ran out) starts again: restart(id).
+// A loaded game starts an unfinished one afresh.
 // The log is kept in the save slot (save()/load()).
 // No rendering here: run `node tools/web_preview/test_quests.js`.
 (function (root) {
@@ -32,6 +37,7 @@
   const QUESTS = DATA.quests || {};
   const GIVERS = DATA.quest_givers || {};
   const STAGES = ['offered', 'active', 'ready', 'done'];
+  const TASKS = ['defend', 'hold', 'chase', 'rescue'];       // (round 36)
 
   // (round 25: who gives which quests, and who each is handed in to, worked out once: questOf() runs for every giver in
   // sight every frame, and there are hundreds of quests)
@@ -279,6 +285,26 @@
     onArena() {
       for (const [id, q] of Object.entries(QUESTS)) if (this.stage(id) === 'active' && q.goal.kind === 'arena') this._step(id, q);
     }
+    // Round 36: a defend / hold / chase / rescue quest is `n` along (waves held off, seconds held, 1 when caught or freed).
+    // `quiet`: no 'progress' event (holding counts every second).
+    progressTo(id, n, quiet = false) {
+      const q = QUESTS[id], st = this.state[id];
+      if (!q || !TASKS.includes(q.goal.kind) || this.stage(id) !== 'active') return false;
+      const v = Math.max(0, Math.min(q.goal.count, Math.floor(n)));
+      if (v === st.count) return false;
+      st.count = v;
+      if (v >= q.goal.count) { st.stage = 'ready'; this.events.push({ type: 'quest', what: 'ready', id, count: v }); }
+      else if (!quiet) this.events.push({ type: 'quest', what: 'progress', id, count: v });
+      return true;
+    }
+    // Round 36: the try failed (you left, fell, the clock ran out): back to the start, still on it.
+    restart(id) {
+      const q = QUESTS[id];
+      if (!q || !TASKS.includes(q.goal.kind) || this.stage(id) !== 'active') return false;
+      this.state[id].count = 0;
+      return true;
+    }
+    static isTask(id) { return !!QUESTS[id] && TASKS.includes(QUESTS[id].goal.kind); }
     // Seconds until a bounty (or the arena) is on offer again (0: it is).
     waitOf(id) { return (this.state[id] && this.state[id].wait) || 0; }
 
@@ -321,13 +347,14 @@
         if (st.following && QUESTS[id].goal.kind === 'escort') log.state[id].following = true;       // (round 18)
         if (st.times) log.state[id].times = Math.max(0, Math.floor(Number(st.times) || 0));          // (round 19)
         if (['bad', 'neutral', 'good'].includes(st.outcome)) log.state[id].outcome = st.outcome;     // (round 32)
+        if (st.stage === 'active' && TASKS.includes(QUESTS[id].goal.kind)) log.state[id].count = 0;          // (round 36: a fresh try)
         if (st.stage === 'active' && log.state[id].count >= total && QUESTS[id].goal.kind !== 'persuade') log.state[id].stage = 'ready';
       }
       return log;
     }
   }
 
-  const api = { QuestLog, QUESTS, GIVERS };
+  const api = { QuestLog, QUESTS, GIVERS, TASKS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxQuests = api;
 })(typeof window !== 'undefined' ? window : globalThis);

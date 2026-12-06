@@ -19,6 +19,7 @@
   const FR = window.RPGxFrontier;         // round 17: the Frontier, the continent as land (frontier.js)
   const STY = window.RPGxStory;           // round 14: barks and small story scenes (story.js)
   const EVT = window.RPGxEvents;          // round 33: region chapters and road events (events.js)
+  const TR = window.RPGxTrials;           // round 36: Rift Trials and the new quest kinds (trials.js)
   const MU = window.RPGxMusic;            // round 14: the music (music.js)
   const CD = C.DATA;
   const V = S.V;
@@ -1560,6 +1561,8 @@ varying vec3 vDetailPos;
     worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active';
     let atlas = new WD.Atlas();
     let roadEvent = null;               // (round 33) the road event on now: {kind, K, x, z, yaw, area, level, foes, props, people, wave, t, engaged, state}
+    let trial = null, task = null;      // (round 36) the Rift Trial on now; the defend / hold / chase / rescue quest under way here
+    let trialStats = { tried: 0, won: 0, best: 0 };
 
     // ---------------------------------------------------------------- the open land: creatures, loot, chests
     // wildlife.js runs the creatures (fighters join the combat world), inventory.js the loot bags
@@ -3309,6 +3312,19 @@ varying vec3 vDetailPos;
         const nb = boardNear(player.position);
         if (nb && (!best || nb.d < bestD + 0.3)) { best = { kind: 'board', board: nb.board }; bestD = nb.d; }
       }
+      // (round 36) a rift gate in a town; in the trial, the way back; a captive whose guards are down
+      if (!den.active && !trial && !gathering) {
+        const gn = gateNear(player.position);
+        if (gn && (!best || gn.d < bestD + 0.3)) { best = { kind: 'gate', gate: gn.gate }; bestD = gn.d; }
+      }
+      if (trial) {
+        const ex = trialAt(RTD.exit[0], RTD.exit[1]), d = Math.hypot(ex.x - player.position.x, ex.z - player.position.z);
+        if (d < 3) { best = { kind: 'texit' }; bestD = d; }
+      }
+      if (task && task.kind === 'rescue' && task.guarded && task.state === 'clock' && !taskAlive().length) {
+        const a = areaPeople.get('event_task_rescue'), d = a ? Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z) : 99;
+        if (d < TKD.rescue.free && (!best || d - 1.5 < bestD)) { best = { kind: 'tfree' }; bestD = d - 1.5; }
+      }
       // a dungeon's way in out in the land; inside, its two ways out
       if (den.active) {
         const ex = den.exitNear(player.position);
@@ -3345,6 +3361,9 @@ varying vec3 vDetailPos;
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
           inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` : 'Open the crate') :
           inReach.kind === 'board' ? `Read the notice board<small>${inReach.board.name}</small>` :
+          inReach.kind === 'gate' ? `Rift Trial<small>level ${trialLevel()} · ticket ${TR.ticket(trialLevel())} coins</small>` :
+          inReach.kind === 'texit' ? (trial && trial.run.over ? `Back to ${trial.gate.name}` : 'Step out<small>the ticket is spent</small>') :
+          inReach.kind === 'tfree' ? `Free ${task ? task.q.goal.person.name.split(',')[0] : 'them'}` :
           inReach.kind === 'cook' ? `Cook your meat<small>${inReach.raw.map((id) => `${inventory.count(id)} ${itemName(id).toLowerCase()}`).join(', ')}</small>` :
           inReach.kind === 'chest' ? (inReach.gold ? 'Open the golden chest' : guardOf(inReach) ? `Locked<small>${guardOf(inReach)} has the key</small>` : 'Open the chest') : pickupLabel(inReach);
         if (html !== interactHtml) { interactHtml = html; interactText.innerHTML = html; }
@@ -3413,6 +3432,9 @@ varying vec3 vDetailPos;
       if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else if (BU.PIECES[inReach.piece.type].bed) restAt(inReach.piece); else openCrate(inReach.piece); return; }
       if (inReach.kind === 'cook') { cookAll(); return; }
       if (inReach.kind === 'board') { openBoard(inReach.board); return; }
+      if (inReach.kind === 'gate') { openGate(inReach.gate); return; }        // (round 36)
+      if (inReach.kind === 'texit') { leaveTrial(); return; }
+      if (inReach.kind === 'tfree') { freeCaptive(); return; }
       const got = pickups.take(inReach, inventory);
       lootPop(got, inReach.kind === 'chest' ? 'The chest held' : '');
       if (got.left) toast(lootLine(got) ? 'No room in your bags: some things were left behind.' : 'No room in your bags.');
@@ -3800,7 +3822,7 @@ varying vec3 vDetailPos;
         `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
       // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
       trackerEl.innerHTML = head + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
-        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}</span>` +
+        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}${task && task.qid === t.id && task.kind === 'rescue' && task.state === 'clock' ? ` · ${TR.clock(task.clock)}` : ''}</span>` +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
         (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>').join(''));
       fitTracker();
@@ -5211,7 +5233,7 @@ varying vec3 vDetailPos;
               if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
             }
             break;
-          case 'revive': playerActor.prev = V.copy(player.position); break;
+          case 'revive': playerActor.prev = V.copy(player.position); if (trial) leaveTrial(); break;     // (round 36: a fall in the trial ends it)
           case 'weapon': if (e.who === playerCombat) setWeaponVisual(playerActor.vis, playerCombat.weaponId); break;
           case 'arena':
             if (e.state === 'countdown') toast('Arena: get ready!');
@@ -5807,6 +5829,7 @@ varying vec3 vDetailPos;
         if (pr.raid) return `${D.name}<small>${pr.raid.down >= pr.raid.total ? 'Cleared' : `Guardians down ${pr.raid.down} / ${pr.raid.total}`}</small>`;
         return `${D.name}<small>${pr.beast ? 'Cleared' : pr.chief ? `${beastName} waits below` : `Chambers cleared ${pr.cleared} / ${pr.total}`}</small>`;
       }
+      if (trial) return `The Rift Trial<small>level ${trial.level} · from ${trial.gate.name}</small>`;      // (round 36)
       const x = p.x, z = p.z, near = (a, r) => a && Math.hypot(x - a.x, z - a.z) < r;
       const area = WD.areaAt(x, z), here = WD.placeAt(x, z, 6);
       // (round 17b: the world is the Frontier; the dig camp's yard and arena keep their names)
@@ -7380,6 +7403,7 @@ varying vec3 vDetailPos;
       if (bed) {
         const sp = homeSpot(bed);
         if (den.active) leaveDen(true);
+        if (trial) leaveTrial(true, true);
         cw.respawnPoint = V.make(sp.x, sp.y, sp.z);
         cw.holdRevive = false;
         cw.revive(playerCombat);
@@ -7900,7 +7924,8 @@ varying vec3 vDetailPos;
       const boss = bossActive && !bossActive.dead ? (bossActive.bossFight ? bossActive.bossFight.id : bossActive.id) : null;
       const fighting = mode === 'play' && !playerCombat.dead && cw.combatants.some((o) => !o.dead && o.state === 'hostile' && o.target === playerCombat && !o.isDummy);
       const town = !!(place && (place.kind === 'town' || place.kind === 'camp'));
-      return { mode: travelling ? 'play' : mode, shade: boss === 'the_shade', boss: !!boss, bossTheme: den.active ? 'boss' : 'boss_world', fighting,
+      const tBoss = !!(trial && !trial.run.over && trial.run.status().boss);       // (round 36: the Gatebreaker)
+      return { mode: travelling ? 'play' : mode, shade: boss === 'the_shade', boss: !!boss || tBoss, bossTheme: den.active || tBoss ? 'boss' : 'boss_world', fighting, trial: !!trial,
         raid: !!(D && D.raid), inDungeon: den.active, dungeon: den.active ? den.id : null, town,
         danger: !den.active && !town && mode === 'play' ? musicDanger(p, area) : false,
         area: area ? area.id : null, region: D ? D.area : area ? area.id : null };
@@ -8205,14 +8230,16 @@ varying vec3 vDetailPos;
     const round2 = (v) => Math.round(v * 100) / 100;
     let labReal = null;                    // (27c) your own body while the Lab's "Try it on" shows another one
     function gameSnapshot() {
-      const p = player.position, look = playerActor.look, own = labReal || look;
+      const f = trial ? gateFront(trial.gate) : null;                 // (round 36: a save in a trial is by its gate)
+      const p = f ? { x: f.x, y: world.groundY(f.x, f.z) + 0.1, z: f.z } : player.position, look = playerActor.look, own = labReal || look;
       return { look: { base: own.base, skin: own.skin || 0, name: look.name || '' }, inventory: inventory.save(),
         levels: Object.assign({}, playerCombat.levels), difficulty: cw.difficulty,
         pos: [round2(p.x), round2(p.y), round2(p.z)], yaw: round2(player.facingYaw), played: Math.round(played), world: pickups.state(),
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
         gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
         story: story.save(), shop: shopStock.save(),             // round 24: the draughts you bought from each trader
-        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1 } : undefined };   // round 31: the food you ate
+        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1 } : undefined,   // round 31: the food you ate
+        trials: Object.assign({}, trialStats) };                 // round 36: Rift Trials tried, won, the best time
     }
     function saveGame() {
       if (mode !== 'play' || !activeSlot || playerCombat.dead) return false;
@@ -8236,6 +8263,10 @@ varying vec3 vDetailPos;
     // Put a game into the world: a slot's, or a fresh one (saves.js fresh()).
     function applyGame(data) {
       labReal = null;
+      if (trial) leaveTrial(true, true);                    // (round 36: out of a trial, and any quest under way, first)
+      if (task) endTask(true);
+      const TS = data.trials || {};
+      trialStats = { tried: Math.max(0, Math.floor(+TS.tried || 0)), won: Math.max(0, Math.floor(+TS.won || 0)), best: Math.max(0, Math.round(+TS.best || 0)) };
       if (den.active) {                    // out of the cave first (a slot that is inside goes back in below)
         den.leave();
         handleCombatEvents();
@@ -8663,7 +8694,7 @@ varying vec3 vDetailPos;
       add('The main theme', [['menu', 'The menu']]);
       for (const [rid, set] of Object.entries(MUS.regions || {})) add((WD.AREAS.find((a) => a.id === rid) || { name: rid }).name, Object.entries(set).map(([k, id]) => [id, KIND[k] || k]));
       add('Dungeons', Object.keys(MUS.themes).filter((k) => k.startsWith('dungeon_')).map((k) => [k, MUS.themes[k].name]));
-      add('Bosses and the raid', [['boss', 'A boss (dungeon, raid)'], ['boss_world', 'A great beast in the land'], ['raid', 'The Sealed Rift'], ['shade', 'The Shade']]);
+      add('Bosses and the raid', [['boss', 'A boss (dungeon, raid)'], ['boss_world', 'A great beast in the land'], ['raid', 'The Sealed Rift'], ['shade', 'The Shade'], ['trial', 'The Rift Trial (round 36)']]);
       const say = () => {
         const n = sound.musicNow(), s = musicState();
         const why = s.mode !== 'play' ? 'the menu' : s.boss ? 'a boss' : s.fighting ? 'a fight' : s.raid ? 'the raid' : s.inDungeon ? 'a dungeon' : s.town ? 'a town' : s.danger ? 'danger here' : 'the land';
@@ -8673,6 +8704,93 @@ varying vec3 vDetailPos;
       $('lab35-play').addEventListener('click', (e) => { e.currentTarget.blur(); sound.forceMusic(sel.value); setTimeout(say, 50); });
       $('lab35-back').addEventListener('click', (e) => { e.currentTarget.blur(); sound.forceMusic(null); setTimeout(say, 50); });
       $('lab35-now').addEventListener('click', (e) => { e.currentTarget.blur(); say(); });
+    }
+
+    // (round 36) Rift Trials and the new kinds of quest
+    const lab36Out = (html) => { $('lab36-out').innerHTML = html; $('lab36-out').hidden = !html; };
+    function labTakeTask(qid) {
+      const q = CD.quests[qid];
+      if (!q) return false;
+      if (trial) leaveTrial(true);
+      if (den.active) leaveDen(true);
+      if (task) endTask(true);
+      questLog.state[qid] = { stage: 'active', count: 0 };
+      questLog.events.push({ type: 'quest', what: 'accepted', id: qid });
+      afterQuest();
+      const sp = WD.questSpot(q.goal.spot), r = q.goal.kind === 'rescue' ? 70 : 45;
+      let at = null;
+      for (let k = 0; k < 16 && !at; k++) {
+        const a = (sp.yaw || 0) + (k * Math.PI) / 8, x = sp.pos[0] + Math.sin(a) * r, z = sp.pos[2] + Math.cos(a) * r;
+        if (okGround(x, z)) at = { x, z, yaw: a + Math.PI };
+      }
+      at = at || { x: sp.pos[0] + 2, z: sp.pos[2] + 2, yaw: 0 };
+      taskRest.delete(qid);
+      teleport([at.x, world.groundY(at.x, at.z) + 0.1, at.z], at.yaw, `Lab: ${q.name}. ${q.goal.label}: it starts as you walk up.`);
+      cw.respawnPoint = landRespawn(player.position);
+      track('quest:' + qid);
+      return true;
+    }
+    function labFinishTask() {
+      const T = task;
+      if (!T) return false;
+      for (const c of taskAlive()) cw.dealDamage(playerCombat, c, c.health + 10, { roll: false });
+      handleCombatEvents();
+      if (T.state === 'done') return true;
+      questLog.progressTo(T.qid, T.q.goal.count);
+      T.state = 'done'; T.endT = 4;
+      afterQuest();
+      return true;
+    }
+    {
+      const sel = $('lab36-quest'), KIND = { defend: 'Defend', hold: 'Hold', chase: 'Chase', rescue: 'Rescue' };
+      for (const k of Object.keys(KIND)) {
+        const g = document.createElement('optgroup'); g.label = KIND[k];
+        for (const [qid, q] of Object.entries(CD.quests)) {
+          if (q.goal.kind !== k) continue;
+          const o = document.createElement('option'); o.value = qid;
+          o.textContent = `${q.name} (${(WD.AREAS.find((a) => a.id === q.goal.area) || { name: q.goal.area }).name})`;
+          g.appendChild(o);
+        }
+        sel.appendChild(g);
+      }
+      $('lab36-gate').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (trial) leaveTrial(true);
+        if (den.active) leaveDen(true);
+        const g = GATES[0], f = gateFront(g);
+        teleport([f.x, world.groundY(f.x, f.z) + 0.1, f.z], f.yaw, `Lab: Millford's rift gate. G: a Rift Trial at your level, the ticket ${TR.ticket(trialLevel())} coins.`);
+        cw.respawnPoint = landRespawn(player.position);
+      });
+      $('lab36-trial').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (trial) { toast('Lab: a trial is on already.'); return; }
+        if (den.active) leaveDen(true);
+        const near = gateNear(player.position, 400);
+        if (narrow()) openPanel(null);
+        startTrial(near ? near.gate : GATES[0], true);
+      });
+      $('lab36-wave').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (!trial) { toast('Lab: no trial on (Start a trial first).'); return; }
+        for (const c of trial.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) cw.dealDamage(playerCombat, c, c.health + 10, { roll: false });
+        handleCombatEvents();
+      });
+      $('lab36-boss').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (!trial || trial.run.over) { toast('Lab: no trial on (Start a trial first).'); return; }
+        for (const c of trial.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) cw.remove(c);
+        trial.foes = [];
+        trial.run.wave = trial.run.waves - 2; trial.run.state = 'break'; trial.run.timer = 1;
+        toast('Lab: the Gatebreaker comes next.');
+      });
+      $('lab36-take').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (narrow()) openPanel(null);
+        labTakeTask(sel.value);
+        const q = CD.quests[sel.value];
+        lab36Out(`<b>${q.name}</b>: ${q.goal.label}. ${{ defend: 'Walk up: three waves come.', hold: 'Walk into the ring and stay a minute: foes come every 14 s.', chase: 'Walk up: they run. Sprint after them (Shift, or push the stick all the way) and catch them.', rescue: `The clock runs (${TR.clock(TKD.rescue.time)}): put down the guards, then G by the captive.` }[q.goal.kind]}`);
+      });
+      $('lab36-done').addEventListener('click', (e) => { e.currentTarget.blur(); if (!labFinishTask()) toast('Lab: no quest of the new kinds under way here (Take it and go there, then walk up).'); });
     }
 
     // (round 34) the colour dice, materials from some foes, meals that add up
@@ -9552,9 +9670,10 @@ varying vec3 vDetailPos;
         targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: finish it (F)' : (t.stunLeft > 0 ? 'Stunned' : '');
       }
       const st = arena.status();
-      let html = '';
+      let html = trial ? trialBanner() : task ? taskBanner() : '';       // (round 36: the Rift Trial; a defend, hold, chase or rescue)
       const level = cw.difficulty !== 'normal' ? ` · ${cw.diff().name}` : '';
-      if (st.state === 'countdown') html = `<b>Arena${level}</b> Get ready… ${Math.ceil(st.timer)}`;
+      if (html) { /* (the trial's or the quest's) */ }
+      else if (st.state === 'countdown') html = `<b>Arena${level}</b> Get ready… ${Math.ceil(st.timer)}`;
       else if (st.state === 'wave') html = `<b>Wave ${st.wave}/${st.waves}</b> ${st.left} of ${st.total} left · ${clock(st.time)}${level}`;
       else if (st.state === 'break') html = `<b>Wave ${st.wave} done</b> Next wave in ${Math.ceil(st.timer)}…`;
       else if (st.state === 'cleared') html = `<b>Cleared</b> 10 of 10 in ${clock(st.time)} · walk out to reset`;
@@ -9854,7 +9973,7 @@ varying vec3 vDetailPos;
       return (ride.vis = { id, v, M, saddle: saddleOf(v, M.scale), seat: seatOf(v, M.scale), scale: M.scale, speed: M.speed || 1.5 });
     }
     function rideBlocked() {
-      return mode !== 'play' || den.active || playerCombat.dead || playerCombat.inCombat() || travelling || !!building || !!gathering || !playerActor.vis;
+      return mode !== 'play' || den.active || !!trial || playerCombat.dead || playerCombat.inCombat() || travelling || !!building || !!gathering || !playerActor.vis;
     }
     function mountUp() {
       if (ride.on || !inventory.mount || rideBlocked()) return false;
@@ -10059,7 +10178,7 @@ varying vec3 vDetailPos;
     function roadCtx() {
       return {
         x: player.position.x, z: player.position.z, fx: Math.sin(player.facingYaw), fz: Math.cos(player.facingYaw),
-        busy: mode !== 'play' || den.active || !!building || travelling || playerCombat.dead || playerCombat.inCombat() || !!roadEvent || !frontier,
+        busy: mode !== 'play' || den.active || !!building || travelling || playerCombat.dead || playerCombat.inCombat() || !!roadEvent || !frontier || !!trial || !!(task && task.state !== 'wait'),
         area: (x, z) => { const a = WD.areaAt(x, z); return a && a.levels && EVT.chapterOf(a.id) ? a.id : null; },
         townNear: (x, z) => WD.PLACES.some((p) => (CITY(p) || p.kind === 'camp') && Math.hypot(p.pos[0] - x, p.pos[1] - z) < (p.r || 20) + RE.town_gap),
         ok: (x, z) => frontier.waterAt(x, z) === null && !frontier.deepSea(x, z) && !(WD.W.camps || []).some((c) => Math.hypot(c.pos[0] - x, c.pos[2] - z) < (c.r || 12) + 30),
@@ -10250,7 +10369,536 @@ varying vec3 vDetailPos;
       renderTracker();
     }
 
-    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateChapters, updateRoadEvents, updateFloaters, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+
+    // ---- Round 36 (round 28's plan; owner 2026-12-06: "continue"): Rift Trials and the new kinds of quest (trials.js)
+    // A rift gate stands by the notice board in Millford, Tidemark and Brightwater: a stone arch with the rift inside. G:
+    // a ticket (coins, by your level) takes you to the trial's stone floor out in the rift (far off the land, like the
+    // dungeons): five waves, then the Gatebreaker, against the clock; then a chest, and the arch's twin takes you back.
+    const RTD = TR.RT, TKD = TR.TK;
+    const GATES = (WD.W.rift_gates || []);
+    // (trial: {run, level, gate, foes, t, endT}; trialStats: kept in the save)
+    let trialGround = null;               // {group, blocks, exit, rift}
+    const trialAt = (x, z, y = 0) => V.make(RTD.origin[0] + x, RTD.origin[1] + y, RTD.origin[2] + z);
+    const trialLevel = () => INV.clampIl(progress.level);
+    // the gates in the towns
+    const gateParts = [];
+    if (frontier && RTD) for (const g of GATES) {
+      const grp = new THREE.Group(); grp.name = 'rift-gate';
+      const arch = shapeOf('arch');
+      const m = new THREE.Mesh(arch.geo, envMaterial);
+      m.castShadow = true; grp.add(m);
+      const rift = makeRiftProp();
+      rift.position.set(0, Math.max(1.5, arch.top * 0.42), 0); rift.scale.setScalar(Math.min(1, arch.top * 0.26));
+      grp.add(rift);
+      grp.userData.rift = rift;
+      grp.position.set(g.pos[0], world.groundY(g.pos[0], g.pos[2]), g.pos[2]);
+      grp.rotation.y = g.yaw;
+      scene.add(grp);
+      gateParts.push(grp);
+      // the arch's two feet (you walk up to the rift between them)
+      const sx = Math.cos(g.yaw), sz = -Math.sin(g.yaw), half = Math.max(1.4, arch.reach * 0.55);
+      for (const k of [-1, 1]) world.addBlock({ pos: [g.pos[0] + sx * half * k, grp.position.y + 1.5, g.pos[2] + sz * half * k], size: [0.7, 3, 0.7], rot: [0, g.yaw * 180 / Math.PI, 0] });
+    }
+    function gateNear(pos, reach = 3.4) {
+      let best = null, bd = reach;
+      for (const g of GATES) {
+        const d = Math.hypot(g.pos[0] - pos.x, g.pos[2] - pos.z);
+        if (d < bd) { best = g; bd = d; }
+      }
+      return best ? { gate: best, d: bd } : null;
+    }
+    const RIFT_FACE = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 96;
+      const g = c.getContext('2d');
+      g.fillStyle = '#1a0e2a'; g.fillRect(0, 0, 96, 96);
+      const rg = g.createRadialGradient(48, 50, 4, 48, 50, 40);
+      rg.addColorStop(0, '#f0e2ff'); rg.addColorStop(0.35, '#9a5cff'); rg.addColorStop(0.75, '#3a1460'); rg.addColorStop(1, 'rgba(26,14,42,0)');
+      g.fillStyle = rg; g.beginPath(); g.ellipse(48, 50, 30, 38, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#c89cff'; g.lineWidth = 3; g.beginPath(); g.ellipse(48, 50, 30, 38, 0, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#6a6258'; g.fillRect(8, 10, 12, 82); g.fillRect(76, 10, 12, 82); g.fillRect(6, 6, 84, 10);
+      return c.toDataURL();
+    })();
+    function openGate(g) {
+      const L = trialLevel(), price = TR.ticket(L), pay = TR.payOf(L, RTD.time), fast = TR.payOf(L, 0);
+      dialogGiver = null;
+      $('dialog-face').src = RIFT_FACE;
+      $('dialog-name').textContent = 'Rift Trial';
+      $('dialog-title').textContent = `${g.name}'s rift gate`;
+      voice.stop();
+      $('dialog-text').textContent = `Five waves out of the rift, then the Gatebreaker, at your level (${L}), within ${TR.clock(RTD.time)}. ` +
+        `Win and it pays ${pay.coins} coins, experience and a chest with ${pay.pieces} pieces of gear; under ${TR.clock(RTD.par)}, ${fast.coins} coins, more experience and ${fast.pieces} pieces, blue at the least. ` +
+        'Fall, run out of time or step out, and the ticket is spent.';
+      dialogQuest.innerHTML = trialStats.tried ? `<small>Your trials: ${trialStats.won} won of ${trialStats.tried}${trialStats.best ? ` · best ${TR.clock(trialStats.best)}` : ''}</small>` : '';
+      dialogActions.textContent = '';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'btn primary'; go.id = 'gate-go';
+      const can = inventory.coins >= price;
+      go.innerHTML = can ? `Buy a ticket and step through <span class="coin">${price}</span>` : `Not enough coins <span class="coin">${price}</span>`;
+      go.disabled = !can;
+      go.addEventListener('click', () => { closeDialog(); startTrial(g); });
+      const no = document.createElement('button');
+      no.type = 'button'; no.className = 'btn'; no.textContent = 'Not now';
+      no.addEventListener('click', closeDialog);
+      dialogActions.append(go, no);
+      dialogEl.hidden = false;
+      freeMouse();
+      if (!touchMode) (can ? go : no).focus({ preventScroll: true });
+    }
+    // the trial's floor: a round of dark stone over the void, a ring of pillars and braziers, the rift at the far side,
+    // and the way back (a portal) behind where you arrive
+    function buildTrialGround() {
+      if (trialGround) return trialGround;
+      const group = new THREE.Group(), R = RTD.r, N = 40;
+      group.position.set(RTD.origin[0], RTD.origin[1], RTD.origin[2]);
+      const pos = [], cols = [];
+      const tri = (a, b, c, col) => { pos.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) cols.push(...col); };
+      const shade = (k, base) => base.map((v) => Math.round(Math.min(1, v * k) * 255));
+      // the floor: rings of flagstones, a vein of violet towards the rift
+      const rings = [0, 6, 11.5, 16.5, R, R + 1.2];
+      for (let r = 0; r + 1 < rings.length; r++) {
+        for (let i = 0; i < N; i++) {
+          const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2, r0 = rings[r], r1 = rings[r + 1];
+          const p = (rr, a) => [Math.sin(a) * rr, r === rings.length - 2 ? -0.05 : 0, Math.cos(a) * rr];
+          const vein = Math.abs(((a0 + 0.08) % (Math.PI * 2)) - Math.PI) < 0.18 && r < 4;
+          const base = r === rings.length - 2 ? [0.24, 0.22, 0.27] : vein ? [0.34, 0.24, 0.44] : [0.29, 0.27, 0.32];
+          const k = 0.82 + 0.3 * cellNoise(i * 3 + r, r * 7 + i);
+          if (r0 === 0) tri([0, 0, 0], p(r1, a0), p(r1, a1), shade(k, base));
+          else { tri(p(r0, a0), p(r1, a0), p(r1, a1), shade(k, base)); tri(p(r0, a0), p(r1, a1), p(r0, a1), shade(k * 0.96, base)); }
+        }
+      }
+      // the island's rock under it, narrowing into the void
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2, r0 = R + 1.2, r1 = R * 0.45;
+        const top = (a) => [Math.sin(a) * r0, -0.05, Math.cos(a) * r0], bot = (a) => [Math.sin(a) * r1, -14, Math.cos(a) * r1];
+        const k = 0.7 + 0.3 * cellNoise(i, 99);
+        tri(top(a0), bot(a1), bot(a0), shade(k, [0.22, 0.18, 0.26])); tri(top(a0), top(a1), bot(a1), shade(k, [0.24, 0.2, 0.28]));
+      }
+      const floor = new THREE.Mesh(facetGeometry(new Float32Array(pos), Uint8Array.from(cols), new Uint8Array(pos.length / 9)), envMaterial);
+      floor.receiveShadow = true;
+      group.add(floor);
+      // pillars, braziers and glyph stones on the rim (and a few fallen)
+      const place = (id, a, r, s = 1, yaw = null, mat = null) => {
+        const sh = shapeOf(id), m = new THREE.Mesh(sh.geo, mat || materialOf(id, sh.tpl));
+        m.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); m.rotation.y = yaw === null ? a + Math.PI : yaw; m.scale.setScalar(s);
+        m.castShadow = true; group.add(m); return m;
+      };
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2 + Math.PI / 12;
+        if (Math.abs(a - Math.PI) < 0.3) continue;                        // (the rift's side is open)
+        place(k % 4 === 1 ? 'column_broken' : 'column', a, R - 0.6, 1.15);
+      }
+      for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.2, -Math.PI * 0.2]) {
+        place('brazier', a, R - 3.2, 1.1);
+        const f = place('flame', a, R - 3.2, 1.4, 0, fireMaterial); f.position.y = 1.1;
+        const glow = glowSprite([1.0, 0.55, 0.9], 3.2); glow.position.set(Math.sin(a) * (R - 3.2), 1.9, Math.cos(a) * (R - 3.2)); group.add(glow);
+      }
+      for (const a of [0.75, -0.75, 2.4, -2.4]) place('glyph', a, R - 1.8, 1.2, null, glyphMaterial);
+      // the rift: big, at the far side, turning
+      const rift = makeRiftProp();
+      rift.scale.setScalar(2.6); rift.position.set(RTD.rift[0], 5.2, RTD.rift[1]);
+      group.add(rift);
+      const riftGlow = glowSprite([0.72, 0.42, 1.0], 16); riftGlow.position.set(RTD.rift[0], 5.2, RTD.rift[1] + 0.4); riftGlow.material.opacity = 0.5; group.add(riftGlow);
+      // the way back: a warm portal behind where you arrive
+      const ex = RTD.exit;
+      makePortal(PORTAL_COLORS.out, 1.15, [ex[0], 1.5, ex[1]], 0, group, [RTD.origin[0] + ex[0], RTD.origin[1] + 1.5, RTD.origin[2] + ex[1]], 0.6);
+      // the stone underfoot (off the land there is no ground: a slab whose top is the floor) and a wall round the rim (you,
+      // and what comes out of the rift, stay on the stone)
+      const blocks = [world.addBlock({ pos: [RTD.origin[0], RTD.origin[1] - 0.5, RTD.origin[2]], size: [2 * R + 4, 1, 2 * R + 4], rot: [0, 0, 0] })];
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2, w = 2 * (R + 0.6) * Math.tan(Math.PI / 24) + 0.4;
+        blocks.push(world.addBlock({ pos: [RTD.origin[0] + Math.sin(a) * (R + 1.1), 3, RTD.origin[2] + Math.cos(a) * (R + 1.1)], size: [w, 6, 1], rot: [0, a * 180 / Math.PI, 0] }));
+      }
+      trialGround = { group, blocks, rift };
+      return trialGround;
+    }
+    let trialLook = false;
+    function setTrialLook(on) {
+      if (on === trialLook) return;
+      trialLook = on;
+      sky.visible = !on;
+      if (backdropMesh) backdropMesh.visible = !on;
+      for (const w of waterMeshes) w.visible = !on;
+      flies.visible = !on;
+      landPortals.visible = !on;
+      for (const g of gateParts) g.visible = !on;
+      if (on) {
+        const G = buildTrialGround();
+        scene.fog.color.setRGB(0.1, 0.05, 0.16); scene.fog.near = 34; scene.fog.far = 110;
+        scene.background = new THREE.Color(0.08, 0.04, 0.13);
+        hemi.color.copy(srgb([0.62, 0.5, 0.86])); hemi.groundColor.copy(srgb([0.2, 0.12, 0.3])); hemi.intensity = 0.8;
+        scene.add(G.group, torch, fireLight);
+        torch.intensity = 1.5; fireLight.intensity = 2.2;
+        torch.color.copy(srgb([0.9, 0.78, 1.0])); fireLight.color.copy(srgb([0.82, 0.46, 1.0]));
+        fireLight.position.set(RTD.origin[0] + RTD.rift[0], 5, RTD.origin[2] + RTD.rift[1] + 2);
+        motes.material.color.copy(srgb([0.85, 0.7, 1.0])); motes.material.opacity = 0.4;
+        camera.far = 130;
+      } else {
+        if (trialGround) scene.remove(trialGround.group);
+        scene.fog.color.copy(FOG_LAND.color); scene.fog.near = FOG_LAND.near; scene.fog.far = FOG_LAND.far;
+        scene.background = null;
+        hemi.color.copy(HEMI_LAND.sky); hemi.groundColor.copy(HEMI_LAND.ground); hemi.intensity = HEMI_LAND.intensity;
+        scene.remove(torch, fireLight);
+        motes.material.color.copy(srgb([1.0, 0.93, 0.72])); motes.material.opacity = 0.6;
+        camera.far = 1600;
+      }
+      camera.updateProjectionMatrix();
+    }
+    function gateFront(g) { return { x: g.pos[0] + Math.sin(g.yaw) * 3.2, z: g.pos[2] + Math.cos(g.yaw) * 3.2, yaw: g.yaw + Math.PI }; }
+    function startTrial(g, free = false) {
+      if (!RTD || trial || den.active || travelling) return false;
+      const L = trialLevel(), price = free ? 0 : TR.ticket(L);
+      if (inventory.coins < price) { toast(`A ticket costs ${price} coins: you have ${inventory.coins}.`); return false; }
+      inventory.coins -= price;
+      if (ride.on) dismount();
+      if (roadEvent) endRoadEvent();
+      if (task) endTask(false);
+      trialStats.tried++;
+      const lines = RTD.lines;
+      return travel('The Rift Trial', lines[trialStats.tried % lines.length], () => {
+        buildTrialGround();
+        setTrialLook(true);
+        trial = { run: new TR.TrialRun(L), level: L, gate: g, foes: [], t: 0, endT: 0, seen: -1 };
+        const a = trialAt(RTD.arrive[0], RTD.arrive[1], 0.1);
+        cw.respawnPoint = V.copy(a);
+        teleport([a.x, a.y, a.z], RTD.arrive_yaw);
+        handleCombatEvents();
+        logEvent('trial', `start at ${g.name}, level ${L}${free ? ' (Lab: free)' : `, ticket ${price}`}`);
+        setTimeout(() => toast(`The Rift Trial, level ${L}: five waves and the Gatebreaker in ${TR.clock(RTD.time)}. The rift opens in ${RTD.countdown} seconds.`), 1300);
+        afterInventory();
+      }, PORTAL_COLORS.raid);
+    }
+    // the foes of a wave, out of the rift and round the rim on its side
+    function spawnTrialWave(i) {
+      const E = trial, L = E.level, list = TR.waveFoes(i);
+      const pockets = {};
+      list.forEach((f, k) => {
+        const spread = (k - (list.length - 1) / 2) * 0.32, a = Math.PI + spread;            // (the rift's side)
+        const r = 12 + (k % 2) * 3.5, x = RTD.origin[0] + Math.sin(a) * r, z = RTD.origin[2] + Math.cos(a) * r;
+        let c;
+        if (f.beast) {
+          const pk = pockets[f.beast] || (pockets[f.beast] = { level: L, members: [], species: f.beast, pos: [RTD.origin[0], 0, RTD.origin[2]], r: RTD.r + 4, packState: { alert: true, dart: null, dartUntil: 0 } });
+          c = wilds.summon(pk, f.beast, [x, 0, z], playerCombat);
+        } else c = cw.spawn(f.enemy, [x, 0.05, z], { yaw: 0, leash: 60, despawn: true, level: L, hostileTo: playerCombat });
+        if (f.boss) C.makeChief(c, RTD.boss);
+        else if (f.elite) C.makeElite(c);
+        c.struck = true; c.trial = true;
+        E.foes.push(c);
+      });
+      handleCombatEvents();
+    }
+    function trialAlive() { return trial ? trial.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0).length : 0; }
+    function updateTrial(dt) {
+      if (!trial) return;
+      const E = trial;
+      E.t += dt;
+      if (trialGround) { trialGround.rift.children[0].rotation.z += dt * 0.6; trialGround.rift.children[2].scale.setScalar(1 + 0.08 * Math.sin(E.t * 2.4)); }
+      torch.position.set(player.position.x, player.position.y + 2.7, player.position.z);
+      if (travelling) return;
+      E.run.tick(dt, trialAlive(), playerCombat.dead);
+      for (const ev of E.run.events) {
+        if (ev.what === 'wave') {
+          spawnTrialWave(ev.wave);
+          if (ev.boss) { toast(`${RTD.boss.name} steps out of the rift!`); sound.shout(player.position); }
+          else toast(`Wave ${ev.wave + 1} of ${E.run.waves}: ${ev.name}.`);
+          sound.portal(true);
+        } else if (ev.what === 'break') {
+          const heal = Math.round(playerCombat.maxHealth * (ev.heal || 0));
+          if (heal > 0 && !playerCombat.dead) { playerCombat.health = Math.min(playerCombat.maxHealth, playerCombat.health + heal); floatText(player.position, `+${heal}`, 'heal', 2.2); }
+          toast(`Wave ${ev.wave} cleared. The rift stirs again in ${RTD.break} seconds.`);
+          E.foes = E.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0);
+        } else if (ev.what === 'won') winTrial(ev.used);
+        else if (ev.what === 'failed') {
+          for (const c of E.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) cw.remove(c);
+          E.foes = [];
+          if (ev.why === 'time') { toast('The rift closes: out of time. The arch behind you leads back.'); E.endT = 6; }
+          logEvent('trial', `failed (${ev.why}) at wave ${E.run.wave + 1}`);
+          saveGame();
+        }
+      }
+      E.run.events.length = 0;
+      // out of time: back after a moment; won: walk into the portal (or G there)
+      if (E.run.state === 'failed' && E.run.why === 'time' && (E.endT -= dt) <= 0) { leaveTrial(); return; }
+      const ex = trialAt(RTD.exit[0], RTD.exit[1]);
+      if (E.run.over && !playerCombat.dead && Math.hypot(player.position.x - ex.x, player.position.z - ex.z) < 1.3) leaveTrial();
+    }
+    function winTrial(used) {
+      const E = trial, L = E.level, P = TR.payOf(L, used);
+      const xp = Math.max(5, Math.round(PG.xp_to_next[Math.min(59, L) - 1] * P.xp / 5) * 5);
+      inventory.coins += P.coins;
+      if (!progress.atCap()) { progress.gain(xp); floatText(player.position, `+${xp} XP`, 'xp', 2.5); }
+      const opts = { cls: inventory.cls, il: INV.clampIl(L + 1), level: L, floor: P.floor };
+      const got = INV.rollLoot(RTD.table, cw.random, opts);
+      if (P.fast) got.items.push(...INV.rollLoot(RTD.table, cw.random, opts).items.filter((x) => { const it = CD.items[INV.idOf(x)]; return it && (it.kind === 'armour' || it.kind === 'weapon'); }).slice(0, 1));
+      const chest = pickups.addChest(trialAt(0, 0), Math.PI, got);
+      chest.trial = true;
+      trialStats.won++;
+      if (!trialStats.best || used < trialStats.best) trialStats.best = Math.round(used);
+      story.flags.add('trial_won');
+      sound.coin(); sound.quest(true);
+      toast(`Trial won in ${TR.clock(used)}${P.fast ? `, under ${TR.clock(RTD.par)}!` : '!'} +${P.coins} coins, +${xp} experience. A chest stands in the middle; the portal behind you leads back.`);
+      lootPop({ items: [], coins: P.coins }, 'The Rift Trial');
+      logEvent('trial', `won in ${Math.round(used)} s (+${P.coins} coins, +${xp} xp, ${got.items.length} things${P.fast ? ', fast' : ''})`);
+      afterInventory(); afterProgress(); saveGame();
+    }
+    // back through the arch: to the gate you came from (`instant`: no loading screen; `stay`: leave the player where they are)
+    function leaveTrial(instant = false, stay = false) {
+      const E = trial;
+      if (!E) return;
+      const swap = () => {
+        for (const c of E.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) cw.remove(c);
+        pickups.removeWhere((p) => p.trial);
+        trial = null;
+        setTrialLook(false);
+        handleCombatEvents();
+        if (!stay) {
+          const f = gateFront(E.gate);
+          teleport([f.x, world.groundY(f.x, f.z) + 0.1, f.z], f.yaw);
+        }
+        cw.respawnPoint = landRespawn(player.position);
+        if (!E.run.over) { E.run.fail('left'); logEvent('trial', 'left before the end'); }
+        saveGame();
+      };
+      if (instant) swap();
+      else travel(E.gate.name, E.run.state === 'won' ? 'The arch lets you out into daylight, the rift humming shut behind you.' : 'The arch lets you out. The rift keeps your ticket.', swap, PORTAL_COLORS.out);
+    }
+    function trialBanner() {
+      const s = trial.run.status();
+      if (s.state === 'countdown') return `<b>Rift Trial · level ${trial.level}</b> The rift opens in ${Math.ceil(s.timer)}…`;
+      if (s.state === 'wave') return `<b>${s.boss ? RTD.boss.name : `Wave ${s.wave}/${s.waves}`}</b> ${s.boss ? '' : s.name + ' · '}${trialAlive()} left · ${TR.clock(s.left)}`;
+      if (s.state === 'break') return `<b>Wave ${s.wave} done</b> Next in ${Math.ceil(s.timer)}… · ${TR.clock(s.left)}`;
+      if (s.state === 'won') return `<b>Won</b> in ${TR.clock(s.used)} · the portal behind you leads back`;
+      return `<b>${s.state === 'failed' && trial.run.why === 'time' ? 'Out of time' : 'Over'}</b> the arch leads back`;
+    }
+
+    // ---- the new kinds of quest: defend, hold, chase, rescue, at the quest's spot while you are on it
+    // (task: {qid, q, kind, sp, x, z, y, level, foes, people, props, state, t, wave, held, ...})
+    let taskLook = 0;
+    const TASK_SHOW = 100;                 // m: what is there (people, props, guards) is put out
+    const taskFoeIds = (foes) => (foes.faction ? ['cutthroat', 'archer', 'brute'].map((r) => foes.faction + '_' + r).filter((id) => CD.enemies[id]) : null);
+    const okGround = (x, z) => !frontier || (frontier.inside(x, z) && frontier.waterAt(x, z) === null && !frontier.deepSea(x, z));
+    function updateTasks(dt) {
+      if (task) { tickTask(dt); return; }
+      if ((taskLook -= dt) > 0) return;
+      taskLook = 0.5;
+      if (mode !== 'play' || den.active || trial || travelling || playerCombat.dead || !frontier || !TKD) return;
+      const p = player.position;
+      for (const [qid, q] of Object.entries(CD.quests)) {
+        if (!TR.TASK_KINDS.includes(q.goal.kind) || questLog.stage(qid) !== 'active') continue;
+        const sp = WD.questSpot(q.goal.spot);
+        if (!sp) continue;
+        const d = Math.hypot(sp.pos[0] - p.x, sp.pos[2] - p.z), show = q.goal.kind === 'rescue' ? TKD.rescue.start : TASK_SHOW;
+        if (d > show) continue;
+        if ((taskRest.get(qid) || 0) > cw.time) continue;            // (a thief who got away, a captive moved: back in a while)
+        startTask(qid);
+        return;
+      }
+    }
+    const taskRest = new Map();           // qid -> when it may start again
+    function taskPerson(id, who, x, z, yaw) {
+      if (areaPeople.has(id)) removePerson(id);
+      addPerson({ id, role: 'task', place: null, base: who.base, skin: who.skin || 0, wear: who.wear || {}, pos: [x, world.groundY(x, z) + 0.05, z], yaw });
+      return areaPeople.get(id);
+    }
+    function startTask(qid) {
+      const q = CD.quests[qid], g = q.goal, sp = WD.questSpot(g.spot), a = WD.AREAS.find((x) => x.id === g.area);
+      const L = INV.clampIl(a && a.levels ? Math.max(a.levels[0], Math.min(a.levels[1], progress.level)) : progress.level);
+      const x = sp.pos[0], z = sp.pos[2], y = world.groundY(x, z), yaw = sp.yaw || 0;
+      const T = task = { qid, q, kind: g.kind, sp, x, z, y, yaw, level: L, foes: [], people: [], props: [], state: 'wait', t: 0, wave: 0, held: 0, clock: 0, due: 0, tracked: atlas.tracked };
+      // what stands there
+      for (const [id, dx, dz, deg] of g.props || []) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), px = x + dx * c + dz * s, pz = z - dx * s + dz * c;
+        const m = id === 'wagon' ? new THREE.Mesh(roadGeo('wagon'), envMaterial) : new THREE.Mesh(shapeOf(id).geo, materialOf(id, shapeOf(id).tpl));
+        m.position.set(px, world.groundY(px, pz), pz); m.rotation.y = yaw + (deg || 0) * Math.PI / 180; m.castShadow = true;
+        scene.add(m); T.props.push(m);
+        if (g.fire && id === 'brazier') {
+          const f = new THREE.Mesh(shapeOf('flame').geo, fireMaterial); f.position.set(px, m.position.y + 1.05, pz); f.scale.setScalar(1.3); scene.add(f); T.props.push(f);
+          const glow = glowSprite([1.0, 0.6, 0.25], 3.6); glow.position.set(px, m.position.y + 1.8, pz); scene.add(glow); T.props.push(glow);
+        }
+      }
+      if (g.kind === 'hold') {                // the ring you stand in
+        const ring = new THREE.Mesh(new THREE.RingGeometry(TKD.hold.r - 0.35, TKD.hold.r, 48), new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.78, 0.3]), transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.12, z); ring.name = 'task-ring';
+        scene.add(ring); T.props.push(ring); T.ring = ring;
+      }
+      if (g.person) {
+        const id = 'event_task_' + g.kind, off = g.kind === 'defend' ? 1.6 : 0;
+        const actor = taskPerson(id, g.person, x + Math.sin(yaw) * off, z + Math.cos(yaw) * off, yaw);
+        T.people.push(id);
+        if (g.kind === 'chase' && actor) { actor.ch.def = Object.assign({}, actor.ch.def, { sprint_speed: TKD.chase.speed, acceleration: 30 }); actor.ch.controller = thiefController(T); }
+        if (g.kind === 'rescue' && actor) actor.ch.controller = { updateIntent: (ch) => { ch.setMoveInput(V.make(), false); } };
+      }
+      if (g.kind === 'rescue') {                // the clock from now (the guards come out as you come near)
+        T.state = 'clock'; T.clock = TKD.rescue.time;
+        toast(`${g.label}: you have ${TR.clock(TKD.rescue.time)}.`);
+      }
+      atlas.track('quest:' + qid);
+      renderTracker();
+      logEvent('task', `${g.kind}: ${qid} (level ${L})`);
+    }
+    // `n` foes of the quest's kind round the spot, `r0`-`r1` m out; `hunt`: straight at you (else they wait, a rescue's guards)
+    function taskFoes(n, r0, r1, hunt = true) {
+      const T = task, g = T.q.goal, ids = taskFoeIds(g.foes), L = T.level;
+      let pocket = null;
+      for (let k = 0; k < n; k++) {
+        let x = T.x, z = T.z;
+        for (let tries = 0; tries < 8; tries++) {
+          const a = cw.random() * Math.PI * 2, r = r0 + cw.random() * (r1 - r0);
+          x = T.x + Math.sin(a) * r; z = T.z + Math.cos(a) * r;
+          if (okGround(x, z)) break;
+        }
+        let c;
+        if (ids) {
+          c = cw.spawn(ids[k % ids.length], [x, world.groundY(x, z) + 0.05, z], { yaw: Math.atan2(T.x - x, T.z - z), leash: hunt ? 60 : 30, despawn: true, level: L, hostileTo: hunt ? playerCombat : undefined });
+        } else {
+          pocket = pocket || { level: L, members: [], species: g.foes.species, pos: [T.x, T.y, T.z], r: 12, packState: { alert: hunt, dart: null, dartUntil: 0 } };
+          c = wilds.summon(pocket, g.foes.species, [x, 0, z], playerCombat);
+        }
+        if (hunt) c.struck = true;
+        if (k === 0 && T.kind === 'rescue') C.makeElite(c);
+        c.task = true; T.foes.push(c);
+      }
+      handleCombatEvents();
+    }
+    const taskAlive = () => (task ? task.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0) : []);
+    // the thief: off and away from you, round water and walls, tiring; stands still before and after
+    function thiefController(T) {
+      return {
+        updateIntent: (ch) => {
+          if (T.state !== 'run') { ch.setMoveInput(V.make(), false); return; }
+          const p = player.position;
+          const ok = (dx, dz) => {
+            if (!okGround(ch.position.x + dx * 5, ch.position.z + dz * 5)) return false;
+            const px = ch.position.x + dx * 1.6, pz = ch.position.z + dz * 1.6, c = V.make(px, world.groundY(px, pz) + 0.9, pz);
+            return !world.nearbyBlocks(px, pz, 1.2).some((b) => b.sphereHit(c, 0.55));
+          };
+          const dir = TR.fleeDir(ch.position.x, ch.position.z, p.x, p.z, ok);
+          ch.speedScale = TR.thiefSpeed(T.t) / TKD.chase.speed;
+          ch.setMoveInput(dir ? V.make(dir[0], 0, dir[1]) : V.make(), true);
+        },
+      };
+    }
+    function tickTask(dt) {
+      const T = task, g = T.q.goal, p = player.position, d = Math.hypot(p.x - T.x, p.z - T.z);
+      T.t += dt;
+      if (questLog.stage(T.qid) !== 'active' && T.state !== 'done') { endTask(false); return; }        // (handed in, given up)
+      if (T.state === 'done') { if ((T.endT -= dt) <= 0 || d > TASK_SHOW + 40) endTask(false); return; }
+      if (playerCombat.dead) { failTask('fell'); return; }
+      if (den.active || trial) { endTask(false); return; }
+      const far = T.kind === 'chase' ? null : T.kind === 'rescue' ? TKD.rescue.start + 30 : T.state === 'wait' ? TASK_SHOW + 30 : TKD.away;
+      if (far && d > far) { if (T.state === 'wait') endTask(false); else failTask('away'); return; }
+      if (T.kind === 'defend') {
+        if (T.state === 'wait' && d < TKD.start) { T.state = 'wave'; taskFoes(TR.defendWave(0), TKD.defend.from - 4, TKD.defend.from + 4); toast(`${g.label}: here they come! Wave 1 of ${g.count}.`); taskSay('come'); }
+        else if (T.state === 'wave' && !taskAlive().length) {
+          T.wave++;
+          questLog.progressTo(T.qid, T.wave);
+          if (T.wave >= g.count) { winTask(); return; }
+          T.state = 'break'; T.due = TKD.defend.break;
+          afterQuest();
+        } else if (T.state === 'break' && (T.due -= dt) <= 0) {
+          T.state = 'wave'; taskFoes(TR.defendWave(T.wave), TKD.defend.from - 4, TKD.defend.from + 4);
+          toast(`Wave ${T.wave + 1} of ${g.count}!`); taskSay('come');
+        }
+      } else if (T.kind === 'hold') {
+        if (T.state === 'wait' && d < TKD.start) { T.state = 'hold'; T.t = 0; toast(`${g.label}: stand in the ring. ${g.count} seconds.`); }
+        if (T.state === 'hold') {
+          const inside = d < TKD.hold.r;
+          T.held = TR.holdStep(T.held, dt, inside, g.count);
+          if (T.ring) T.ring.material.opacity = inside ? 0.55 + 0.25 * Math.sin(T.t * 6) : 0.3;
+          const due = TR.holdDue(T.t);
+          if (due > T.due) { T.due = due; const [a, b] = TKD.hold.group; taskFoes(a + Math.floor(cw.random() * (b - a + 1)), TKD.hold.from - 4, TKD.hold.from + 4); }
+          const s = Math.floor(T.held);
+          if (s !== questLog.count(T.qid)) { questLog.progressTo(T.qid, s, true); renderTracker(); }
+          if (s >= g.count) { winTask(); return; }
+          if (!inside && (T.warnAt || 0) < cw.time) { T.warnAt = cw.time + 6; note('Back into the ring!'); }
+        }
+      } else if (T.kind === 'chase') {
+        const a = areaPeople.get('event_task_chase');
+        if (!a) { endTask(false); return; }
+        const tp = a.ch.position, dt2 = Math.hypot(p.x - tp.x, p.z - tp.z);
+        if (T.state === 'wait') {
+          if (dt2 < TKD.chase.bolt) { T.state = 'run'; T.t = 0; toast(`${g.label}: after them!`); bubble(a, ['Not today!', 'Catch me if you can!', 'You’ll never get it back!'][Math.floor(cw.random() * 3)]); }
+          else if (d > TASK_SHOW + 30) { endTask(false); return; }
+        } else if (T.state === 'run') {
+          if (dt2 < TKD.chase.catch) {
+            T.state = 'caught';
+            questLog.progressTo(T.qid, 1);
+            if (T.q.talk.caught) bubble(a, T.q.talk.caught);
+            toast(`You caught them: ${g.item}. Take it back to ${QUEST_GIVERS[T.q.giver].name}.`);
+            sound.coin();
+            T.state = 'done'; T.endT = 6;
+            afterQuest();
+            return;
+          }
+          if (dt2 > TKD.chase.escape) { failTask('escaped'); return; }
+        }
+      } else if (T.kind === 'rescue') {
+        T.clock -= dt;
+        if (!T.guarded && d < 60) {
+          T.guarded = true;
+          taskFoes(TKD.rescue.guards[0] + Math.floor(cw.random() * (TKD.rescue.guards[1] - TKD.rescue.guards[0] + 1)), 3.5, 5.5, false);
+        }
+        const alive = taskAlive();
+        if (alive.length && (d < 30 || alive.some((c) => c.health < c.maxHealth))) for (const c of alive) if (c.state !== 'hostile') { cw.becomeHostile(c, playerCombat); c.struck = true; }
+        if (T.clock <= 0) { failTask('late'); return; }
+        if ((T.tick = (T.tick || 0) + dt) >= 1) { T.tick = 0; renderTracker(); }
+      }
+    }
+    // say something (a defender as the foes come)
+    function taskSay(what) {
+      const a = task && areaPeople.get('event_task_' + task.kind);
+      if (!a) return;
+      const L = { come: ['Here they come!', 'Behind you!', 'More of them!', 'Hold them!'] }[what];
+      if (L) bubble(a, L[Math.floor(cw.random() * L.length)]);
+    }
+    function freeCaptive() {
+      const T = task;
+      if (!T || T.kind !== 'rescue' || T.state !== 'clock' || !T.guarded || taskAlive().length) return;
+      const a = areaPeople.get('event_task_rescue');
+      questLog.progressTo(T.qid, 1);
+      if (a && T.q.talk.freed) bubble(a, T.q.talk.freed);
+      sound.quest(false);
+      T.state = 'done'; T.endT = 5;
+      afterQuest();
+    }
+    function winTask() {
+      const T = task;
+      T.state = 'done'; T.endT = 8;
+      sound.quest(false);
+      if (T.ring) T.ring.material.opacity = 0.15;
+      afterQuest();
+      logEvent('task', `${T.kind}: ${T.qid} done`);
+    }
+    function failTask(why) {
+      const T = task, g = T.q.goal;
+      questLog.restart(T.qid);
+      const say = { fell: `${g.label}: you fell. Go back and try again.`, away: `${g.label}: you left. Go back to try again.`,
+        escaped: `${g.label}: they got away. They will slink back to where they were in a while.`, late: T.q.talk.late || `${g.label}: too late. Go back and try again.` }[why];
+      toast(say);
+      if (why === 'escaped' || why === 'late') taskRest.set(T.qid, cw.time + (why === 'late' ? TKD.rescue.back_after : TKD.chase.back_after));
+      logEvent('task', `${T.kind}: ${T.qid} failed (${why})`);
+      endTask(true);
+      renderTracker();
+    }
+    // take it all away (`foes`: their foes too, unless they are fighting you)
+    function endTask(foes = true) {
+      const T = task;
+      if (!T) return;
+      for (const o of T.props) { scene.remove(o); if (o.name === 'task-ring') { o.geometry.dispose(); o.material.dispose(); } }
+      for (const id of T.people) removePerson(id);
+      if (foes) for (const c of T.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) cw.remove(c);
+      task = null;
+      renderTracker();
+    }
+    function taskBanner() {
+      const T = task, g = T.q.goal;
+      if (T.kind === 'defend' && T.state !== 'wait' && T.state !== 'done') return `<b>${g.label}</b> wave ${Math.min(g.count, T.wave + 1)}/${g.count}${T.state === 'break' ? ` · next in ${Math.ceil(T.due)}…` : ` · ${taskAlive().length} left`}`;
+      if (T.kind === 'hold' && T.state === 'hold') return `<b>${g.label}</b> ${Math.floor(T.held)} / ${g.count} s${Math.hypot(player.position.x - T.x, player.position.z - T.z) < TKD.hold.r ? '' : ' · back into the ring!'}`;
+      if (T.kind === 'chase' && T.state === 'run') { const a = areaPeople.get('event_task_chase'); return a ? `<b>${g.label}</b> ${Math.round(Math.hypot(player.position.x - a.ch.position.x, player.position.z - a.ch.position.z))} m ahead` : ''; }
+      if (T.kind === 'rescue' && T.state === 'clock') return `<b>${g.label}</b> ${TR.clock(T.clock)} left${!T.guarded ? '' : taskAlive().length ? ` · ${taskAlive().length} guards` : ' · free them (G)'}`;
+      return '';
+    }
+
+    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateChapters, updateRoadEvents, updateTrial, updateTasks, updateFloaters, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -10338,6 +10986,35 @@ varying vec3 vDetailPos;
         chapterTick: () => { chapterClock = 0; updateChapters(0.016); return EVT.CHAPTERS.filter((c) => story.flags.has('chapter:' + c.area)).map((c) => c.area); },
         visitArea: (area) => { atlas.areas.add(area); return atlas.areas.has(area); },
         problemsLog: () => problems.map((p) => `${p.part}: ${p.msg}`),
+        // (round 36) Rift Trials and the new kinds of quest
+        gates: () => ({ gates: GATES.map((g) => ({ id: g.id, place: g.place, x: g.pos[0], z: g.pos[2] })), meshes: gateParts.length, near: (gateNear(player.position) || {}).gate ? gateNear(player.position).gate.id : null }),
+        gateFront: (i = 0) => gateFront(GATES[i]),
+        reachKind: () => (inReach ? inReach.kind : null),
+        startTrial: (free = true) => { const n = gateNear(player.position, 400); return startTrial(n ? n.gate : GATES[0], free); },
+        trialState: () => (trial ? Object.assign(trial.run.status(), { level: trial.level, over: trial.run.over, why: trial.run.why, gate: trial.gate.id, alive: trialAlive(),
+          foes: trial.foes.map((c) => ({ id: c.id, dead: !!c.dead, chief: !!c.chief, name: c.name, level: c.level || 0 })), look: trialLook,
+          inside: Math.hypot(player.position.x - RTD.origin[0], player.position.z - RTD.origin[2]) < RTD.r + 2 }) : null),
+        trialStats: () => Object.assign({}, trialStats),
+        killTrialFoes: () => { let n = 0; if (trial) for (const c of trial.foes) if (!c.dead && cw.combatants.indexOf(c) >= 0) { cw.dealDamage(playerCombat, c, c.health + 10, { roll: false }); n++; } handleCombatEvents(); return n; },
+        trialClock: (s) => { if (trial) trial.run.left = s; return !!trial; },
+        toTrialExit: () => { if (!trial) return false; const ex = trialAt(RTD.exit[0], RTD.exit[1] - 0.2); teleport([ex.x, 0.1, ex.z], 0); return true; },
+        trialChest: () => pickups.items.filter((p) => p.trial).map((p) => ({ open: p.open, n: p.items.length, items: p.items.map((x) => ({ id: INV.idOf(x), r: (INV.modOf(x) || {}).r || 'grey', il: x.il || 0 })) })),
+        leaveTrial: () => { leaveTrial(true); return !trial; },
+        takeTask: (qid) => labTakeTask(qid),
+        taskState: () => {
+          if (!task) return null;
+          const T = task, p = player.position, a = areaPeople.get('event_task_' + T.kind);
+          return { qid: T.qid, kind: T.kind, state: T.state, wave: T.wave, held: +T.held.toFixed(1), clock: +T.clock.toFixed(1), guarded: !!T.guarded, alive: taskAlive().length, foes: T.foes.length,
+            people: T.people.filter((id) => areaPeople.has(id)), props: T.props.length, d: +Math.hypot(p.x - T.x, p.z - T.z).toFixed(1), x: T.x, z: T.z,
+            person: a ? { x: +a.ch.position.x.toFixed(1), z: +a.ch.position.z.toFixed(1), d: +Math.hypot(p.x - a.ch.position.x, p.z - a.ch.position.z).toFixed(1) } : null };
+        },
+        killTaskFoes: () => { let n = 0; for (const c of taskAlive()) { cw.dealDamage(playerCombat, c, c.health + 10, { roll: false }); n++; } handleCombatEvents(); return n; },
+        taskClock: (s) => { if (task) task.clock = s; return !!task; },
+        taskHeld: (s) => { if (task) task.held = s; return !!task; },
+        coins: (n = null) => { if (n !== null) { inventory.coins = n; afterInventory(); } return inventory.coins; },
+        finishTask: () => labFinishTask(),
+        questState: (qid) => ({ stage: questLog.stage(qid), count: questLog.count(qid), total: CD.quests[qid].goal.count }),
+        topBanner: () => { const b = $('arena-banner'); return b.hidden ? '' : b.textContent; },
         bannerText: () => ({ kicker: document.querySelector('#quest-banner .qb-kicker').textContent, name: $('qb-name').textContent, shown: !$('quest-banner').hidden }),
         // (round 32) morale, persuasion, fields, the HUD, loot and balance
         morale: () => ({ value: story.meter, lean: story.leaning(), ring: $('morale-ring').getAttribute('class'), arc: $('morale-arc').getAttribute('d'), title: $('me-face').title }),

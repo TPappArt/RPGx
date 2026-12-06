@@ -815,7 +815,7 @@
       if (!isGear(id)) return id;
       let r;
       if (e.rarity) r = e.rarity;
-      else if (RR) r = rollRarity(random, opts.il || opts.level || 0, t.boss ? (RR.floor.boss || 'blue') : 'grey');     // (round 34: the dice)
+      else if (RR) r = rollRarity(random, opts.il || opts.level || 0, opts.floor || (t.boss ? (RR.floor.boss || 'blue') : 'grey'));     // (round 34: the dice; round 36: a floor of the caller's, the Rift Trial's chest)
       else {
         r = t.boss ? 'blue' : (random() < green ? 'green' : 'grey');
         if (itemOf(id).kind === 'weapon' && random() < (UP.epic[tier] || 0)) r = 'purple';

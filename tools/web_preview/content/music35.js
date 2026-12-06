@@ -273,6 +273,21 @@ themes.shade = {     // the Shade at the rift's bottom: low voices, the slow dru
     drums: { vol: 0.085, taiko: 'X.....x...X.....', timp: '............xxxx', swell: '...x...x...x...x', crash: 'x.......x.......' },
   },
 };
+// (round 36) the Rift Trial: a race against the rift's clock, driving low strings and voices over the great drums
+themes.trial = {
+  name: 'The Rift Trial', bpm: 132, root: 'A2', mode: 'phrygian', meter: 4, gain: 1, stinger: true, fade_in: 0.5,
+  chords: [1, 2, 1, 7, 1, 2, 4, 5, 6, 2, 1, 7, 6, 7, 2, 1],
+  layers: {
+    ostinato: { vol: 0.05, octave: 1, pattern: '0.00.00.0.00.00.' },
+    strings: { vol: 0.03, octave: 0, low: 0.75 },
+    choir: { vol: 0.03, octave: 1, bars: SECOND },
+    brass: { vol: 0.04, octave: 0, pattern: 'c-------c---c---', bars: '..xx..xx..xxxxxx' },
+    lead: { vol: 0.055, octave: 1, voice: 'horn', density: 0.55, bars: FIRST },
+    lead2: { vol: 0.045, octave: 1, voice: 'brass', density: 0.6, bars: SECOND },
+    bass: { vol: 0.06, octave: 0, pattern: '0.0.0.0.0.0.0.00' },
+    drums: { vol: 0.08, taiko: 'X...x.x.X...x.x.', snare: '....x.......x.rx', timp: '..............xx', swell: '.......x.......x', crash: 'x.......x.......' },
+  },
+};
 // ------------------------------------------------------------------ dungeons by kind
 const den = (name, root, mode, bpm, extra) => Object.assign({ name, bpm, root, mode, meter: 4, gain: 1, chords: prog('danger', mode) }, extra);
 themes.dungeon_den = den('A den', 'A2', 'phrygian', 70, { layers: {   // beasts' caves: low drone, far drums, drips
@@ -307,7 +322,7 @@ const dungeons = {};
 for (const id of Object.keys(D.dungeons)) if (!D.dungeons[id].raid) dungeons[id] = DUNGEON_KIND[id] || 'dungeon_crypt';
 // each piece's loudness, evened out (measured by rendering each one: out in the land and in town about the same, danger a
 // little under, a fight and the bosses over; none near clipping)
-const GAINS = {"dig_country": 1.34, "dig_country_town": 1.75, "dig_country_danger": 1.16, "dig_country_combat": 1.18, "hollow_vale": 1.25, "hollow_vale_town": 1.87, "hollow_vale_danger": 1.19, "hollow_vale_combat": 1.16, "reedmere": 1.25, "reedmere_town": 1.84, "reedmere_danger": 1.13, "reedmere_combat": 1.1, "thornwood": 1.51, "thornwood_town": 2.03, "thornwood_danger": 1.26, "thornwood_combat": 1.17, "ochre_wastes": 1.2, "ochre_wastes_town": 1.91, "ochre_wastes_danger": 1.27, "ochre_wastes_combat": 1.16, "greyspine": 1.46, "greyspine_town": 1.87, "greyspine_danger": 1.22, "greyspine_combat": 1.15, "drowned_coast": 1.4, "drowned_coast_town": 1.8, "drowned_coast_danger": 1.15, "drowned_coast_combat": 1.15, "bellkite_crags": 1.52, "bellkite_crags_town": 1.88, "bellkite_crags_danger": 1.26, "bellkite_crags_combat": 1.24, "sunken_sands": 1.3, "sunken_sands_town": 1.76, "sunken_sands_danger": 1.19, "sunken_sands_combat": 1.1, "the_greening": 1.48, "the_greening_town": 1.77, "the_greening_danger": 1.29, "the_greening_combat": 1.13, "ashen_marches": 1.5, "ashen_marches_town": 1.79, "ashen_marches_danger": 1.25, "ashen_marches_combat": 1.24, "shattered_reach": 1.13, "shattered_reach_town": 2.09, "shattered_reach_danger": 1.2, "shattered_reach_combat": 1.21, "menu": 1.56, "boss": 0.98, "boss_world": 1.09, "raid": 1.28, "shade": 1.09, "dungeon_den": 1.44, "dungeon_crypt": 1.4, "dungeon_forge": 1.1, "dungeon_grotto": 1.48};
+const GAINS = {"dig_country": 1.34, "dig_country_town": 1.75, "dig_country_danger": 1.16, "dig_country_combat": 1.18, "hollow_vale": 1.25, "hollow_vale_town": 1.87, "hollow_vale_danger": 1.19, "hollow_vale_combat": 1.16, "reedmere": 1.25, "reedmere_town": 1.84, "reedmere_danger": 1.13, "reedmere_combat": 1.1, "thornwood": 1.51, "thornwood_town": 2.03, "thornwood_danger": 1.26, "thornwood_combat": 1.17, "ochre_wastes": 1.2, "ochre_wastes_town": 1.91, "ochre_wastes_danger": 1.27, "ochre_wastes_combat": 1.16, "greyspine": 1.46, "greyspine_town": 1.87, "greyspine_danger": 1.22, "greyspine_combat": 1.15, "drowned_coast": 1.4, "drowned_coast_town": 1.8, "drowned_coast_danger": 1.15, "drowned_coast_combat": 1.15, "bellkite_crags": 1.52, "bellkite_crags_town": 1.88, "bellkite_crags_danger": 1.26, "bellkite_crags_combat": 1.24, "sunken_sands": 1.3, "sunken_sands_town": 1.76, "sunken_sands_danger": 1.19, "sunken_sands_combat": 1.1, "the_greening": 1.48, "the_greening_town": 1.77, "the_greening_danger": 1.29, "the_greening_combat": 1.13, "ashen_marches": 1.5, "ashen_marches_town": 1.79, "ashen_marches_danger": 1.25, "ashen_marches_combat": 1.24, "shattered_reach": 1.13, "shattered_reach_town": 2.09, "shattered_reach_danger": 1.2, "shattered_reach_combat": 1.21, "menu": 1.56, "boss": 0.98, "boss_world": 1.09, "raid": 1.28, "shade": 1.09, "dungeon_den": 1.44, "dungeon_crypt": 1.4, "dungeon_forge": 1.1, "dungeon_grotto": 1.48, "trial": 1.1};
 for (const [k, v] of Object.entries(GAINS)) if (themes[k]) themes[k].gain = v;
 // (the old names, for anything that asks for them: the start's pieces)
 themes.home = themes.dig_country; themes.town = themes.dig_country_town; themes.danger = themes.dig_country_danger;

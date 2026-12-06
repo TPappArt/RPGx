@@ -411,6 +411,42 @@ individual audios. Think lotr meets pirates of the caraibean ... make epic audio
 - Lab → Travel → Music: every piece in a list; Play it (holds it wherever you are), Back to where you are, What plays here.
   Tests `tests/music35.js`, `check_round35.py` (also renders four pieces in the page). The app is version 40.
 
+## Round 36 (2026-12-06): Rift Trials; quests to defend, hold, chase and rescue
+Owner (2026-12-06): "continue": the last part of round 28's plan, which the owner said yes to ("Fewer 'defeat 10'
+quests ... New kinds of quest: defend a camp from waves; hold a point; chase a thief; a timed rescue. Rift Trials ... a
+ticket bought with gold opens a timed event at your level: waves, then a boss, with item-level loot ... the repeatable
+fight in place of the arena's 20-minute wait").
+- **Rift gates** (`content/r36.js`, `world.rift_gates`): a stone arch with the rift inside, by the notice board in
+  Millford, Tidemark and Brightwater (the game has two capitals; Millford so the trial is there from the start). G: the
+  trial at your level, its ticket (30 + 6 coins a level: 102 at 12, 150 at 20, 390 at 60), what it pays, your record.
+- **The Rift Trial** (`trials.js` TrialRun, `app.js`): the ticket takes you (a loading screen) to a round stone floor out
+  in the rift, far off the land like the dungeons, with its own violet look and its own music. 8 seconds, then five
+  waves out of the rift: void hounds; rift stalkers and hollow casters; the Riftsworn (a brute elite); maw horrors and
+  hounds; the Gatebreaker (a rift behemoth as a chief) with two hounds. 6 s between waves (a quarter of your health
+  back); the clock gives 5 minutes from the first wave. Win: 60 + 15 coins a level (360 at 20), 12% of a level's
+  experience and a chest in the middle: a piece of armour of your sets and a weapon of your path, green at the least, at
+  the trial's item level (your level + 1); under 3 minutes half as much again, more experience and a third piece, blue at
+  the least. The arch's twin behind where you arrive takes you back to the gate. Fall, run out of time or step out: the
+  ticket is spent. No wait between trials: the ticket is the price. A save made in a trial puts you by its gate.
+- **New kinds of quest** (`quest_tasks`; `quests.js` progressTo / restart; `app.js`): 16 of the 86 "put down N" quests
+  became four of each, with their own words, each at its own spot (open, dry, flat ground 120-500 m from whoever asks,
+  out of towns, camps and hostile ground):
+  - *defend*: someone stands by their pens, wells, field or wagon; walk up (32 m) and three waves come (3, 4, 5): Hounds
+    at the Pens, Raiders at the Wells, Diggers in the Fields, Horns on the Road;
+  - *hold*: a ring round a beacon, a survey stone, a cairn, a line marker: a minute inside it (outside it drains), 2-3
+    foes every 14 s: The True Light, A Line on the Map, The Cairn on the Moor, Hold the Line;
+  - *chase*: a thief by their stash bolts when you come within 16 m, faster than you run, slower than you sprint, tiring
+    after 14 s; catch them (2.4 m); 60 m ahead and they are gone (back in 10 s): The Sandscar Runner, The Ledger,
+    Thieves of Water, The Water-Charts;
+  - *rescue*: the clock starts 110 m off (2:30); guards round the captive (3-4, a leader); put them down, G frees them;
+    too late and they are moved (back in 12 s, try again): Taken in the Reeds, Turned Out, Not Gone, Lights on the
+    Rocks, Grey Hunters.
+  Leave (80 m) or fall and it starts again; a loaded game starts it afresh. The bar at the top says how it stands (the
+  wave, the seconds held, how far ahead the thief is, the rescue's clock); the quest list shows the clock too.
+- Lab → Travel → Rift Trials and new kinds of quest: Go to Millford's rift gate, Start a trial (free ticket), Win this
+  wave, To the Gatebreaker; each new quest: Take it and go there, Finish it. Tests `tests/round36.js`,
+  `check_round36.py`. The app is version 41.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -422,7 +458,7 @@ individual audios. Think lotr meets pirates of the caraibean ... make epic audio
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -432,6 +468,8 @@ individual audios. Think lotr meets pirates of the caraibean ... make epic audio
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 36: Lab → Travel → Rift Trials and new kinds of quest: Go to Millford's rift gate, G, buy a
+   ticket (or Start a trial, free), fight the five waves; then each kind of quest (Take it and go there, walk up).
 0. Owner playtest of round 35: Lab → Travel → Music → play a few pieces; then walk from a town out into the land, into
    ground above your level (Lab → Travel → Waystones → Remember every waystone, then Greyspine's, and walk out of its
    town), start a fight, enter a dungeon: the music follows.
@@ -452,8 +490,8 @@ individual audios. Think lotr meets pirates of the caraibean ... make epic audio
    abilities on the phone.
 0. Owner playtest of round 31: Lab → Travel → Traders, temper, building, cooking and homes (the market's badges, a calm
    herd, the build bar's tabs and a two-storey house, cooking at your fire, falling with a home).
-0. Next to build: Rift Trials, new kinds of quest (defend a camp, hold a point, chase a thief); more combat (combos, a
-   parry, foes that ask for different answers) if the owner wants it.
+0. Next to build: more combat (combos, a parry, foes that ask for different answers) if the owner wants it; more of the
+   "put down N" quests (70 left) as the new kinds.
 0. Owner playtest of round 28a: walk into another region (the plate); on the phone sideways take a few quests and open
    the menu and the bag; a landmark ring (pillars now); the bag's details; leave a dungeon through its portal.
 0. Owner playtest of round 27c: on the phone, walk with one thumb and tap a potion with the other; Menu → Travel →

@@ -1854,6 +1854,19 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>Rift Trials and new kinds of quest (round 36)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab36-gate" title="To the rift gate by Millford's notice board (G there: a ticket for a trial at your level)">Go to Millford's rift gate</button>
+        <button class="pick" type="button" id="lab36-trial" title="A Rift Trial at your level now, the ticket on the Lab">Start a trial (free ticket)</button>
+        <button class="pick" type="button" id="lab36-wave" title="In a trial: this wave's foes fall at once">Win this wave</button>
+        <button class="pick" type="button" id="lab36-boss" title="In a trial: on to the last wave, the Gatebreaker">To the Gatebreaker</button>
+      </div>
+      <div class="chips">
+        <select id="lab36-quest" aria-label="A quest of the new kinds" title="The 16 quests that became defend, hold, chase and rescue"></select>
+        <button class="pick" type="button" id="lab36-take" title="Take the quest picked (whatever it needs first) and stand a little way from where it happens">Take it and go there</button>
+        <button class="pick" type="button" id="lab36-done" title="The quest under way here is done at once (go back to whoever gave it)">Finish it</button>
+      </div>
+      <div class="lab-out" id="lab36-out" hidden></div>
       <h3>Music (round 35)</h3>
       <div class="chips">
         <select id="lab35-pick" aria-label="A piece of music" title="Every piece: each region out in the land, in town, in danger and in a fight; the dungeons, bosses, the raid, the menu"></select>
@@ -2324,6 +2337,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 <script src="world.js"></script>
 <script src="story.js"></script>
 <script src="events.js"></script>
+<script src="trials.js"></script>
 <script src="music.js"></script>
 <script src="build.js"></script>
 <script src="frontier.js"></script>
