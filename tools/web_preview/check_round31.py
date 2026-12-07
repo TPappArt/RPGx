@@ -59,7 +59,7 @@ async def run():
         await lab(page, 'lab31-kit', 400)
         await page.keyboard.press('KeyB'); await page.wait_for_timeout(500)
         tabs = await R("window.__rpgx.buildTabs()")
-        check(len(tabs['tabs']) == 3 and tabs['open'] in ('wood', 'stone', 'misc') and len(tabs['pieces']) >= 8, f"the build bar: Wood, Stone, Misc down the side ({tabs['tabs']}; {tabs['pieces'][:4]}...)")
+        check(len(tabs['tabs']) >= 3 and tabs['open'] in ('wood', 'stone', 'misc', 'metal', 'home') and len(tabs['pieces']) >= 8, f"the build bar: Wood, Stone, Misc down the side ({tabs['tabs']}; {tabs['pieces'][:4]}...)")
         await page.keyboard.press('KeyR'); await page.wait_for_timeout(300)
         tabs2 = await R("window.__rpgx.buildTabs()")
         check(tabs2['open'] != tabs['open'] and tabs2['pieces'] != tabs['pieces'], f"R opens the next kind ({tabs['open']} -> {tabs2['open']}: {tabs2['pieces'][:3]})")
@@ -140,7 +140,7 @@ async def run():
               const tabs = [...document.querySelectorAll('#build-tabs .btab')].map(R), bar = R(document.getElementById('buildbar')), pcs = [...document.querySelectorAll('#build-pieces .bp')].map(R);
               const inside = (o) => o.l >= -0.5 && o.t >= -0.5 && o.r <= innerWidth + 0.5 && o.b <= innerHeight + 0.5;
               return { n: tabs.length, tabsIn: tabs.every(inside), barIn: inside(bar), pcs: pcs.length, firstIn: !!pcs.length && inside(pcs[0]) }; })()""")
-            check(g['n'] == 3 and g['tabsIn'] and g['barIn'] and g['pcs'] >= 8 and g['firstIn'], f'{name}: the build bar with its three tabs on the screen ({g})')
+            check(g['n'] >= 3 and g['tabsIn'] and g['barIn'] and g['pcs'] >= 8 and g['firstIn'], f'{name}: the build bar with its three tabs on the screen ({g})')
             await page.evaluate("document.querySelectorAll('#build-tabs .btab')[2].click()"); await page.wait_for_timeout(300)
             await page.screenshot(path=str(OUT / f'{name}_build.png'))
             check(not errs, f'{name}: no page errors ({errs[:2]})')

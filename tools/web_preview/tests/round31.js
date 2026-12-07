@@ -64,7 +64,8 @@ const rich = { count: () => 999, remove() {}, add() { return 999; }, roomFor: ()
 const env = { places: [], roads: [], water: [], mouths: [], stones: [], camps: [], clearings: [], player: { x: 0, y: -50, z: 0 } };
 {
   const all = BU.TABS.flatMap((t) => t.pieces);
-  check(BU.TABS.map((t) => t.name).join(',') === 'Wood,Stone,Misc' && all.length === Object.keys(BU.PIECES).length && new Set(all).size === all.length,
+  check(['Wood', 'Stone', 'Misc'].every((n) => BU.TABS.some((t) => t.name === n)) &&     // (round 37: Metal and Home too)
+     all.length === Object.keys(BU.PIECES).length && new Set(all).size === all.length,
     `three tabs, every piece in one (${BU.TABS.map((t) => `${t.name} ${t.pieces.length}`).join(', ')})`);
   const want = ['palisade', 'wood_floor', 'wood_tile', 'wood_stairs', 'stone_floor', 'stone_tile', 'stone_stairs', 'crenellations', 'arrow_slit', 'stone_door', 'campfire', 'bed', 'torch', 'banner', 'table', 'bench', 'barrel'];
   check(want.every((t) => BU.PIECES[t] && BU.pieceShape(t, 'all', [0, 0, 0, 0]).p.length > 0), 'every new piece has a look');

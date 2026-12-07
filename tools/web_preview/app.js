@@ -2924,7 +2924,10 @@ varying vec3 vDetailPos;
       const T = shopTrader || traderOf.get(traderActor) || TRADER;
       $('trader-name').textContent = T.name;
       $('trader-greeting').textContent = T.greeting;
-      $('trader-face').src = portraitOf(T.face);
+      $('trader-face').src = T.img || portraitOf(T.face);
+      if (T.anvil) shopTab = 'smith';                                    // (round 37: your anvil: only the smith's work)
+      $('tab-buy').hidden = $('tab-sell').hidden = !!T.anvil;
+      $('shop-title').textContent = T.anvil ? 'Anvil' : 'Trader';
       $('shop-coins').textContent = inventory.coins;
       $('shop-note').textContent = shopTab === 'buy' ? 'What you buy goes into your bag: wear or hold it from there.' :
         shopTab === 'smith' ? `Make a weapon or armour piece one + better (up to +${CD.smith.max}) for coins and materials from the wilds, beasts and bosses.` :
@@ -3359,7 +3362,9 @@ varying vec3 vDetailPos;
           inReach.kind === 'qfind' ? `${CD.quests[inReach.qid].goal.verb || 'Pick up'}<small>${CD.quests[inReach.qid].goal.item}</small>` :
           inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
-          inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? 'Close the door' : 'Open the door') : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` : 'Open the crate') :
+          inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? `Close the ${BU.PIECES[inReach.piece.type].gate ? 'gate' : 'door'}` : `Open the ${BU.PIECES[inReach.piece.type].gate ? 'gate' : 'door'}`) : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` :
+            BU.PIECES[inReach.piece.type].use === 'anvil' ? 'Work at the anvil<small>make your gear better, reroll, mend</small>' : BU.PIECES[inReach.piece.type].use === 'bell' ? 'Ring the bell' :
+            `Open the ${BU.PIECES[inReach.piece.type].name.toLowerCase()}`) :
           inReach.kind === 'board' ? `Read the notice board<small>${inReach.board.name}</small>` :
           inReach.kind === 'gate' ? `Rift Trial<small>level ${trialLevel()} · ticket ${TR.ticket(trialLevel())} coins</small>` :
           inReach.kind === 'texit' ? (trial && trial.run.over ? `Back to ${trial.gate.name}` : 'Step out<small>the ticket is spent</small>') :
@@ -3429,7 +3434,11 @@ varying vec3 vDetailPos;
       if (inReach.kind === 'node') { startGather(inReach.node); return; }
       if (inReach.kind === 'qfind') { findIt(inReach.qid); return; }
       if (inReach.kind === 'qperson') { meetEscort(inReach.qid); return; }
-      if (inReach.kind === 'piece') { if (BU.PIECES[inReach.piece.type].door) useDoor(inReach.piece); else if (BU.PIECES[inReach.piece.type].bed) restAt(inReach.piece); else openCrate(inReach.piece); return; }
+      if (inReach.kind === 'piece') {
+        const P = BU.PIECES[inReach.piece.type];
+        if (P.door) useDoor(inReach.piece); else if (P.bed) restAt(inReach.piece); else if (P.use === 'anvil') openAnvil(); else if (P.use === 'bell') ringBell(inReach.piece); else openCrate(inReach.piece);
+        return;
+      }
       if (inReach.kind === 'cook') { cookAll(); return; }
       if (inReach.kind === 'board') { openBoard(inReach.board); return; }
       if (inReach.kind === 'gate') { openGate(inReach.gate); return; }        // (round 36)
@@ -6979,10 +6988,11 @@ varying vec3 vDetailPos;
       // (round 31) a campfire's and a torch's flames, and a warm glow (not on the see-through ghost)
       if ((P.fire || P.light) && !mat) {
         const { geo: fg } = shapeOf('flame');
-        const flames = P.fire ? [[0, 0.1, 0, 1.0], [0.18, 0.08, 0.1, 0.7], [-0.15, 0.08, -0.12, 0.75]] : [[0, 1.84, 0, 0.42]];
+        const flames = P.flames || (P.fire ? [[0, 0.1, 0, 1.0], [0.18, 0.08, 0.1, 0.7], [-0.15, 0.08, -0.12, 0.75]] : [[0, 1.84, 0, 0.42]]);   // (round 37: the piece's own)
         for (const [x, y, z, sc] of flames) { const f = new THREE.Mesh(fg, fireMaterial); f.position.set(x, y, z); f.scale.setScalar(sc); f.rotation.y = sc * 3; g.add(f); }
-        const halo = glowSprite([1.0, 0.6, 0.25], P.fire ? 3.2 : 1.6);
-        halo.position.y = P.fire ? 0.7 : 2.0;
+        const gl = P.glow || [0, P.fire ? 0.7 : 2.0, 0, P.fire ? 3.2 : 1.6];
+        const halo = glowSprite([1.0, 0.6, 0.25], gl[3]);
+        halo.position.set(gl[0], gl[1], gl[2]);
         g.add(halo);
       }
       let hinge = null;
@@ -7027,6 +7037,23 @@ varying vec3 vDetailPos;
         const want = v.p.open ? -1.75 : 0;
         v.hinge.rotation.y += (want - v.hinge.rotation.y) * Math.min(1, dt * 7);
       }
+    }
+    // (round 37) your own anvil: the smith's work (make better, reroll, mend) without a smith; a bell to ring
+    const ANVIL_IMG = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 96;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2a2420'; g.fillRect(0, 0, 96, 96);
+      g.fillStyle = '#8a5a34'; g.fillRect(30, 62, 36, 30);
+      g.fillStyle = '#4a4846'; g.beginPath(); g.moveTo(14, 34); g.lineTo(70, 34); g.lineTo(88, 40); g.lineTo(70, 46); g.lineTo(58, 46); g.lineTo(54, 56); g.lineTo(62, 62); g.lineTo(34, 62); g.lineTo(42, 56); g.lineTo(38, 46); g.lineTo(18, 46); g.closePath(); g.fill();
+      g.fillStyle = '#8a8884'; g.fillRect(14, 32, 56, 4);
+      g.fillStyle = '#ff9a3a'; for (const [x, y] of [[24, 24], [32, 18], [44, 22], [52, 14]]) { g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
+      return c.toDataURL();
+    })();
+    const ANVIL = { id: 'home_anvil', name: 'Your anvil', title: 'At home', greeting: 'Your own anvil: make your gear better, roll its bonuses again, mend what is worn. The same costs as a smith in town.', anvil: true, smith: true, stock: [], img: ANVIL_IMG };
+    function openAnvil() { shopTab = 'smith'; shopTrader = ANVIL; setShop(true); sound.equip('iron'); }
+    function ringBell(p) {
+      sound.bell({ x: p.x, z: p.z });
+      floatText(V.make(p.x, p.y + 2.2, p.z), 'Dong!', 'xp', 1.6);
     }
     function useDoor(p) {
       builds.toggleDoor(p);
@@ -7093,6 +7120,27 @@ varying vec3 vDetailPos;
       const P = BU.PIECES[type], wood = P.look === 'wood', f = wood ? '#a8743e' : '#9a968e', d = wood ? '#5a3a1e' : '#4a4740';
       const s = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
       const k = '#1a1208';
+      // round 37: copper and iron, the home
+      const I37 = {
+        iron_door: `<rect x="4" y="5" width="24" height="23" fill="#a8743e" stroke="${k}" stroke-width="1.2"/><rect x="10" y="10" width="12" height="18" fill="#7a5230" stroke="${k}" stroke-width="1.2"/><path d="M10 13h12M10 19h12M10 25h12" stroke="#3e3c3a" stroke-width="2"/><circle cx="19.5" cy="17" r="1.4" fill="none" stroke="#9a9894" stroke-width="0.9"/>`,
+        iron_gate: `<path d="M5 29 V4 M27 29 V4" stroke="#2e2c2a" stroke-width="3"/><path d="M8 28 V9 M11 28 V8 M14 28 V9 M17 28 V8 M20 28 V9 M23 28 V8" stroke="#4a4846" stroke-width="1.4"/><path d="M7 12 H25 M7 21 H25 M7 27 H25" stroke="#3e3c3a" stroke-width="1.6"/><path d="M11 8 L11 5 M17 8 L17 5 M23 8 L23 5" stroke="#8a8884" stroke-width="1.2"/>`,
+        barred_window: `<rect x="4" y="5" width="24" height="23" fill="#9a968e" stroke="${k}" stroke-width="1.2"/><path d="M4 11h24M4 17h24M4 23h24M12 5v6M20 11v6M12 17v6M20 23v5" stroke="#4a4740" stroke-width="0.8"/><rect x="10" y="9" width="12" height="10" fill="#1a2630" stroke="#4a4740" stroke-width="1.4"/><path d="M12.5 9v10M15 9v10M17.5 9v10M20 9v10" stroke="#5a5856" stroke-width="1.2"/>`,
+        iron_railing: `<path d="M3 13 H29 M3 27 H29" stroke="#3e3c3a" stroke-width="2"/><path d="M4 11 V29 M16 11 V29 M28 11 V29" stroke="#2e2c2a" stroke-width="2.6"/><path d="M7 13 V27 M10 13 V27 M13 13 V27 M19 13 V27 M22 13 V27 M25 13 V27" stroke="#5a5856" stroke-width="1"/><circle cx="4" cy="10" r="1.6" fill="#8a8884"/><circle cx="16" cy="10" r="1.6" fill="#8a8884"/><circle cx="28" cy="10" r="1.6" fill="#8a8884"/>`,
+        wood_fence: `<path d="M5 29 V10 L7 7 L9 10 V29 Z M14 29 V10 L16 7 L18 10 V29 Z M23 29 V10 L25 7 L27 10 V29 Z" fill="#5a3a1e" stroke="${k}" stroke-width="0.8"/><path d="M3 14 H29 M3 22 H29" stroke="#a8743e" stroke-width="3"/>`,
+        copper_roof: `<path d="M3 24 L29 10 L29 15 L3 29 Z" fill="#58987f" stroke="${k}" stroke-width="1.2"/><path d="M8 26.4 L8 21.3 M13 23.7 L13 18.6 M18 21 L18 15.9 M23 18.3 L23 13.2" stroke="#3c705f" stroke-width="1.6"/><path d="M3 29 L29 15" stroke="#b6683a" stroke-width="1.4"/>`,
+        copper_lantern: `<path d="M9 30 V5 H22" fill="none" stroke="#5a3a1e" stroke-width="2.4"/><path d="M21 5 V8" stroke="#2e2c2a" stroke-width="1"/><path d="M17 11 L21 8 L25 11 Z" fill="#b6683a" stroke="${k}" stroke-width="0.8"/><rect x="18" y="11" width="6" height="8" fill="#ffd68c" stroke="#b6683a" stroke-width="1.2"/><path d="M18 19 H24 L21 22 Z" fill="#b6683a"/>`,
+        iron_stove: `<rect x="6" y="13" width="16" height="13" fill="#3e3c3a" stroke="${k}" stroke-width="1.2"/><rect x="5" y="11" width="18" height="3" fill="#2e2c2a"/><rect x="9" y="17" width="10" height="6" fill="#ff7a2c" stroke="#6a6866" stroke-width="1.2"/><path d="M11 17v6M14 17v6M17 17v6" stroke="#2e2c2a" stroke-width="0.8"/><path d="M18 11 V3 H22 V11" fill="#2e2c2a" stroke="${k}" stroke-width="0.8"/><path d="M7 26 V29 M21 26 V29" stroke="#2e2c2a" stroke-width="2"/>`,
+        anvil: `<path d="M3 11 H22 L29 14 L22 17 H19 L17 21 L21 24 H9 L13 21 L11 17 H6 Z" fill="#4a4846" stroke="${k}" stroke-width="1"/><path d="M3 11 H22" stroke="#9a9894" stroke-width="1.4"/><rect x="9" y="24" width="12" height="6" fill="#8a5a34" stroke="${k}" stroke-width="0.8"/><path d="M5 8 L13 6" stroke="#8a5a34" stroke-width="1.6"/><rect x="3" y="5" width="4" height="3" fill="#2e2c2a"/>`,
+        iron_chest: `<rect x="4" y="13" width="24" height="14" fill="#7a5230" stroke="${k}" stroke-width="1.2"/><path d="M4 13 Q16 4 28 13 Z" fill="#a8743e" stroke="${k}" stroke-width="1.2"/><path d="M9 7.6 V27 M23 7.6 V27" stroke="#3e3c3a" stroke-width="2.4"/><rect x="14" y="14" width="4" height="5" fill="#9a9894" stroke="${k}" stroke-width="0.8"/>`,
+        chair: `<path d="M10 4 V28 M22 16 V28 M10 16 H24 M14 16 V28" stroke="#5a3a1e" stroke-width="2.2"/><path d="M9 16 H25 V19 H9 Z" fill="#c08a52" stroke="${k}" stroke-width="0.8"/><path d="M10 7 H14 M10 11 H14" stroke="#a8743e" stroke-width="2"/>`,
+        shelves: `<path d="M5 3 V30 M27 3 V30" stroke="#5a3a1e" stroke-width="2.4"/><path d="M5 9 H27 M5 18 H27 M5 27 H27" stroke="#c08a52" stroke-width="2"/><rect x="8" y="12" width="4" height="6" fill="#a85c38"/><rect x="15" y="13" width="3" height="5" fill="#ccbea0"/><rect x="21" y="12" width="4" height="6" fill="#60789a"/><rect x="10" y="21" width="4" height="6" fill="#b6683a"/><rect x="19" y="22" width="3" height="5" fill="#8ca06e"/>`,
+        weapon_rack: `<path d="M4 29 H28 M5 29 V5 M27 29 V5 M4 7 H28 M4 19 H28" stroke="#5a3a1e" stroke-width="2"/><path d="M10 27 V9" stroke="#c8c6c0" stroke-width="2"/><path d="M8 10 H12" stroke="#4a4846" stroke-width="1.6"/><path d="M16 27 V6" stroke="#8a5a34" stroke-width="1.6"/><path d="M16 9 L20.5 7 V14 L16 12 Z" fill="#9a9894"/><path d="M23 27 V8" stroke="#8a5a34" stroke-width="1.4"/><path d="M23 3 L24.5 8 H21.5 Z" fill="#c8c6c0"/>`,
+        armour_stand: `<path d="M16 29 V8 M9 29 H23" stroke="#5a3a1e" stroke-width="2"/><path d="M10 12 H22 L20.5 24 H11.5 Z" fill="#8a8884" stroke="${k}" stroke-width="1.1"/><circle cx="16" cy="7" r="4" fill="#5a5856" stroke="${k}" stroke-width="1"/><path d="M13 8 H19" stroke="#2e2c2a" stroke-width="1.4"/><ellipse cx="9.5" cy="12.5" rx="2.6" ry="2" fill="#5a5856"/><ellipse cx="22.5" cy="12.5" rx="2.6" ry="2" fill="#5a5856"/>`,
+        copper_bell: `<path d="M5 30 V4 M27 30 V4 M3 5 H29" stroke="#5a3a1e" stroke-width="2.4"/><path d="M16 5 V9" stroke="#2e2c2a" stroke-width="1.2"/><path d="M11 22 Q11 9 16 9 Q21 9 21 22 L23 24 H9 Z" fill="#b6683a" stroke="${k}" stroke-width="1"/><circle cx="16" cy="25.5" r="1.6" fill="#2e2c2a"/>`,
+        copper_bath: `<path d="M3 14 H29 Q28 25 22 26 H10 Q4 25 3 14 Z" fill="#b6683a" stroke="${k}" stroke-width="1.2"/><path d="M3 14 H29" stroke="#d68e56" stroke-width="2"/><path d="M5 15.4 H27" stroke="#6096b2" stroke-width="1.8"/><path d="M8 26 L7 29 M24 26 L25 29" stroke="#d68e56" stroke-width="2"/><path d="M12 11 Q13 8 12 5 M17 11 Q18 8 17 5" stroke="#c8d4dc" stroke-width="1" fill="none"/>`,
+        stone_pillar: `<rect x="9" y="26" width="14" height="4" fill="#74706a" stroke="${k}" stroke-width="0.8"/><rect x="12" y="7" width="8" height="19" fill="#9a968e" stroke="${k}" stroke-width="1"/><path d="M14.6 7 V26 M17.4 7 V26" stroke="#74706a" stroke-width="0.8"/><rect x="9" y="3" width="14" height="4" fill="#aca8a0" stroke="${k}" stroke-width="0.8"/>`,
+      };
+      if (I37[type]) return s(I37[type]);
       // round 31: the new pieces
       if (P.palisade) return s([5, 10, 15, 20, 25].map((x) => `<path d="M${x} 29 V9 L${x + 2.5} 4 L${x + 5} 9 V29 Z" fill="${x % 10 ? '#a8743e' : '#8a5a34'}" stroke="${k}" stroke-width="1"/>`).join('') + `<path d="M4 14h25M4 22h25" stroke="#5a3a1e" stroke-width="1.6"/>`);
       if (P.battlement) return s(`<path d="M3 29 V14 H9 V8 H14 V14 H18 V8 H23 V14 H29 V29 Z" fill="${f}" stroke="${k}" stroke-width="1.2"/><path d="M3 21h26M10 14v7M22 14v7M16 21v8" stroke="${d}" stroke-width="0.8"/>`);
@@ -7116,7 +7164,7 @@ varying vec3 vDetailPos;
       if (P.window) return s(`${frame}${lines}<rect x="11" y="9" width="10" height="9" fill="#2a3c48" stroke="${d}" stroke-width="1.4"/><path d="M16 9v9M11 13.5h10" stroke="${d}" stroke-width="1"/>`);
       return s(frame + lines);
     }
-    const TAB_INK = { wood: '#b07a40', stone: '#a7a39b', misc: '#d9a24e' };
+    const TAB_INK = { wood: '#b07a40', stone: '#a7a39b', metal: '#6fae96', home: '#c98e6a', misc: '#d9a24e' };     // (round 37: Metal, Home)
     function tabOf() { return BU.TABS.find((t) => t.id === (building && building.tab)) || BU.TABS[0]; }
     function renderBuildBar() {
       const list = $('build-pieces'), tabs = $('build-tabs');
@@ -7152,7 +7200,9 @@ varying vec3 vDetailPos;
       $('build-place').innerHTML = building.remove ? `Take down <span class="key">${touchMode ? 'Tap' : 'Click'}</span>` : `Place <span class="key">${touchMode ? 'Tap' : 'Click'}</span>`;
       $('build-place').classList.toggle('taking', building.remove);
       $('buildbar').classList.toggle('taking', building.remove);
-      $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone` + (builds.homes().length ? ` · ${builds.homes().length} of ${BU.BD.homes.max} homes` : '');
+      // (round 37: and copper and iron, when you have some or the tab open builds with them)
+      const cu = inventory.count('copper_ore'), fe = inventory.count('iron_ore'), metal = building && ['metal', 'home', 'misc'].includes(building.tab);
+      $('build-have').textContent = `You carry ${inventory.count('wood')} wood, ${inventory.count('stone')} stone` + (cu || fe || metal ? `, ${cu} copper ore, ${fe} iron ore` : '') + (builds.homes().length ? ` · ${builds.homes().length} of ${BU.BD.homes.max} homes` : '');
     }
     function pickPiece(type) {
       if (!building) return;
@@ -7432,6 +7482,7 @@ varying vec3 vDetailPos;
       const cap = BU.PIECES[crateOf.type].store, inside = $('crate-in'), bagList = $('crate-bag');
       inside.textContent = ''; bagList.textContent = '';
       $('crate-count').textContent = `${crateOf.items.length} / ${cap}`;
+      $('crate-name').textContent = BU.PIECES[crateOf.type].name;               // (round 37: or an iron-bound chest)
       crateOf.items.forEach((x, k) => inside.appendChild(crateRow(x, () => {
         if (!builds.takeOut(crateOf, inventory, k)) toast(CD.items[crateOf.items[k].id] && inventory.whichOf(crateOf.items[k].id) === 'mats' ? 'Your materials bag is full.' : 'Your bag is full.');
         inventory.events.length = 0; afterInventory(); renderCrate(); saveGame();
@@ -7833,6 +7884,12 @@ varying vec3 vDetailPos;
         // (round 26: the ground shakes: a long, deep rumble that comes in and goes out)
         tremor() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 38, t0, 2.6, 0.16, 'sine', 0); tone('effects', 51, t0 + 0.25, 2.1, 0.09, 'triangle', 0.85); tone('effects', 45, t0 + 0.6, 2.4, 0.12, 'sine', 0.9); tone('effects', 82, t0 + 0.4, 1.2, 0.035, 'sawtooth', 0.6); } },
         place() { if (ready()) { const t0 = ctx.currentTime; tone('effects', 230, t0, 0.1, 0.07, 'triangle', 0.5); tone('effects', 150, t0 + 0.09, 0.12, 0.06, 'triangle', 0.5); } },
+        // (round 37) a copper bell, struck: a hum under it, the strike note, the bright partials dying first
+        bell(at) {
+          if (!ready() || (at && near(at) > 60)) return;
+          const t0 = ctx.currentTime, f = 330, k = at ? Math.max(0.25, 1 - near(at) / 60) : 1;
+          for (const [r, v, d] of [[0.5, 0.05, 3.4], [1, 0.07, 2.8], [1.19, 0.035, 2.0], [1.5, 0.03, 1.6], [2, 0.03, 1.3], [2.52, 0.02, 0.9], [2.67, 0.015, 0.8], [3.17, 0.01, 0.5]]) tone('effects', f * r, t0, d, v * k);
+        },
         growl(at) { if (ready()) tone('creatures', 95, ctx.currentTime, 0.6, 0.07 * (at ? Math.max(0.2, 1 - near(at) / 40) : 1), 'sawtooth', 0.7); },
         bellow(at) {
           if (!ready()) return;
@@ -8705,6 +8762,56 @@ varying vec3 vDetailPos;
       $('lab35-back').addEventListener('click', (e) => { e.currentTarget.blur(); sound.forceMusic(null); setTimeout(say, 50); });
       $('lab35-now').addEventListener('click', (e) => { e.currentTarget.blur(); say(); });
     }
+
+    // (round 37) building with copper and iron: a kit; a workshop and a fenced yard put down in front of you (free)
+    function labPut(type, x, z, rot) {
+      const P = BU.PIECES[type], y = world.groundY(x, z);
+      if (P.slot === 'edge') {
+        const [[ax, az], [bx, bz]] = rot % 2 === 0 ? [[x - 1, z], [x + 1, z]] : [[x, z - 1], [x, z + 1]];
+        const g = Math.min(world.groundY(ax, az), world.groundY(bx, bz), y) - 0.1;
+        return builds.place({ type, x, y: g, z, rot }, { remove() {} });
+      }
+      return builds.place({ type, x, y: y + 0.1, z, rot }, { remove() {} });
+    }
+    function labLayout(list) {
+      if (den.active || trial) { toast('Lab: out in the land, please.'); return 0; }
+      const f = player.getFacingDirection(), ax = Math.abs(f.x) > Math.abs(f.z), sx = ax ? Math.sign(f.x) : 0, sz = ax ? 0 : Math.sign(f.z);
+      const ox = Math.round((player.position.x + sx * 4) / 2) * 2, oz = Math.round((player.position.z + sz * 4) / 2) * 2;     // (even: on the grid)
+      // (the list is in a frame where +z is ahead and +x to the right: turn it to the way you face)
+      const turn = ax ? (sx > 0 ? 1 : 3) : (sz > 0 ? 0 : 2), C = [1, 0, -1, 0][turn], S = [0, 1, 0, -1][turn];
+      let n = 0;
+      for (const [type, lx, lz, r] of list) {
+        const x = ox + lx * C + lz * S, z = oz - lx * S + lz * C;
+        const rot = BU.PIECES[type].slot === 'edge' ? (r + turn) % 2 : (r + turn) % 4;
+        const p = labPut(type, x, z, rot);
+        builds.events.length = 0;
+        addPieceVis(p); n++;
+      }
+      saveGame();
+      return n;
+    }
+    $('lab37-kit').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (!inventory.count('builders_hammer')) inventory.add('builders_hammer', 1);
+      inventory.add('wood', 150); inventory.add('stone', 150); inventory.add('copper_ore', 60); inventory.add('iron_ore', 60);
+      inventory.events.length = 0; afterInventory();
+      toast('Lab: a hammer, 150 wood, 150 stone, 60 copper ore, 60 iron ore. B to build: Metal and Home down the side of the bar (R for the next).');
+    });
+    $('lab37-shop').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const n = labLayout([['anvil', 0, 1, 0], ['iron_stove', -2.2, 1.5, 2], ['iron_chest', 2.2, 1.6, 2], ['copper_lantern', -1.2, -0.6, 0], ['weapon_rack', 1.4, 3.2, 2], ['armour_stand', -1.2, 3.4, 2], ['copper_bell', 3.8, -0.2, 1]]);
+      if (n) toast('Lab: a workshop in front of you. G at the anvil: the smith\'s work; at the stove: cook; the chest holds 32; ring the bell.');
+    });
+    $('lab37-yard').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      // a yard two squares by two (4 m by 4 m) on the building grid (an edge along x: x odd, z even; along z: x even, z odd):
+      // the iron gate and railing in front, wood fence behind and to the left, railing to the right; a bath in it, a pillar
+      const L = [['iron_railing', -1, 0, 0], ['iron_gate', 1, 0, 0], ['wood_fence', -1, 4, 0], ['wood_fence', 1, 4, 0],
+        ['wood_fence', -2, 1, 1], ['wood_fence', -2, 3, 1], ['iron_railing', 2, 1, 1], ['iron_railing', 2, 3, 1],
+        ['copper_bath', 0, 2.7, 0], ['stone_pillar', -2.9, -0.9, 0]];
+      const n = labLayout(L);
+      if (n) toast('Lab: a fenced yard in front of you: wood fence, iron railing, an iron gate (G opens it), a copper bath and a stone pillar.');
+    });
 
     // (round 36) Rift Trials and the new kinds of quest
     const lab36Out = (html) => { $('lab36-out').innerHTML = html; $('lab36-out').hidden = !html; };
@@ -10986,6 +11093,12 @@ varying vec3 vDetailPos;
         chapterTick: () => { chapterClock = 0; updateChapters(0.016); return EVT.CHAPTERS.filter((c) => story.flags.has('chapter:' + c.area)).map((c) => c.area); },
         visitArea: (area) => { atlas.areas.add(area); return atlas.areas.has(area); },
         problemsLog: () => problems.map((p) => `${p.part}: ${p.msg}`),
+        // (round 37) the shop as it shows (your anvil: the smith's tab only), the storage panel
+        shopInfo: () => ({ open: !shopEl.hidden, name: $('trader-name').textContent, tab: shopTab, buy: !$('tab-buy').hidden, sell: !$('tab-sell').hidden, rows: $('wares').children.length,
+          first: ($('wares').firstElementChild || { textContent: '' }).textContent.slice(0, 60) }),
+        crateInfo: () => ({ open: !crateEl.hidden, name: $('crate-name').textContent, count: $('crate-count').textContent }),
+        nearFire: () => !!nearFire(player.position),
+        labLayout: (list) => labLayout(list),
         // (round 36) Rift Trials and the new kinds of quest
         gates: () => ({ gates: GATES.map((g) => ({ id: g.id, place: g.place, x: g.pos[0], z: g.pos[2] })), meshes: gateParts.length, near: (gateNear(player.position) || {}).gate ? gateNear(player.position).gate.id : null }),
         gateFront: (i = 0) => gateFront(GATES[i]),

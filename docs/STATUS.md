@@ -447,6 +447,28 @@ fight in place of the arena's 20-minute wait").
   wave, To the Gatebreaker; each new quest: Take it and go there, Finish it. Tests `tests/round36.js`,
   `check_round36.py`. The app is version 41.
 
+## Round 37 (2026-12-07): building with copper and iron; a Metal tab and a Home tab
+Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional stuff".
+- **17 new pieces** (`content/r37.js`, `build.js` pieceShape37), the build bar's tabs now Wood, Stone, Metal, Home, Misc:
+  - **Metal** (copper and iron ore): an iron-bound door (2 wood, 2 iron), an iron gate (4 iron; opens like a door), a
+    barred window (3 stone, 1 iron), an iron railing (2 iron; waist-high, on the ground or round a floor's edge, nothing on
+    top), a copper roof (2 copper; green, standing seams), a copper lantern (2 copper, 1 wood; a light), an iron stove
+    (4 iron, 2 stone; a fire to cook at, indoors), an anvil (5 iron, 2 stone; G: the smith's work at home: make better,
+    reroll, mend, at a smith's costs; no buying or selling there), an iron-bound chest (3 wood, 3 iron; 32 places, a
+    crate's twice);
+  - **Home**: the bed, table and bench (from Misc), and a chair, shelves, a weapon rack (1 iron), an armour stand
+    (2 iron), a copper bath (6 copper), a stone pillar;
+  - **Wood**: a wood fence (1 wood; like the railing);
+  - **Misc**: campfire, torch, crate, barrel, banner, and a copper bell (4 copper, 2 wood; G rings it).
+- Copper veins are in the Dig Country, Reedmere, the Ochre Wastes and Greyspine; iron from the Drowned Coast on, so the
+  iron pieces come with the mid levels. The ores' words say what they build. The build bar names your copper and iron.
+- `build.js`: `fence` (a low edge piece that may stand on the ground; thin collider), `solid` (a free piece solid all
+  over, even with a fire), `use` ('anvil', 'bell': G), `flames` / `glow` (where a fire's or light's flames and glow are).
+  The store panel takes the piece's name.
+- Lab → Travel → Building with copper and iron: Metal kit (a hammer, 150 wood, 150 stone, 60 copper, 60 iron), A
+  workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
+  is version 42.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -458,7 +480,7 @@ fight in place of the arena's 20-minute wait").
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -468,6 +490,8 @@ fight in place of the arena's 20-minute wait").
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 37: Lab → Travel → Building with copper and iron: Metal kit, then B: the Metal and Home tabs;
+   A workshop here (G at the anvil, the stove, the chest, the bell); A fenced yard here (G at the gate).
 0. Owner playtest of round 36: Lab → Travel → Rift Trials and new kinds of quest: Go to Millford's rift gate, G, buy a
    ticket (or Start a trial, free), fight the five waves; then each kind of quest (Take it and go there, walk up).
 0. Owner playtest of round 35: Lab → Travel → Music → play a few pieces; then walk from a town out into the land, into

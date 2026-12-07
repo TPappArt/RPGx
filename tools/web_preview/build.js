@@ -177,7 +177,7 @@
           if (fl) s.y = fl.y;
           else {
             this._onGround(s, endsOf(s).concat([[s.x, s.z]]), groundAt);
-            if (PIECES[type].battlement) s.needs = 'Crenellations go on top of a wall (or the edge of a floor).';
+            if (PIECES[type].battlement && !PIECES[type].fence) s.needs = 'Crenellations go on top of a wall (or the edge of a floor).';   // (round 37: a fence, a railing: anywhere)
           }
         }
       } else if (slot === 'cell') {
@@ -414,7 +414,7 @@
       let best = null, bestS = Infinity;
       const L = dir ? flatLen(dir.x, dir.z) || 1 : 1;
       for (const p of this.pieces) {
-        if (!PIECES[p.type].door && !PIECES[p.type].store && !PIECES[p.type].bed) continue;       // (round 31: a bed: rest)
+        if (!PIECES[p.type].door && !PIECES[p.type].store && !PIECES[p.type].bed && !PIECES[p.type].use) continue;       // (round 31: a bed: rest; round 37: an anvil, a bell)
         if (Math.abs(pos.y - p.y) > 2.2) continue;
         const dx = p.x - pos.x, dz = p.z - pos.z, d = flatLen(dx, dz);
         if (d >= reach) continue;
@@ -525,7 +525,7 @@
     const slot = slotOf(p.type), yaw = (axisOf(p) === 0 ? 0 : 90), P = PIECES[p.type];
     // round 31: crenellations (a low wall of merlons), a palisade (thicker logs), floors, ground tiles (nothing: you walk
     // on the ground under them), stairs (a ramp you walk up), and the free pieces by their size (a campfire is low)
-    if (P.battlement) return [{ pos: [p.x, p.y + hOf(p.type) / 2, p.z], size: [G, hOf(p.type), 0.36], rot: [0, yaw, 0] }];
+    if (P.battlement) return [{ pos: [p.x, p.y + hOf(p.type) / 2, p.z], size: [G, hOf(p.type), P.fence ? 0.16 : 0.36], rot: [0, yaw, 0] }];   // (round 37: a fence is thin)
     if (P.palisade) return [{ pos: [p.x, p.y + H / 2, p.z], size: [G, H, 0.36], rot: [0, yaw, 0] }];
     if (isFloor(p.type)) return [{ pos: [p.x, p.y - FLOOR_T / 2, p.z], size: [G + 0.02, FLOOR_T, G + 0.02], rot: [0, 0, 0] }];
     if (isTile(p.type)) return [];
@@ -533,7 +533,7 @@
       const [dx, dz] = RISE_DIR[p.rot % 4], pitch = Math.atan2(H, 2 * G) * DEG, len = Math.hypot(2 * G, H);
       return [{ pos: [p.x + dx * G / 2, p.y + H / 2 - 0.05, p.z + dz * G / 2], size: [G - 0.1, 0.16, len], rot: [-pitch, (p.rot % 4) * 90, 0], cam: false }];
     }
-    if (slot === 'free' && P.fire) return [{ pos: [p.x, p.y + 0.15, p.z], size: [0.9, 0.3, 0.9], cam: false }];
+    if (slot === 'free' && P.fire && !P.solid) return [{ pos: [p.x, p.y + 0.15, p.z], size: [0.9, 0.3, 0.9], cam: false }];
     if (slot === 'free' && P.light) return [{ pos: [p.x, p.y + 1, p.z], size: [0.22, 2, 0.22], cam: false }];
     if (slot === 'free' && p.type === 'banner') return [{ pos: [p.x, p.y + 1.5, p.z], size: [0.18, 3, 0.18], rot: [0, p.rot * 90, 0], cam: false }];
     if (slot === 'edge') {
@@ -624,6 +624,8 @@
   // z through the wall (a roof rises toward +z). app.js turns it by the piece's rot.
   function pieceShape(type, part = 'all', corners = null) {
     const P = PIECES[type], m = Mesh(), h = G / 2;
+    const r37 = pieceShape37(type, part);                    // (round 37: copper and iron, the home)
+    if (r37) return r37;
     const r31 = pieceShape31(type, part, corners);           // (round 31: the new pieces)
     if (r31) return r31;
     if (P.slot === 'edge') {
@@ -682,6 +684,232 @@
     }
     return m;           // (the crate is the land's crate shape: app.js)
   }
+
+
+  // Round 37 (owner, 2026-12-07: "more buildimg stuff. use copper and iron too for additional stuff"): the new pieces'
+  // looks, in their own frames (as pieceShape). null for the others.
+  const IRON_L = [108, 106, 102], IRON_D = [40, 38, 37], COPPER = [182, 104, 58], COPPER_L = [214, 142, 86];
+  const VERD = [88, 152, 128], VERD_D = [60, 112, 96], GLASS = [255, 214, 140], EMBER = [255, 122, 44], WATER = [96, 150, 178];
+  const OAK = [120, 82, 48];
+  // the shape from vertex `from` on, stretched along x (an oval tub)
+  function stretchX(m, k, from = 0) { for (let i = from; i < m.p.length; i += 3) m.p[i] *= k; }
+  function doorFrame(m, post, layer, stone = false) {
+    const h = G / 2;
+    box(m, -h, -h + 0.24, -0.3, H, -0.15, 0.15, post, layer);
+    box(m, h - 0.24, h, -0.3, H, -0.15, 0.15, post, layer);
+    box(m, -h, h, DOOR_H, H, -0.15, 0.15, post, layer);
+    box(m, -h + 0.24, h - 0.24, -0.3, 0.02, -0.12, 0.12, stone ? STONE_D : post, layer);
+  }
+  function pieceShape37(type, part) {
+    const P = PIECES[type], m = Mesh(), h = G / 2;
+    if (!P || !['iron_door', 'iron_gate', 'barred_window', 'iron_railing', 'wood_fence', 'copper_roof', 'copper_lantern', 'iron_stove', 'anvil', 'iron_chest',
+      'chair', 'shelves', 'weapon_rack', 'armour_stand', 'copper_bell', 'copper_bath', 'stone_pillar'].includes(type)) return null;
+    if (type === 'iron_door') {                         // dark planks, three iron straps, studs, a ring
+      if (part === 'leaf') {
+        const w = G - 0.48;
+        box(m, 0.02, w - 0.02, 0.02, DOOR_H - 0.02, -0.05, 0.05, OAK, 'planks');
+        for (const y of [0.32, 1.06, 1.8]) {
+          box(m, 0.0, w - 0.12, y, y + 0.1, 0.05, 0.08, IRON, 'flat');
+          box(m, 0.0, w - 0.12, y, y + 0.1, -0.08, -0.05, IRON, 'flat');
+          for (let k = 0; k < 4; k++) box(m, 0.2 + k * (w - 0.45) / 3 - 0.025, 0.2 + k * (w - 0.45) / 3 + 0.025, y + 0.025, y + 0.075, 0.08, 0.1, IRON_L, 'flat');
+        }
+        prism(m, w - 0.24, 0.1, 0.07, 0.07, 1.0, 1.03, 8, IRON_L, 'flat');
+        box(m, w - 0.3, w - 0.18, 1.06, 1.2, 0.05, 0.09, IRON_D, 'flat');
+        return m;
+      }
+      doorFrame(m, WOOD_D, 'bark');
+      box(m, -h - 0.02, h + 0.02, DOOR_H - 0.06, DOOR_H + 0.04, -0.17, 0.17, IRON, 'flat');
+      return m;
+    }
+    if (type === 'iron_gate') {                         // a gate of bars with spear tips, iron posts, a barred transom
+      if (part === 'leaf') {
+        const w = G - 0.48, n = 8;
+        for (const x of [0.02, w - 0.06]) box(m, x, x + 0.05, 0.06, DOOR_H - 0.06, -0.03, 0.03, IRON, 'flat');
+        for (const y of [0.12, 1.0, DOOR_H - 0.16]) box(m, 0.02, w - 0.02, y, y + 0.05, -0.035, 0.035, IRON, 'flat');
+        for (let k = 1; k < n; k++) {
+          const x = k * w / n;
+          box(m, x - 0.018, x + 0.018, 0.06, DOOR_H - 0.2, -0.018, 0.018, IRON, 'flat');
+          prism(m, x, 0, 0.04, 0, DOOR_H - 0.2, DOOR_H - 0.04, 4, IRON_L, 'flat', Math.PI / 4);
+        }
+        box(m, w - 0.2, w - 0.08, 1.06, 1.16, 0.035, 0.06, IRON_L, 'flat');
+        return m;
+      }
+      for (const x of [-h + 0.12, h - 0.12]) {
+        box(m, x - 0.1, x + 0.1, -0.3, H - 0.08, -0.1, 0.1, IRON_D, 'flat');
+        prism(m, x, 0, 0.11, 0.0, H - 0.08, H + 0.18, 4, IRON_L, 'flat', Math.PI / 4);
+      }
+      box(m, -h + 0.12, h - 0.12, DOOR_H + 0.02, DOOR_H + 0.1, -0.05, 0.05, IRON, 'flat');
+      box(m, -h + 0.12, h - 0.12, H - 0.2, H - 0.12, -0.05, 0.05, IRON, 'flat');
+      for (let k = 1; k < 8; k++) { const x = -h + 0.12 + k * (G - 0.24) / 8; box(m, x - 0.015, x + 0.015, DOOR_H + 0.1, H - 0.2, -0.015, 0.015, IRON, 'flat'); }
+      box(m, -h + 0.24, h - 0.24, -0.3, 0.02, -0.14, 0.14, STONE_D, 'masonry');
+      return m;
+    }
+    if (type === 'barred_window') {                     // a stone wall, an open window with five iron bars
+      const t = 0.15, w0 = -0.42, w1 = 0.42, y0 = 1.0, y1 = 1.78;
+      box(m, -h + 0.12, h - 0.12, -0.3, y0, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, -h + 0.12, h - 0.12, y1, H - 0.12, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, -h + 0.12, w0, y0, y1, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, w1, h - 0.12, y0, y1, -t + 0.03, t - 0.03, STONE, 'masonry');
+      box(m, w0 - 0.06, w1 + 0.06, y0 - 0.08, y0, -t - 0.04, t + 0.04, STONE_L, 'masonry');
+      box(m, w0 - 0.06, w1 + 0.06, y1, y1 + 0.07, -t - 0.02, t + 0.02, STONE_L, 'masonry');
+      for (let k = 0; k < 5; k++) { const x = w0 + (k + 0.5) * (w1 - w0) / 5; box(m, x - 0.018, x + 0.018, y0, y1, -0.018, 0.018, IRON, 'flat'); }
+      box(m, w0, w1, (y0 + y1) / 2 - 0.02, (y0 + y1) / 2 + 0.02, -0.025, 0.025, IRON, 'flat');
+      box(m, -h, -h + 0.14, -0.3, H, -t, t, STONE_D, 'masonry');
+      box(m, h - 0.14, h, -0.3, H, -t, t, STONE_D, 'masonry');
+      box(m, -h, h, H - 0.14, H, -t - 0.01, t + 0.01, STONE_L, 'masonry');
+      box(m, -h - 0.02, h + 0.02, -0.3, 0.32, -t - 0.03, t + 0.03, STONE_D, 'masonry');
+      return m;
+    }
+    if (type === 'iron_railing') {                      // posts with knobs, two rails, thin bars between
+      const top = P.h;
+      for (const x of [-h + 0.05, 0, h - 0.05]) {
+        box(m, x - 0.035, x + 0.035, -0.2, top, -0.035, 0.035, IRON_D, 'flat');
+        blob(m, x, top + 0.04, 0, 0.055, 0.055, 0.055, IRON_L, 'flat', 3, 0.05);
+      }
+      box(m, -h, h, top - 0.1, top - 0.05, -0.03, 0.03, IRON, 'flat');
+      box(m, -h, h, 0.1, 0.14, -0.025, 0.025, IRON, 'flat');
+      for (let k = 1; k < 12; k++) { const x = -h + k * G / 12; if (Math.abs(x) < 0.05) continue; box(m, x - 0.012, x + 0.012, 0.14, top - 0.1, -0.012, 0.012, IRON, 'flat'); }
+      return m;
+    }
+    if (type === 'wood_fence') {                        // three posts, two rails
+      const top = P.h;
+      for (const [x, k] of [[-h + 0.06, 0], [0, 1], [h - 0.06, 2]]) {
+        box(m, x - 0.06, x + 0.06, -0.25, top - 0.06, -0.06, 0.06, WOOD_D, 'bark');
+        prism(m, x, 0, 0.085, 0, top - 0.06, top + 0.08, 4, WOOD_D, 'bark', Math.PI / 4 + k);
+      }
+      for (const y of [0.38, 0.82]) box(m, -h, h, y, y + 0.1, 0.06, 0.12, k2(y) ? WOOD : WOOD_L, 'planks');
+      return m;
+    }
+    if (type === 'copper_roof') {                       // a sheet of green copper, standing seams down the slope
+      const th = 0.1, o = 0.3, yAt = (z) => (z + h) / G * RISE;
+      const z0 = -h - o, z1 = h, x0 = -h - 0.06, x1 = h + 0.06;
+      hexa(m, [[x0, yAt(z1), z1], [x1, yAt(z1), z1], [x1, yAt(z0), z0], [x0, yAt(z0), z0],
+        [x0, yAt(z1) + th, z1], [x1, yAt(z1) + th, z1], [x1, yAt(z0) + th, z0], [x0, yAt(z0) + th, z0]], VERD, 'flat');
+      for (let k = 0; k < 6; k++) { const x = x0 + 0.17 + k * (x1 - x0 - 0.34) / 5; slopeBeam(m, x, 0.022, z0, yAt(z0) + th, z1, yAt(z1) + th, 0.045, VERD_D, 'flat'); }
+      box(m, x0, x1, yAt(z0) - 0.02, yAt(z0) + th + 0.03, z0 - 0.05, z0 + 0.03, COPPER, 'flat');
+      return m;
+    }
+    if (type === 'copper_lantern') {                    // a post, an iron arm, a copper lantern hanging from it
+      prism(m, 0, 0, 0.065, 0.055, -0.2, 2.15, 6, WOOD_D, 'bark');
+      prism(m, 0, 0, 0.09, 0.04, 2.15, 2.25, 6, COPPER, 'flat');
+      box(m, 0, 0.5, 2.03, 2.08, -0.025, 0.025, IRON, 'flat');
+      box(m, 0.41, 0.43, 1.95, 2.03, -0.01, 0.01, IRON_D, 'flat');
+      prism(m, 0.42, 0, 0.15, 0.03, 1.88, 1.98, 6, COPPER, 'flat');
+      prism(m, 0.42, 0, 0.1, 0.1, 1.62, 1.88, 6, GLASS, 'flat');
+      for (let k = 0; k < 6; k++) { const a = (k + 0.5) / 6 * Math.PI * 2; box(m, 0.42 + Math.sin(a) * 0.1 - 0.012, 0.42 + Math.sin(a) * 0.1 + 0.012, 1.62, 1.88, Math.cos(a) * 0.1 - 0.012, Math.cos(a) * 0.1 + 0.012, COPPER_L, 'flat'); }
+      prism(m, 0.42, 0, 0.12, 0.12, 1.57, 1.62, 6, COPPER, 'flat');
+      prism(m, 0.42, 0, 0.04, 0, 1.5, 1.57, 6, COPPER, 'flat');
+      return m;
+    }
+    if (type === 'iron_stove') {                        // a cast-iron stove on feet, the fire behind its grate, a pipe
+      for (const [x, z] of [[-0.36, -0.28], [0.36, -0.28], [-0.36, 0.28], [0.36, 0.28]]) box(m, x - 0.05, x + 0.05, 0, 0.12, z - 0.05, z + 0.05, IRON_D, 'flat');
+      box(m, -0.42, 0.42, 0.12, 0.86, -0.33, 0.33, IRON, 'flat');
+      box(m, -0.45, 0.45, 0.86, 0.92, -0.36, 0.36, IRON_D, 'flat');
+      box(m, -0.22, 0.22, 0.16, 0.5, 0.33, 0.36, IRON_L, 'flat');
+      box(m, -0.16, 0.16, 0.21, 0.45, 0.36, 0.365, EMBER, 'flat');
+      for (let k = 0; k < 4; k++) { const x = -0.12 + k * 0.08; box(m, x - 0.01, x + 0.01, 0.21, 0.45, 0.365, 0.375, IRON_D, 'flat'); }
+      box(m, -0.22, 0.22, 0.56, 0.78, 0.33, 0.35, IRON_L, 'flat');
+      box(m, 0.12, 0.2, 0.64, 0.7, 0.35, 0.39, IRON_D, 'flat');
+      prism(m, 0.2, -0.16, 0.08, 0.08, 0.92, 2.35, 8, IRON_D, 'flat');
+      prism(m, 0.2, -0.16, 0.14, 0.05, 2.35, 2.46, 8, IRON, 'flat');
+      return m;
+    }
+    if (type === 'anvil') {                             // a stump, the anvil on it (a horn to one side), a hammer on its face
+      prism(m, 0, 0, 0.3, 0.33, 0, 0.42, 8, [128, 90, 54], 'bark', 0.2, WOOD_L);
+      box(m, -0.24, 0.24, 0.42, 0.52, -0.16, 0.16, IRON_D, 'flat');
+      box(m, -0.13, 0.13, 0.52, 0.66, -0.1, 0.1, IRON, 'flat');
+      box(m, -0.36, 0.3, 0.66, 0.8, -0.13, 0.13, IRON, 'flat', IRON_L);
+      hexa(m, [[0.3, 0.68, 0.11], [0.55, 0.76, 0.012], [0.55, 0.76, -0.012], [0.3, 0.68, -0.11],
+        [0.3, 0.8, 0.11], [0.55, 0.785, 0.012], [0.55, 0.785, -0.012], [0.3, 0.8, -0.11]], IRON, 'flat');
+      box(m, -0.3, 0.05, 0.8, 0.83, 0.04, 0.07, [150, 108, 64], 'planks');
+      box(m, -0.36, -0.24, 0.8, 0.88, 0.0, 0.11, IRON_D, 'flat');
+      return m;
+    }
+    if (type === 'iron_chest') {                        // a chest of oak, iron straps and corners, a lock plate
+      box(m, -0.6, 0.6, 0, 0.52, -0.36, 0.36, OAK, 'planks');
+      box(m, -0.62, 0.62, 0.52, 0.76, -0.38, 0.38, WOOD, 'planks', WOOD_L);
+      for (const x of [-0.38, 0.38]) box(m, x - 0.05, x + 0.05, -0.01, 0.78, -0.39, 0.39, IRON, 'flat');
+      for (const x of [-0.6, 0.6]) box(m, x - 0.03, x + 0.03, -0.01, 0.78, -0.39, 0.39, IRON_D, 'flat');
+      box(m, -0.62, 0.62, 0.5, 0.55, -0.385, 0.385, IRON_D, 'flat');
+      box(m, -0.08, 0.08, 0.36, 0.58, 0.38, 0.41, IRON_L, 'flat');
+      box(m, -0.025, 0.025, 0.42, 0.5, 0.41, 0.42, IRON_D, 'flat');
+      return m;
+    }
+    if (type === 'chair') {
+      box(m, -0.22, 0.22, 0.42, 0.48, -0.22, 0.22, WOOD_L, 'planks');
+      for (const [x, z] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) box(m, x - 0.03, x + 0.03, 0, 0.42, z - 0.03, z + 0.03, WOOD_D, 'bark');
+      for (const x of [-0.18, 0.18]) box(m, x - 0.03, x + 0.03, 0.48, 1.0, -0.21, -0.15, WOOD_D, 'bark');
+      for (const y of [0.66, 0.86]) box(m, -0.18, 0.18, y, y + 0.07, -0.2, -0.16, WOOD, 'planks');
+      return m;
+    }
+    if (type === 'shelves') {                           // two uprights, four boards, jars and pots
+      for (const x of [-0.58, 0.58]) box(m, x - 0.035, x + 0.035, 0, 1.8, -0.18, 0.18, WOOD_D, 'bark');
+      for (const y of [0.08, 0.6, 1.12, 1.64]) box(m, -0.6, 0.6, y, y + 0.05, -0.18, 0.18, WOOD_L, 'planks');
+      const POTS = [[-0.36, 0.13, [168, 92, 56], 0.11, 0.2], [-0.08, 0.13, [204, 190, 160], 0.08, 0.26], [0.3, 0.13, [96, 120, 150], 0.1, 0.18],
+        [-0.3, 0.65, COPPER, 0.09, 0.22], [0.12, 0.65, [140, 160, 110], 0.08, 0.16], [0.38, 0.65, [190, 170, 120], 0.07, 0.24],
+        [-0.4, 1.17, [118, 82, 140], 0.07, 0.18], [0.0, 1.17, [168, 92, 56], 0.11, 0.24], [0.34, 1.17, [214, 200, 170], 0.08, 0.14], [-0.1, 1.69, COPPER_L, 0.08, 0.18]];
+      for (const [x, y, c, r, hh] of POTS) { prism(m, x, 0, r, r * 0.8, y, y + hh, 6, c, 'flat'); prism(m, x, 0, r * 0.55, r * 0.6, y + hh, y + hh + 0.04, 6, c, 'flat'); }
+      return m;
+    }
+    if (type === 'weapon_rack') {                       // a frame of wood; a sword, an axe and a spear on it
+      box(m, -0.64, 0.64, 0, 0.1, -0.18, 0.18, WOOD_D, 'bark');
+      for (const x of [-0.6, 0.6]) box(m, x - 0.04, x + 0.04, 0.1, 1.55, -0.04, 0.04, WOOD_D, 'bark');
+      box(m, -0.62, 0.62, 1.4, 1.48, -0.06, 0.06, WOOD, 'planks');
+      box(m, -0.62, 0.62, 0.5, 0.56, -0.08, 0.08, WOOD, 'planks');
+      // the sword (point down), the axe, the spear
+      box(m, -0.37, -0.33, 0.12, 1.12, 0.06, 0.08, IRON_L, 'flat');
+      box(m, -0.46, -0.24, 1.12, 1.16, 0.05, 0.09, IRON, 'flat');
+      box(m, -0.37, -0.33, 1.16, 1.36, 0.05, 0.09, [90, 54, 30], 'bark');
+      blob(m, -0.35, 1.39, 0.07, 0.03, 0.03, 0.03, GOLD, 'flat', 2, 0.05);
+      box(m, -0.03, 0.03, 0.12, 1.42, 0.07, 0.11, [130, 92, 56], 'bark');
+      hexa(m, [[0.03, 1.08, 0.12], [0.24, 1.0, 0.12], [0.24, 1.0, 0.07], [0.03, 1.08, 0.07], [0.03, 1.3, 0.12], [0.24, 1.38, 0.12], [0.24, 1.38, 0.07], [0.03, 1.3, 0.07]], IRON_L, 'flat');
+      box(m, 0.33, 0.37, 0.12, 1.5, 0.06, 0.1, [130, 92, 56], 'bark');
+      prism(m, 0.35, 0.08, 0.05, 0, 1.5, 1.72, 4, IRON_L, 'flat', Math.PI / 4);
+      return m;
+    }
+    if (type === 'armour_stand') {                      // a cross foot, a post, shoulders, a breastplate and a helm
+      box(m, -0.34, 0.34, 0, 0.08, -0.06, 0.06, WOOD_D, 'bark');
+      box(m, -0.06, 0.06, 0, 0.08, -0.24, 0.24, WOOD_D, 'bark');
+      prism(m, 0, 0, 0.04, 0.04, 0.08, 1.5, 6, WOOD_D, 'bark');
+      box(m, -0.3, 0.3, 1.34, 1.4, -0.04, 0.04, WOOD, 'planks');
+      hexa(m, [[-0.2, 0.86, 0.13], [0.2, 0.86, 0.13], [0.2, 0.86, -0.1], [-0.2, 0.86, -0.1], [-0.27, 1.38, 0.15], [0.27, 1.38, 0.15], [0.27, 1.38, -0.12], [-0.27, 1.38, -0.12]], IRON_L, 'flat');
+      box(m, -0.26, 0.26, 0.86, 0.92, -0.11, 0.14, IRON, 'flat');
+      for (const x of [-0.31, 0.31]) blob(m, x, 1.33, 0, 0.11, 0.08, 0.13, IRON, 'flat', 4, 0.06);
+      blob(m, 0, 1.62, 0, 0.15, 0.17, 0.16, IRON, 'flat', 5, 0.05);
+      box(m, -0.13, 0.13, 1.56, 1.6, 0.11, 0.16, IRON_D, 'flat');
+      box(m, -0.012, 0.012, 1.5, 1.7, 0.13, 0.17, IRON_D, 'flat');
+      return m;
+    }
+    if (type === 'copper_bell') {                       // a frame of two posts and a beam; a copper bell hangs from it
+      for (const x of [-0.62, 0.62]) { box(m, x - 0.07, x + 0.07, 0, 2.2, -0.07, 0.07, WOOD_D, 'bark'); box(m, x - 0.16, x + 0.16, 0, 0.1, -0.2, 0.2, WOOD_D, 'bark'); }
+      box(m, -0.74, 0.74, 2.1, 2.26, -0.09, 0.09, WOOD, 'planks');
+      box(m, -0.03, 0.03, 1.86, 2.1, -0.03, 0.03, IRON_D, 'flat');
+      prism(m, 0, 0, 0.36, 0.2, 1.12, 1.64, 12, COPPER, 'flat');
+      prism(m, 0, 0, 0.2, 0.07, 1.64, 1.86, 12, COPPER, 'flat');
+      prism(m, 0, 0, 0.385, 0.385, 1.08, 1.15, 12, COPPER_L, 'flat');
+      prism(m, 0, 0, 0.012, 0.012, 0.98, 1.14, 4, IRON_D, 'flat');
+      blob(m, 0, 0.96, 0, 0.06, 0.06, 0.06, IRON_D, 'flat', 6, 0.05);
+      return m;
+    }
+    if (type === 'copper_bath') {                       // an oval copper tub on four feet, full of water
+      const from = m.p.length;
+      prism(m, 0, 0, 0.44, 0.48, 0.12, 0.56, 14, COPPER, 'flat', 0, WATER);
+      prism(m, 0, 0, 0.5, 0.5, 0.56, 0.63, 14, COPPER_L, 'flat', 0, WATER);
+      stretchX(m, 1.72, from);
+      for (const [x, z] of [[-0.62, -0.3], [0.62, -0.3], [-0.62, 0.3], [0.62, 0.3]]) blob(m, x, 0.07, z, 0.07, 0.08, 0.07, COPPER_L, 'flat', 7, 0.05, true);
+      return m;
+    }
+    if (type === 'stone_pillar') {                      // a base, an eight-sided shaft, a square capital
+      box(m, -0.35, 0.35, 0, 0.2, -0.35, 0.35, STONE_D, 'masonry', STONE_L);
+      prism(m, 0, 0, 0.26, 0.24, 0.2, 0.3, 8, STONE_L, 'masonry');
+      prism(m, 0, 0, 0.23, 0.21, 0.3, 2.3, 8, STONE, 'masonry', Math.PI / 8);
+      prism(m, 0, 0, 0.24, 0.28, 2.3, 2.4, 8, STONE_L, 'masonry');
+      box(m, -0.34, 0.34, 2.4, 2.6, -0.34, 0.34, STONE, 'masonry', STONE_L);
+      return m;
+    }
+    return null;
+  }
+  const k2 = (y) => y > 0.5;
 
   // Round 31: the new pieces' looks, in their own frames (as pieceShape). null for the others.
   const CLOTH = [222, 210, 182], RED = [150, 46, 40], GOLD = [214, 170, 80], IRON = [62, 60, 58], ASH = [44, 40, 36];

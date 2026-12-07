@@ -6,6 +6,21 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-07 — Copper and iron build things; a Metal tab and a Home tab (round 37)
+- **Why:** owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional stuff".
+- **Decided:**
+  - Copper and iron ore (from veins, already used by smiths) now also build 13 of 17 new pieces. Iron makes the strong
+    things (an iron-bound door, a gate, bars, a railing, a stove, an anvil, an iron-bound chest, a weapon rack, an armour
+    stand); copper the bright ones (a green copper roof, a lantern, a bell, a bath).
+  - Some pieces do something: the stove is a fire to cook at; the anvil gives the smith's work (make better, reroll,
+    mend) at home at a smith's costs, so iron buys you a smith of your own; the iron-bound chest holds 32 (a crate 16);
+    the bell rings; the gate and the iron-bound door open like doors; the lantern lights.
+  - Two more tabs: Metal (nine pieces) and Home (the bed, table and bench move there from Misc, with six new); a tab holds
+    no more than nine (the number keys).
+  - No ore for sale: you mine it (iron is a mid-level ore: the Drowned Coast and on).
+- **Alternatives considered:** smelting ore into bars at a furnace first (another step for every piece; maybe later if
+  the owner wants crafting depth); selling ore at the toolseller (gathering would matter less).
+
 ## 2026-12-06 — Rift Trials at three gates, no wait; 16 quests become defend, hold, chase and rescue (round 36)
 - **Why:** owner (2026-12-06): "continue": the last part of round 28's plan (said yes to on 2026-12-01): "Fewer 'defeat
   10' quests ... New kinds of quest: defend a camp from waves; hold a point; chase a thief; a timed rescue. Rift Trials

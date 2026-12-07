@@ -1854,6 +1854,12 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>Building with copper and iron (round 37)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab37-kit" title="A Builder's Hammer, 150 wood, 150 stone, 60 copper ore and 60 iron ore: B, then the Metal and Home tabs">Metal kit</button>
+        <button class="pick" type="button" id="lab37-shop" title="In front of you: an anvil, an iron stove, an iron-bound chest, a copper lantern, a weapon rack, an armour stand and a copper bell (free)">A workshop here</button>
+        <button class="pick" type="button" id="lab37-yard" title="In front of you: a yard of wood fence and iron railing with an iron gate, a copper bath and a stone pillar (free)">A fenced yard here</button>
+      </div>
       <h3>Rift Trials and new kinds of quest (round 36)</h3>
       <div class="chips">
         <button class="pick" type="button" id="lab36-gate" title="To the rift gate by Millford's notice board (G there: a ticket for a trial at your level)">Go to Millford's rift gate</button>
@@ -2122,7 +2128,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 
   <aside class="card" id="shop" aria-label="Trader" hidden>
     <button class="x-close" type="button" id="shop-close" aria-label="Close the trader" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <h2>Trader</h2>
+    <h2 id="shop-title">Trader</h2>
     <div class="trader-head"><img class="portrait" id="trader-face" alt=""><div><b id="trader-name"></b><i id="trader-greeting"></i></div></div>
     <div class="purse"><span class="coin" id="shop-coins">0</span><span class="armour-sum" id="shop-note"></span></div>
     <div class="tabs" role="group" aria-label="Buy, sell or upgrade">
@@ -2242,7 +2248,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   </section>
   <aside class="card" id="crate" hidden aria-label="Storage crate">
     <button class="x-close" type="button" id="crate-close" aria-label="Close the crate" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <h2>Storage crate <small id="crate-count"></small></h2>
+    <h2><span id="crate-name">Storage crate</span> <small id="crate-count"></small></h2>
     <div class="crate-cols">
       <section><h3>In the crate</h3><div class="crate-list" id="crate-in"></div></section>
       <section><h3>Your bag</h3><div class="crate-list" id="crate-bag"></div></section>
