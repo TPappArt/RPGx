@@ -428,7 +428,9 @@
     }
     if (c.state !== 'hostile') {
       roam(c, w, dt, { grazeAnim: 'graze', pause: [5, 10], walk: 0.35 });
-      if (alive && pd < prof.notice) cw.becomeHostile(c, p);     // the fight starts below
+      // the fight starts below: you came into his hollow, or near him (round 38: near him too, not only his hollow's
+      // middle; owner: "old grayhorn sometimes doesent attack you")
+      if (alive && (pd < prof.notice || flatDist(p.ch.position, ch.position) < prof.notice)) cw.becomeHostile(c, p);
       return;
     }
     if (!w.started) {          // hostile without noticing you first: you shot him from afar
@@ -462,9 +464,9 @@
       if (w.moodT > 1.4) {
         w.summoned = w.summoned || [];
         for (let k = 0; k < prof.herd; k++) {
-          const a = Math.atan2(t.ch.position.z - home.z, t.ch.position.x - home.x) + Math.PI + (k ? 0.9 : -0.9);
-          const pos = [home.x + Math.cos(a) * (w.pocket.r + 10), 0, home.z + Math.sin(a) * (w.pocket.r + 10)];
-          w.summoned.push(w.wilds.summon(w.pocket, 'craghorn', pos, t));
+          const m = w.wilds.summon(w.pocket, 'craghorn', herdSpot(c, w, t, home, k), t);
+          m.struck = true;          // (round 38: it keeps after you while he fights, past a Crag Horn's own leash of 22 m; his reset takes it away)
+          w.summoned.push(m);
         }
         w.mood = 'fight';
       }
@@ -494,11 +496,13 @@
         width: ch.def.capsule_radius * 2 + 0.6, time: w.chargeWind, who: c });
       return;
     }
-    // Pulled (or knocked about) out of his hollow: he walks back in, still swinging at you when you
-    // are in reach; you follow, or shoot.
+    // Pulled (or knocked about) out of his hollow: he walks back in; you follow, or shoot. (Round 38: a charge ends at
+    // the hollow's edge, and a step over it sent him walking home past you without a blow; now only well over it, and
+    // with you in reach he fights you where he stands.)
     const fromHome = flatDist(ch.position, home);
-    if (prof.arena && fromHome > prof.arena) w.homing = true;
-    if (w.homing && fromHome < prof.arena - 8) w.homing = false;     // well inside again
+    if (prof.arena && fromHome > prof.arena + 4) w.homing = true;
+    if (w.homing && fromHome < prof.arena - 6) w.homing = false;     // well inside again
+    if (w.homing && C.edgeDist(ch, t.ch) <= c.attack().reach + 0.6) w.homing = false;
     if (!c.action && w.homing) {
       ch.setMoveInput(flatTo(ch.position, home), false);
       ch.setFaceDirection(flatTo(ch.position, home));
@@ -508,6 +512,16 @@
     chase(c, t);
     w.anim = c.action ? 'attack' : (ch.getHorizontalSpeed() > 0.4 ? 'run' : 'warn');
     w.act = c.action ? c.action.t / Math.max(0.01, c.action.duration) : 0.3;
+  }
+
+  // Round 38: where one of his herd comes in: beside you (on your left or right, 7 m off), inside his hollow, so the
+  // fight is on at once (it came from 25 m off on his far side, and passive, it never joined in).
+  function herdSpot(c, w, t, home, k) {
+    const tp = t.ch.position, side = Math.atan2(tp.z - c.ch.position.z, tp.x - c.ch.position.x) + (k % 2 ? 1 : -1) * (1.75 + 0.25 * Math.floor(k / 2));
+    let x = tp.x + Math.cos(side) * 7, z = tp.z + Math.sin(side) * 7;
+    const arena = c.profile.arena || 1e9, d = Math.hypot(x - home.x, z - home.z);
+    if (d > arena - 2) { const s = (arena - 2) / d; x = home.x + (x - home.x) * s; z = home.z + (z - home.z) * s; }
+    return [x, 0, z];
   }
 
   // How far a charge from `pos` along `dir` can run before leaving the circle of radius r round
@@ -842,6 +856,9 @@
       c.wild = { species, pocket, packState: pocket.packState, mood: null, anim: 'run', rest: 'idle', t: 0, timer: 0, act: 0, lastDart: -1e9, awake: true,
         seed: this.cw.random(), wilds: this, summoned: true };
       this.cw.events.push({ type: 'spawn', ch, who: c, id: species });
+      // (round 38, owner: "when he summons help ... should be in combat already": one called up to fight fights, even a
+      // kind that is passive out in the land, like Old Greyhorn's Crag Horns, which never turned on you before)
+      if (target) c.force = true;
       this.cw.becomeHostile(c, target);
       return c;
     }

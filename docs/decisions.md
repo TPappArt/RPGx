@@ -6,6 +6,26 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-08 — Bosses get kits of their own and seven new moves; meals of different kinds work at once (round 38)
+- **Why:** owner (2026-12-08): "rift portals look bad glitchy , gibe bosses some different abilities . old grayhorn
+  sometimes doesent attack you and when he summons help, they are 2 far. should be in combat alrready. multiplet type of
+  food can be used at the same time".
+- **Decided:**
+  - Sixteen bosses shared one kit (a sweep and a ring, then a call for help; three beasts were copies of others). Each now
+    has its own, from its story (a poacher's traps and bolas, a lamp-thief's light, a matron's grave grip, a soldier's
+    shield), with seven new moves in the shared engine: blink, guard, snare, traps, mend, tether, quake (and flurries,
+    burning trails). Every one is shown first (a ring, a wedge, a shield, a glow) and has a counter the phase hint names.
+  - The castle lords fight on a keep's top (6.5 m across): their moves are sized for it (no long charges; a grip you can
+    break by crossing the roof).
+  - The rift is drawn from sprites that face the camera and never write depth (the flat discs drew stripes and vanished
+    edge on).
+  - Old Greyhorn's herd comes in beside you, inside his hollow, already fighting; anything summoned to fight fights, even
+    a kind that is calm in the land.
+  - Meals: one of each kind at once; the same meal again still adds up to five (round 34's rule, kept). This replaces
+    round 34's "another food replaces the stack" (and round 31's one buff at a time).
+- **Alternatives considered:** a few new moves shared by all sixteen (they would still feel alike); only renaming moves;
+  letting all meals stack without limit (five kinds x five would be too strong; each kind still caps at five).
+
 ## 2026-12-07 — Copper and iron build things; a Metal tab and a Home tab (round 37)
 - **Why:** owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional stuff".
 - **Decided:**

@@ -119,7 +119,7 @@ const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647
   inv.use('flatbread', who);
   check(inv.foodHealth(150) === 1.04 && inv.foodHealth(800) === 1, 'Flatbread: 4% more health for ten minutes (round 34: a meal; five add up to 20%)');
   inv.use('cabbage', who, { fire: true }); inv.use('cabbage_stew', who);
-  check(inv.foodRegen(150) === 0.003 && inv.foodHealth(150) === 1, 'Cabbage Stew: 0.3% of your health back a second (one food at a time)');
+  check(inv.foodRegen(150) === 0.003 && inv.foodHealth(150) === 1.04, 'Cabbage Stew: 0.3% of your health back a second, and the Flatbread still works (round 38: meals side by side)');
   who.health = 400; const before = who.health; inv.use('berries', who);
   check(who.health > before && D.items.berries.snack, 'berries are eaten as they are, and heal');
 }

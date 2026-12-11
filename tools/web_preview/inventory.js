@@ -504,14 +504,26 @@
     // ---- potions at work
     buffLeft(kind, time) { const b = this.buffs[kind]; return b && b.until > time ? b.until - time : 0; }
     speedMultiplier(time) { return (this.buffLeft('swift', time) > 0 ? this.buffs.swift.value : 1) * this.fedBy('light', time); }
-    // Round 31: food at work (one at a time): 'hearty' (you take less), 'fire' (you hit harder), 'light' (you run faster)
+    // Round 31: food at work: 'hearty' (you take less), 'fire' (you hit harder), 'light' (you run faster)
     // (round 34: `value` is the meals' together: mealValue)
-    fedBy(effect, time) { const f = this.buffs.fed; return f && f.effect === effect && f.until > time ? f.value : 1; }
-    fedMeals(time) { const f = this.buffs.fed; return f && f.until > time ? f.n || 1 : 0; }
+    // (round 38, owner: "multiplet type of food can be used at the same time": each kind of meal works on its own, side by
+    // side: buffs.meals, by effect: {until, value, effect, id, n})
+    meal(effect, time) { const f = this.buffs.meals && this.buffs.meals[effect]; return f && f.until > time ? f : null; }
+    fedBy(effect, time) { const f = this.meal(effect, time); return f ? f.value : 1; }
+    // how many meals of that kind (`effect`), or how many kinds of meal are working (none given)
+    fedMeals(time, effect = null) {
+      if (effect) { const f = this.meal(effect, time); return f ? f.n || 1 : 0; }
+      return this.meals(time).length;
+    }
+    // the meals working now, the latest eaten first: [{effect, id, n, value, left}]
+    meals(time) {
+      return Object.values(this.buffs.meals || {}).filter((f) => f.until > time).sort((a, b) => (b.at || 0) - (a.at || 0))
+        .map((f) => ({ effect: f.effect, id: f.id, n: f.n || 1, value: f.value, left: f.until - time }));
+    }
     foodDamage(time) { return this.fedBy('fire', time); }
     // Round 32: the fields' food: 'well' (your health x value) and 'warm' (value of your health back a second)
     foodHealth(time) { return this.fedBy('well', time); }
-    foodRegen(time) { const f = this.buffs.fed; return f && f.effect === 'warm' && f.until > time ? f.value : 0; }
+    foodRegen(time) { const f = this.meal('warm', time); return f ? f.value : 0; }
 
     unequip(slot) {
       const id = this.equipped[slot];
@@ -592,10 +604,11 @@
           combatant.cw.events.push({ type: 'heal', who: combatant, amount });
         }
         // (round 34, owner: "cooking stacks to 5 x"; chose "Eating the same meal again adds to its effect, up to 5 times"):
-        // the same food again while it works adds a meal (up to food_stack) and starts its time again; another replaces it
-        const f = this.buffs.fed, now = combatant.cw.time;
+        // the same food again while it works adds a meal (up to food_stack) and starts its time again
+        // (round 38: another kind works beside it; a food of the same effect would take its place)
+        const M = this.buffs.meals || (this.buffs.meals = {}), eff = it.food.effect, now = combatant.cw.time, f = M[eff];
         const n = f && f.id === id && f.until > now ? Math.min(DATA.food_stack || 1, (f.n || 1) + 1) : 1;
-        this.buffs.fed = { until: now + it.food.seconds, value: mealValue(it.food, n), effect: it.food.effect, id, n };
+        M[eff] = { until: now + it.food.seconds, value: mealValue(it.food, n), effect: eff, id, n, at: now };
         this.remove(id, 1);
         this.events.push({ type: 'use', id, food: true, n });
         return true;

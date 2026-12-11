@@ -885,7 +885,7 @@
       // armour (the player's worn armour) or a creature hiding in its shell takes less; (round 13) a boss
       // behind its ward takes nothing at all
       if (tgt.takenMultiplier) {
-        const k = tgt.takenMultiplier();
+        const k = tgt.takenMultiplier(src, opts);         // (round 38: who hit it, and how: a boss's raised shield)
         if (k <= 0) {
           if (src && src.isPlayer) { this.events.push({ type: 'immune', target: tgt, source: src }); tgt.provokedAt = this.time; }
           if (src && src !== tgt && !src.dead) this.provoke(tgt, src);

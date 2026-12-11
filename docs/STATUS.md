@@ -469,6 +469,45 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 38 (2026-12-08): the rift's look, bosses that fight differently, Old Greyhorn's herd, meals side by side
+Owner (2026-12-08): "rift portals look bad glitchy , gibe bosses some different abilities . old grayhorn sometimes doesent
+attack you and when he summons help, they are 2 far. should be in combat alrready. multiplet type of food can be used at
+the same time".
+- **The rift** (the gates in Millford, Tidemark and Brightwater; a road event's rift; a trial's): drawn again as camera-
+  facing sprites that never write depth (a jagged tear, two swirls turning against each other, a bright ragged edge, a
+  glow), with dark shards orbiting and motes drawn in. The old one's flat discs fought each other (the stripes) and
+  vanished edge on. It fades as the camera comes right up to it.
+- **Bosses**: the sixteen that fought with the same sweep and ring (six round-23 bosses, the seven castle lords) and three
+  beasts that were copies of others (Grizzlemane, Old Ironhorn, the Ash-Mother) each have a kit of their own
+  (`content/r38.js`). New moves in `bossfight.js`: **blink** (vanishes; a ring shows behind you and it strikes out of
+  it), **guard** (shield up or horns down: blows from in front land 15%; it turns slowly; go round; then a bash),
+  **snare** (a net, a bola, roots: caught, you are held at 10–15% of your pace for about 2 s), **traps** (snap traps
+  round you; armed after a second), **mend** (it heals 10–12%; hurt it 4% meanwhile or stun it and it breaks: it
+  reels), **tether** (a grip that drains you and heals it; get past its reach and it snaps), **quake** (a row of bursts
+  runs at you; rows can fan out); a cone can be a **flurry** (`count`) and a charge can leave **fire** (`trail`). Each
+  phase's hint says what to do. The beasts say their own words now (not Bramblemaw's, Redhorn's, Mother Silt's).
+  - Who does what: Garrow leaps, cracks the ground, swings three times; Hask Ravel throws bolas and sets traps; Morrow
+    Vane steps through her lamp's light and burns it white; Corran Vell cuts in flurries and steps out of the reeds
+    behind you; Merek Saltjaw drags you into sinking sand and mends from his water skin; Kell Brine's charge leaves fire,
+    then he fights from the dark; Mother Grieve grips you with the grave and is warded by grave markers; Corvin Snare's
+    yard is set with traps and nets; Vashka Redscar is everywhere at once; Ogrin Slagjaw's slag cracks burn; Black Esk
+    drags you with the undertow and nets you; the Rootwarden's roots run at you and hold you, and he drinks sap to mend;
+    Captain Roak fights behind a raised shield, then the roof burns down; Grizzlemane throws thorns all round; Old
+    Ironhorn charges twice and lowers his horns like a wall; the Ash-Mother breathes ash, calls Ashhounds, bathes to mend.
+  - The boss bar shows each: Vanished, Shield up: strike from behind, Mending: hit it hard!, Draining you: get away!
+    (new icons). On screen: a puff where one vanishes and comes out, a pale shield, iron (or bramble) jaws on the ground,
+    a net round you, a green glow, dark beads from you to whoever grips you.
+- **Old Greyhorn**: he comes for you when you come near him, not only near his hollow's middle; a charge that carries him
+  just over his hollow's edge no longer sends him walking home past you. His herd call brings two Crag Horns in beside
+  you (7 m off), inside his hollow, in the fight at once (they were 25 m off on his far side, and, being calm creatures
+  in the land, never joined in), and they keep after you as long as he fights (not only to a Crag Horn's own 22 m).
+  Anything summoned to fight fights now.
+- **Meals**: one of each kind works at once (Roast Meat, Drake Steak, Chitin Roast, Flatbread, Cabbage Stew); the same
+  meal again still adds to itself (up to 5). The row over your health shows each; saves keep each. Their words say so.
+- Lab → Travel → Bosses' new abilities, Old Greyhorn, meals: pick a boss, Fight it (a quest's boss is let out for the
+  Lab; a lord: on the top of its keep), Next phase, and its moves to pick (it does that next); Old Greyhorn: his herd
+  call; Eat one of each meal. Tests `tests/round38.js`, `check_round38.py`. The app is version 43.
+
 ## How to work on the Lab now
 - Edit the scripts in `tools/web_preview/` (`app.js` draws and runs the page; `combat.js`, `wildlife.js`, `inventory.js`,
   `frontier.js`... are the systems) or the data in `tools/web_preview/combat_data.json` (combat, items, quests, the world's
@@ -480,7 +519,7 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -490,6 +529,10 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 38: walk up to a rift gate (Lab → Travel → Rift Trials → Go to Millford's rift gate) and round
+   it. Lab → Travel → Bosses' new abilities: pick a boss, Fight it, pick its moves one by one (Next phase for the rest);
+   try Captain Roak (get behind his shield), Mother Grieve (run from her grip), Merek in phase 3 (break his mending).
+   Old Greyhorn: his herd call (they come in beside you and fight). Eat one of each meal (five over your health).
 0. Owner playtest of round 37: Lab → Travel → Building with copper and iron: Metal kit, then B: the Metal and Home tabs;
    A workshop here (G at the anvil, the stove, the chest, the bell); A fenced yard here (G at the gate).
 0. Owner playtest of round 36: Lab → Travel → Rift Trials and new kinds of quest: Go to Millford's rift gate, G, buy a

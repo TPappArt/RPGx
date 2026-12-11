@@ -49,17 +49,18 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const base = inv.damageTaken(cw.time);
   const steps = [];
   for (let k = 0; k < 7; k++) { inv.use('roast_meat', pc); steps.push(Math.round((inv.damageTaken(cw.time) / base) * 1000) / 1000); }
-  check(steps[0] === 0.96 && steps[1] === 0.92 && steps[4] === 0.8 && steps[5] === 0.8 && steps[6] === 0.8 && inv.buffs.fed.n === 5,
+  check(steps[0] === 0.96 && steps[1] === 0.92 && steps[4] === 0.8 && steps[5] === 0.8 && steps[6] === 0.8 && inv.fedMeals(cw.time, 'hearty') === 5,
     `Roast Meat: each one adds 4% less damage, up to five (${steps.join(', ')})`);
   cw.time += 300;
   inv.use('roast_meat', pc);
-  check(inv.buffLeft('fed', cw.time) === D.items.roast_meat.food.seconds && inv.buffs.fed.n === 5, 'another while it works starts its ten minutes again');
+  check(inv.meal('hearty', cw.time).until - cw.time === D.items.roast_meat.food.seconds && inv.fedMeals(cw.time, 'hearty') === 5, 'another while it works starts its ten minutes again');
   inv.use('drake_steak', pc);
-  check(inv.buffs.fed.n === 1 && inv.damageTaken(cw.time) === base && near(inv.foodDamage(cw.time), 1.04, 1e-9), 'another food replaces it, from one');
+  // (round 38, owner: "multiplet type of food can be used at the same time": another food works beside it now)
+  check(inv.fedMeals(cw.time, 'fire') === 1 && near(inv.damageTaken(cw.time) / base, 0.8, 1e-9) && near(inv.foodDamage(cw.time), 1.04, 1e-9), 'another food works beside it, from one (round 38)');
   cw.time += 700;
   check(inv.foodDamage(cw.time) === 1 && inv.fedMeals(cw.time) === 0, 'ten minutes on, it is gone');
   inv.use('flatbread', pc);
-  check(inv.fedMeals(cw.time) === 1, 'a meal after it ran out starts again from one');
+  check(inv.fedMeals(cw.time, 'well') === 1, 'a meal after it ran out starts again from one');
   for (let k = 0; k < 4; k++) inv.use('flatbread', pc);
   check(near(inv.foodHealth(cw.time), 1.2, 1e-9), `Flatbread x5: health x1.2 (${inv.foodHealth(cw.time)})`);
   for (let k = 0; k < 5; k++) inv.use('cabbage_stew', pc);

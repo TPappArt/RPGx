@@ -460,6 +460,16 @@
       path('M16 5.6 L20 12.6 L18.6 25.6 H13.4 L12 12.6 Z', '#9fe6f4', '#1f5d7a', 1) + line('M16 6.6 V25', '#ffffff', 0.6, ' opacity="0.7"'),
     aloft: () => path('M16 13 Q10.4 6.4 3.4 9.6 Q8.6 11.4 9.6 15.6 Q12.6 13.6 16 16.4 Q19.4 13.6 22.4 15.6 Q23.4 11.4 28.6 9.6 Q21.6 6.4 16 13 Z', '#9aa6be', '#2b3448', 1.1) +
       path('M11.4 23.4 L16 18.6 L20.6 23.4', 'none', '#ffd27a', 1.8) + path('M11.4 28 L16 23.2 L20.6 28', 'none', '#ffd27a', 1.4),
+    // round 38: a raised shield (hit it from behind: the arrow round it); mending (a green drop and its plus); a grip
+    // that drains you (a dark chain); vanished (a puff of smoke)
+    shield: () => path('M16 3.4 L25.6 7 V14.6 Q25.6 23.2 16 28 Q6.4 23.2 6.4 14.6 V7 Z', '#8fa6c8', '#1f2b3d', 1.4) +
+      path('M16 7.6 L21.8 9.8 V14.8 Q21.8 20 16 23.4 Z', '#c8d8f0', 'none', 0) + path('M27.4 22 Q29.6 27.6 23.6 29.4', 'none', '#ffd27a', 1.6) + path('M22.6 27.4 L23.6 29.4 L25.8 28.6', 'none', '#ffd27a', 1.4),
+    mend: () => path('M16 3.6 Q24.4 13.6 24.4 19.2 Q24.4 27.6 16 27.6 Q7.6 27.6 7.6 19.2 Q7.6 13.6 16 3.6 Z', '#5ed47a', '#174a24', 1.4) +
+      line('M16 14.4 V23.4 M11.5 18.9 H20.5', '#eaffef', 2.2),
+    tether: () => [[9, 23], [16, 16], [23, 9]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="3" transform="rotate(-45 ${x} ${y})" fill="none" stroke="#b78cff" stroke-width="2.2"/>`).join('') +
+      dot(6, 26, 2.4, '#ff6b5a', '#5a1410', 0.8),
+    vanish: () => dot(11, 18, 6, '#7a6a94', '#2e2440', 1) + dot(20, 15, 7, '#8e7eaa', '#2e2440', 1) + dot(17, 22, 5.6, '#6a5a84', '#2e2440', 1) +
+      line('M22 25.6 L27 29', '#ffd27a', 1.4) + line('M24.8 21.6 L29.4 22.6', '#ffd27a', 1.4),
   };
   function mechanicIcon(kind, cls) { return MECH[kind] ? wrap(MECH[kind](), 'mech' + (cls ? ' ' + cls : '')) : ''; }
   // Phase n of a boss fight's `of` (2, or 3 for the raid's last): a mark for each, the reached ones lit.

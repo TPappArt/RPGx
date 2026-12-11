@@ -1558,7 +1558,8 @@ varying vec3 vDetailPos;
     // Round 13: the world bosses, one in each area's clearing (world.js; their fights: bossfight.js)
     const worldBosses = new WD.WorldBosses(cw);
     // (round 23: a quest's own boss is only out while that quest is under way)
-    worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active';
+    const labOpen38 = new Set();          // (round 38: quest bosses let out for the Lab, to fight their new kits)
+    worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active' || labOpen38.has(spec.id);
     let atlas = new WD.Atlas();
     let roadEvent = null;               // (round 33) the road event on now: {kind, K, x, z, yaw, area, level, foes, props, people, wave, t, engaged, state}
     let trial = null, task = null;      // (round 36) the Rift Trial on now; the defend / hold / chase / rescue quest under way here
@@ -1643,7 +1644,7 @@ varying vec3 vDetailPos;
         const sp = a.vis.sp;
         // (round 20: the territories put 12 to 20 in one stretch: the bigger ones drawn to 115 m, 90 on a phone; small in the haze past that)
         const range = sp.radius > 0.3 || a.vis.sid === 'bellkite' ? (coarse ? 90 : 115) : (a.vis.sid === 'butterfly' ? 30 : 50);
-        a.vis.root.visible = d < range;
+        a.vis.root.visible = d < range && !(a.combatant && a.combatant.vanish);
         if (!a.vis.root.visible) continue;
         a.vis.root.position.set(x, y, z);
         a.vis.visual.rotation.set(pitch, yaw, roll);
@@ -3187,8 +3188,10 @@ varying vec3 vDetailPos;
         if (ev.type === 'use' && ev.food) {
           const F = CD.items[ev.id].food, n = ev.n || 1;
           // (round 34: meals of a kind add up, to food_stack)
+          const others = inventory.meals(cw.time).filter((m) => m.effect !== F.effect).length;
           toast(`${itemName(ev.id)}: ${F.name}${n > 1 ? ` \u00d7${n}` : ''} for ${Math.round(F.seconds / 60)} minutes: ${mealSays(F, n)}.` +
-            (n < (CD.food_stack || 1) ? ` Another adds to it (up to ${CD.food_stack}).` : ` That is the most it gives.`));
+            (n < (CD.food_stack || 1) ? ` Another adds to it (up to ${CD.food_stack}).` : ` That is the most it gives.`) +
+            (others ? ` It works with your other meal${others > 1 ? 's' : ''} (${others + 1} at once).` : ''));      // (round 38: meals side by side)
         }
       }
       inventory.events.length = 0;
@@ -3239,9 +3242,8 @@ varying vec3 vDetailPos;
         const left = inventory.buffLeft(kind, cw.time);
         if (left > 0) parts.push([kind, id, Math.ceil(left)]);
       }
-      // (round 31: the food you ate, in minutes)
-      const fed = inventory.buffs.fed, fedLeft = inventory.buffLeft('fed', cw.time);
-      if (fed && fedLeft > 0) parts.push(['fed', fed.id, (fed.n > 1 ? `\u00d7${fed.n} ` : '') + (fedLeft > 90 ? Math.ceil(fedLeft / 60) + 'm' : Math.ceil(fedLeft) + 's')]);
+      // (round 31: the food you ate, in minutes; round 38: each kind of meal working, side by side)
+      for (const m of inventory.meals(cw.time)) parts.push(['fed', m.id, (m.n > 1 ? `\u00d7${m.n} ` : '') + (m.left > 90 ? Math.ceil(m.left / 60) + 'm' : Math.ceil(m.left) + 's')]);
       const key = parts.map((p) => p.join(':')).join(',');
       if (key === buffKey) return;
       buffKey = key;
@@ -4785,7 +4787,9 @@ varying vec3 vDetailPos;
       // 2026-10-26: the beasts' falling shards and rocks, sand spouts and silt
       shards: [0.62, 0.86, 1.0], rocks: [0.55, 0.5, 0.46], silt: [0.42, 0.5, 0.34],
       // round 13: thorns, spores, the dark of the raid
-      thorn: [0.6, 0.42, 0.2], spores: [0.78, 0.86, 0.45], shadow: [0.45, 0.25, 0.7] };
+      thorn: [0.6, 0.42, 0.2], spores: [0.78, 0.86, 0.45], shadow: [0.45, 0.25, 0.7],
+      // round 38: the Ash-Mother's ash; a boss mending
+      ash: [0.52, 0.49, 0.47], mend: [0.45, 0.95, 0.55] };
     const fallGeo = { shards: new THREE.OctahedronGeometry(0.42, 0), rocks: new THREE.DodecahedronGeometry(0.5, 0) };
     fallGeo.shards.scale(0.55, 1.6, 0.55);
     function addEffect(obj, life, grow, pulse = false) {
@@ -4931,6 +4935,8 @@ varying vec3 vDetailPos;
         disc.position.set(e.at.x, world.groundY(e.at.x, e.at.z) + 0.05, e.at.z);
         effects.push({ obj: disc, age: 0, life: e.life, grow: 0, pool: true });
         scene.add(disc);
+      } else if (e.fx === 'trap') {
+        addTrap38(e);                    // (round 38: a boss's snap trap)
       } else if (e.fx === 'cone') {
         const half = e.angle / 2 * Math.PI / 180;
         const geo = new THREE.CircleGeometry(e.range, 12, -half, half * 2);
@@ -5065,6 +5071,223 @@ varying vec3 vDetailPos;
       }
     }
 
+    // ---------------------------------------------------------------- round 38: the bosses' newer moves, to see
+    // (owner, 2026-12-08: "gibe bosses some different abilities"; bossfight.js does them). A puff of smoke (or a flash,
+    // or dust) where one vanishes and where it comes out; a curved shield in front of one with its guard up; a line of
+    // dark beads from you to one that grips you; a green glow round one that mends; snap traps on the ground; a net
+    // round you while you are held.
+    const DEG38 = Math.PI / 180;
+    let puffTex = null;
+    function puffTexture() {
+      if (puffTex) return puffTex;
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+      grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+      puffTex = new THREE.CanvasTexture(c);
+      return puffTex;
+    }
+    const puffs = [];
+    function puff(at, color, n = 10, size = 1.3) {
+      if (!at || Math.hypot(at.x - camera.position.x, at.z - camera.position.z) > 90) return;
+      const light = color === 'blast' || color === 'fire' || color === 'mend';
+      const col = srgb(FX_COLORS[color] || FX_COLORS.shadow);
+      for (let k = 0; k < n; k++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), color: col, transparent: true, depthWrite: false, opacity: 0.85, fog: false,
+          blending: light ? THREE.AdditiveBlending : THREE.NormalBlending }));
+        const a = Math.random() * Math.PI * 2, r = Math.random() * 0.5;
+        sp.position.set(at.x + Math.cos(a) * r, at.y + 0.3 + Math.random() * 1.4, at.z + Math.sin(a) * r);
+        sp.scale.setScalar(size * (0.6 + Math.random() * 0.5));
+        sp.renderOrder = 6;
+        scene.add(sp);
+        puffs.push({ sp, age: 0, life: 0.55 + Math.random() * 0.4, vx: Math.cos(a) * (0.8 + Math.random()), vz: Math.sin(a) * (0.8 + Math.random()), vy: 0.5 + Math.random() * 0.8, s0: sp.scale.x });
+      }
+    }
+    function updatePuffs(dt) {
+      for (let i = puffs.length - 1; i >= 0; i--) {
+        const p = puffs[i];
+        p.age += dt;
+        const k = p.age / p.life;
+        if (k >= 1) { scene.remove(p.sp); p.sp.material.dispose(); puffs.splice(i, 1); continue; }
+        p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.sp.position.z += p.vz * dt;
+        p.sp.scale.setScalar(p.s0 * (1 + k * 1.2));
+        p.sp.material.opacity = 0.85 * (1 - k) * Math.min(1, p.age / 0.06);
+      }
+    }
+
+    // What each fight shows while one of its moves lasts (its boss's shield, grip, glow).
+    const looks38 = new Map();              // fight -> {shield, beads, glow, ring}
+    const SHIELD_LOOK = { color: [0.5, 0.68, 0.98], horns: [0.78, 0.66, 0.46] };
+    function look38(f) {
+      let L = looks38.get(f);
+      if (L) return L;
+      L = { shield: null, beads: null, glow: null, ring: null };
+      looks38.set(f, L);
+      return L;
+    }
+    function dropLook38(f, L) {
+      for (const o of [L.shield, L.beads, L.glow, L.ring]) {
+        if (!o) continue;
+        scene.remove(o);
+        o.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
+      }
+      looks38.delete(f);
+    }
+    function shieldLook(c, arc, beast) {
+      const r = c.ch.def.capsule_radius + (beast ? 0.5 : 0.65), h = Math.max(1.7, c.ch.def.capsule_height * 0.95);
+      const geo = new THREE.CylinderGeometry(r, r * 1.08, h, 12, 1, true, -arc / 2 * DEG38, arc * DEG38);
+      geo.translate(0, h / 2 + 0.05, 0);
+      const col = srgb(beast ? SHIELD_LOOK.horns : SHIELD_LOOK.color);
+      const g = new THREE.Group();
+      // a pale, see-through wall with its slats and rims drawn (not every triangle: that read as a white cage)
+      const skin = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+      const grid = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 4), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
+      skin.renderOrder = 5; grid.renderOrder = 5;
+      g.add(skin, grid);
+      g.userData = { skin, grid };
+      scene.add(g);
+      return g;
+    }
+    function beadsLook() {
+      const g = new THREE.Group();
+      for (let k = 0; k < 14; k++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), color: srgb([0.72, 0.38, 1.0]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        sp.renderOrder = 6;
+        g.add(sp);
+      }
+      scene.add(g);
+      return g;
+    }
+    function mendLook() {
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), color: srgb(FX_COLORS.mend), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      glow.renderOrder = 6;
+      scene.add(glow);
+      const geo = new THREE.RingGeometry(0.82, 1, 40);
+      geo.rotateX(-Math.PI / 2);
+      const ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: srgb(FX_COLORS.mend), transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+      ring.renderOrder = 4;
+      scene.add(ring);
+      return { glow, ring };
+    }
+    function updateLooks38(dt) {
+      const t = cw.time;
+      for (const [f, L] of looks38) {
+        const c = f.boss, alive = c && !c.dead && cw.combatants.indexOf(c) >= 0;
+        if (!alive) { dropLook38(f, L); continue; }
+        const at = c.ch.position;
+        // shield up (or horns down): a curved, faintly gridded shield in front of it, turning with it
+        const up = f.mood === 'guard' && f.stage === 'up' && f.move;
+        if (up && !L.shield) L.shield = shieldLook(c, f.move.arc || 140, !!c.wild);
+        if (L.shield) {
+          L.shield.visible = !!up;
+          if (up) {
+            L.shield.position.set(at.x, at.y + ((c.wild && c.wild.lift) || 0), at.z);
+            L.shield.rotation.y = c.ch.facingYaw;
+            const flash = Math.max(0, 1 - (t - (f.blockedAt || -9)) / 0.35);
+            L.shield.userData.skin.material.opacity = 0.18 + 0.05 * Math.sin(t * 6) + 0.3 * flash;
+            L.shield.userData.grid.material.opacity = 0.4 + 0.45 * flash;
+          } else { scene.remove(L.shield); L.shield.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); L.shield = null; }
+        }
+        // a grip: beads of dark light run from you to it
+        const grip = f.mood === 'tether' && f.stage !== 'dazed' && cw.player && !cw.player.dead;
+        if (grip && !L.beads) L.beads = beadsLook();
+        if (L.beads) {
+          L.beads.visible = !!grip;
+          if (grip) {
+            const a = chestOf(cw.player, 0.55), b = chestOf(c, 0.6), n = L.beads.children.length;
+            L.beads.children.forEach((sp, k) => {
+              const q = ((k / n) + t * 0.9) % 1, w = Math.sin(q * Math.PI);
+              sp.position.set(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * q + Math.sin(t * 7 + k) * 0.12 * w, a.z + (b.z - a.z) * q);
+              sp.scale.setScalar(0.32 + 0.22 * w);
+              sp.material.opacity = 0.55 + 0.4 * w;
+            });
+          }
+        }
+        // mending: a green glow on it and a ring round its feet, pulsing
+        const mending = f.mood === 'mend' && f.stage === 'mend';
+        if (mending && !L.glow) { const m = mendLook(); L.glow = m.glow; L.ring = m.ring; }
+        if (L.glow) {
+          L.glow.visible = L.ring.visible = mending;
+          if (mending) {
+            const p = 0.5 + 0.5 * Math.sin(t * 5), h = c.ch.def.capsule_height;
+            L.glow.position.set(at.x, at.y + h * 0.55, at.z);
+            L.glow.scale.setScalar(h * (1.3 + 0.3 * p));
+            L.glow.material.opacity = 0.35 + 0.3 * p;
+            const r = c.ch.def.capsule_radius + 1.2 + 0.25 * p;
+            L.ring.position.set(at.x, world.groundY(at.x, at.z) + 0.07, at.z);
+            L.ring.scale.set(r, 1, r);
+            L.ring.material.opacity = 0.35 + 0.35 * p;
+          }
+        }
+      }
+      updatePuffs(dt);
+      updateTraps38(dt);
+      updateNet38();
+    }
+
+    // Snap traps: iron jaws (or a tangle of bramble) on the ground; armed, they glint red. Gone when sprung or old.
+    const traps38 = [];
+    function addTrap38(e) {
+      const tr = e.trap, R = tr.radius, bramble = e.color === 'thorn';
+      const g = new THREE.Group();
+      const metal = new THREE.MeshStandardMaterial({ color: srgb(bramble ? [0.36, 0.26, 0.14] : [0.42, 0.42, 0.45]), roughness: bramble ? 0.9 : 0.45, metalness: bramble ? 0 : 0.6, flatShading: true });
+      const base = new THREE.Mesh(new THREE.TorusGeometry(R * 0.82, 0.07, 5, 18), metal);
+      base.rotation.x = Math.PI / 2;
+      base.position.y = 0.06;
+      g.add(base);
+      const tooth = new THREE.ConeGeometry(0.07, 0.3, 4);
+      for (let k = 0; k < 12; k++) {
+        const a = k / 12 * Math.PI * 2, m = new THREE.Mesh(tooth, metal);
+        m.position.set(Math.cos(a) * R * 0.82, 0.18, Math.sin(a) * R * 0.82);
+        m.rotation.set(0, -a, (bramble ? 0.9 : 0.55));      // (leaning in: jaws)
+        g.add(m);
+      }
+      const plate = new THREE.Mesh(new THREE.CircleGeometry(R * 0.4, 12), new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.25, 0.15]), transparent: true, opacity: 0, depthWrite: false }));
+      plate.rotation.x = -Math.PI / 2;
+      plate.position.y = 0.05;
+      g.add(plate);
+      g.position.set(tr.at.x, world.groundY(tr.at.x, tr.at.z), tr.at.z);
+      g.rotation.y = Math.random() * 6.28;
+      scene.add(g);
+      traps38.push({ g, tr, fight: e.fight, plate, metal });
+      puff({ x: tr.at.x, y: g.position.y - 0.2, z: tr.at.z }, bramble ? 'thorn' : 'stone', 3, 0.8);
+    }
+    function updateTraps38() {
+      for (let i = traps38.length - 1; i >= 0; i--) {
+        const T = traps38[i];
+        if (T.fight.traps.indexOf(T.tr) < 0) {
+          scene.remove(T.g);
+          const geos = new Set(), mats = new Set();
+          T.g.traverse((m) => { if (m.geometry) geos.add(m.geometry); if (m.material) mats.add(m.material); });
+          geos.forEach((x) => x.dispose()); mats.forEach((x) => x.dispose());
+          traps38.splice(i, 1);
+          continue;
+        }
+        const armed = cw.time >= T.tr.armAt;
+        T.plate.material.opacity = armed ? 0.35 + 0.25 * Math.sin(cw.time * 6 + i) : 0;
+      }
+    }
+
+    // Held fast: a net (or roots, or a bola's cords) round you while it lasts.
+    let net38 = null, netFx = 'thorn';
+    function updateNet38() {
+      const held = playerCombat.snareUntil > cw.time && !playerCombat.dead;
+      if (held && !net38) {
+        const col = netFx === 'thorn' ? [0.45, 0.36, 0.2] : netFx === 'silt' ? [0.5, 0.56, 0.46] : [0.6, 0.6, 0.62];
+        const geo = new THREE.SphereGeometry(0.9, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
+        net38 = new THREE.LineSegments(new THREE.WireframeGeometry(geo), new THREE.LineBasicMaterial({ color: srgb(col), transparent: true, opacity: 0.9 }));
+        geo.dispose();
+        scene.add(net38);
+      }
+      if (!net38) return;
+      if (!held) { scene.remove(net38); net38.geometry.dispose(); net38.material.dispose(); net38 = null; return; }
+      const p = playerActor.vis.root.position, left = playerCombat.snareUntil - cw.time;
+      net38.position.set(p.x, p.y + 0.15, p.z);
+      net38.scale.set(1, 1.25 + 0.05 * Math.sin(cw.time * 9), 1);
+      net38.material.opacity = Math.min(0.9, left * 2);
+    }
+
     // A boss's bar at the top of the screen while you fight it (Old Greyhorn, Vesh Sandscar).
     // Events may carry their own line to show (dungeon.js).
     let bossActive = null;
@@ -5148,6 +5371,58 @@ varying vec3 vDetailPos;
         sound.thump(at);
         floatText(at, 'Ward broken!', 'crit', c.ch.def.capsule_height + 0.7);
         if (e.line) toast(e.line);
+      // round 38: the newer moves (bossfight.js)
+      } else if (e.what === 'blink') {
+        puff(e.at || at, e.fx, 12);
+        sound.whoosh(at);
+        if (!e.again) floatText(at, e.name || 'Vanishes', 'note', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'strike') {
+        puff(e.at || at, e.fx, 9);
+        sound.thump(at);
+        floatText(at, e.name || 'Strikes', 'crit', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'guard') {
+        look38(c.bossFight);
+        sound.clang(at, 0.6);
+        floatText(at, e.name || 'Shield up', 'note', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'guard_down') {
+        if (beast) sound.bellow(at); else sound.shout(at);
+        floatText(at, e.name || 'Bash', 'crit', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'blocked') {
+        sound.clang(at, 1);
+        floatText(at, 'Blocked: go round!', 'note', c.ch.def.capsule_height + 0.3);
+      } else if (e.what === 'flurry') {
+        floatText(at, e.name || 'Flurry', 'note', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'mend') {
+        look38(c.bossFight);
+        sound.drink();
+        floatText(at, e.name || 'Mending', 'heal', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'mend_broken') {
+        sound.smash();
+        puff(chestOf(c, 0.4), 'mend', 8, 1.0);
+        floatText(at, 'Broken!', 'crit', c.ch.def.capsule_height + 0.7);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'mended') {
+        floatText(at, 'Mended', 'heal', c.ch.def.capsule_height + 0.6);
+      } else if (e.what === 'tether') {
+        look38(c.bossFight);
+        sound.drain(at);
+        floatText(at, e.name || 'Grips you', 'crit', c.ch.def.capsule_height + 0.6);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'tether_snap') {
+        sound.smash();
+        floatText(at, 'Grip broken!', 'crit', c.ch.def.capsule_height + 0.7);
+        if (e.line) toast(e.line);
+      } else if (e.what === 'snared') {
+        if (e.target === playerCombat) {
+          netFx = e.fx || 'thorn';
+          floatText(player.position, 'Held!', 'crit', 2.2);
+          sound.snap(player.position);
+        }
+      } else if (e.what === 'trap') {
+        sound.snap(e.at || at);
+        puff(e.at || at, 'stone', 4, 0.7);
       }
     }
 
@@ -7891,6 +8166,34 @@ varying vec3 vDetailPos;
           for (const [r, v, d] of [[0.5, 0.05, 3.4], [1, 0.07, 2.8], [1.19, 0.035, 2.0], [1.5, 0.03, 1.6], [2, 0.03, 1.3], [2.52, 0.02, 0.9], [2.67, 0.015, 0.8], [3.17, 0.01, 0.5]]) tone('effects', f * r, t0, d, v * k);
         },
         growl(at) { if (ready()) tone('creatures', 95, ctx.currentTime, 0.6, 0.07 * (at ? Math.max(0.2, 1 - near(at) / 40) : 1), 'sawtooth', 0.7); },
+        // round 38: a boss vanishing (a rush of air, falling); a blow on a raised shield; a trap or a net snapping shut;
+        // a grip that drains you (a low, wavering hum)
+        whoosh(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, k = at ? Math.max(0.2, 1 - near(at) / 50) : 1, len = Math.floor(ctx.sampleRate * 0.5);
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+          const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+          src.buffer = buf; f.type = 'bandpass'; f.Q.value = 2;
+          f.frequency.setValueAtTime(1800, t0); f.frequency.exponentialRampToValueAtTime(260, t0 + 0.45);
+          g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12 * k, t0 + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+          src.connect(f); f.connect(g); g.connect(bus.effects); src.start(t0); src.stop(t0 + 0.5);
+        },
+        clang(at, v = 1) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, k = v * (at ? Math.max(0.25, 1 - near(at) / 40) : 1);
+          tone('effects', 1180, t0, 0.35, 0.04 * k, 'square', 0.9); tone('effects', 1720, t0, 0.22, 0.025 * k, 'triangle', 0.6); tone('effects', 190, t0, 0.12, 0.05 * k, 'triangle', 0.5);
+        },
+        snap(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, k = at ? Math.max(0.3, 1 - near(at) / 35) : 1;
+          tone('effects', 900, t0, 0.05, 0.06 * k, 'square', 0.3); tone('effects', 320, t0 + 0.02, 0.1, 0.05 * k, 'triangle', 0.4);
+        },
+        drain(at) {
+          if (!ready()) return;
+          const t0 = ctx.currentTime, k = at ? Math.max(0.3, 1 - near(at) / 40) : 1;
+          tone('creatures', 62, t0, 2.2, 0.08 * k, 'sawtooth', 0.85); tone('creatures', 93, t0 + 0.1, 1.8, 0.04 * k, 'sine', 0.8);
+        },
         bellow(at) {
           if (!ready()) return;
           const t0 = ctx.currentTime, v = 0.11 * Math.max(0.25, 1 - near(at) / 70);
@@ -8295,7 +8598,7 @@ varying vec3 vDetailPos;
         quests: questLog.save(), progress: progress.save(), den: den.save(), atlas: atlas.save(), worldBosses: worldBosses.save(),
         gather: gather.save(), builds: builds.save(),             // round 16: trees and rocks you took, what you built
         story: story.save(), shop: shopStock.save(),             // round 24: the draughts you bought from each trader
-        fed: inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1 } : undefined,   // round 31: the food you ate
+        meals: inventory.meals(cw.time).map((m) => ({ id: m.id, left: Math.round(m.left), n: m.n })),   // round 31: the food you ate (round 38: each kind)
         trials: Object.assign({}, trialStats) };                 // round 36: Rift Trials tried, won, the best time
     }
     function saveGame() {
@@ -8332,10 +8635,14 @@ varying vec3 vDetailPos;
         cw.respawnPoint = V.make(...S.PLAYER_START);
       }
       inventory = INV.Inventory.load(data.inventory);
-      // (round 31: the food you ate keeps working where you left off)
-      if (data.fed && CD.items[data.fed.id] && CD.items[data.fed.id].food && data.fed.left > 0) {
-        const F = CD.items[data.fed.id].food, n = Math.max(1, Math.min(CD.food_stack || 1, Math.floor(data.fed.n) || 1));     // (round 34: how many meals)
-        inventory.buffs.fed = { until: cw.time + Math.min(F.seconds, data.fed.left), value: INV.mealValue(F, n), effect: F.effect, id: data.fed.id, n };
+      // (round 31: the food you ate keeps working where you left off; round 38: each kind of meal; a save from before
+      // has one, `fed`)
+      for (const [k, m] of [].concat(data.meals || [], data.fed ? [data.fed] : []).entries()) {
+        if (!m || !CD.items[m.id] || !CD.items[m.id].food || !(m.left > 0)) continue;
+        const F = CD.items[m.id].food, n = Math.max(1, Math.min(CD.food_stack || 1, Math.floor(m.n) || 1));     // (round 34: how many meals)
+        const M = inventory.buffs.meals || (inventory.buffs.meals = {});
+        if (M[F.effect]) continue;
+        M[F.effect] = { until: cw.time + Math.min(F.seconds, m.left), value: INV.mealValue(F, n), effect: F.effect, id: m.id, n, at: cw.time - k };
       }
       inventory.events.length = 0;
       questLog = QL.QuestLog.load(data.quests);
@@ -8790,6 +9097,106 @@ varying vec3 vDetailPos;
       saveGame();
       return n;
     }
+    // ---------------------------------------------------------------- Lab: round 38 (bosses' new abilities, Greyhorn, meals)
+    // Owner, 2026-12-08: "gibe bosses some different abilities", "old grayhorn sometimes doesent attack you and when he
+    // summons help, they are 2 far", "multiplet type of food can be used at the same time".
+    const KIT38 = Object.keys(CD.bosses).filter((k) => CD.bosses[k].kit38 && worldBosses.at(k));
+    const KIND38 = { blink: 'vanishes, comes out behind you', guard: 'shield up', snare: 'a net that holds you', traps: 'snap traps', mend: 'mends itself',
+      tether: 'a grip that drains you', quake: 'a row of bursts', cone: 'a wedge', ring: 'a ring', line: 'a charge', leap: 'a leap', hazards: 'falling rings',
+      pools: 'burning ground', volley: 'a fan of shots', pull: 'drags you in', burrow: 'under the ground', brood: 'calls its young', call: 'calls for help' };
+    {
+      const sel = $('lab38-boss');
+      for (const id of KIT38) {
+        const b = CD.bosses[id], sp = worldBosses.at(id).spec, o = document.createElement('option');
+        o.value = id;
+        o.textContent = `${b.name}${sp.high ? ' (on its keep)' : ''}, level ${sp.level || b.level}`;
+        sel.appendChild(o);
+      }
+    }
+    // the boss fight you are in, else the world boss nearest you
+    function fight38() {
+      const b = bossActive && !bossActive.dead && bossActive.bossFight ? bossActive.bossFight : null;
+      return b || nearWorldBoss();
+    }
+    function goBoss38(id) {
+      const sp = worldBosses.at(id);
+      if (!sp) return false;
+      labOpen38.add(id);
+      const s = sp.spec, yaw = s.yaw || 0, d = s.high ? 3.4 : Math.min(9, s.r - 4);
+      const x = s.pos[0] + Math.sin(yaw) * d, z = s.pos[2] + Math.cos(yaw) * d;
+      const y = s.high ? s.pos[1] + 0.3 : world.groundY(x, z) + 0.2;
+      if (den.active) leaveDen(true);
+      teleport([x, y, z], yaw + Math.PI, `Lab: ${CD.bosses[id].name}. It wakes as you come into its arena.`);
+      cw.respawnPoint = landRespawn(player.position);
+      lab38Key = '';
+      return true;
+    }
+    // make it do its move `i` (of this phase) next
+    function forceMove38(f, i) {
+      const m = f && f.phaseSpec.moves[i];
+      if (!m) return false;
+      const now = cw.time;
+      f.phaseSpec.moves.forEach((x, k) => { const key = `${f.phase}:${k}`; f.next[key] = k === i ? 0 : Math.max(f.next[key] || 0, now + 4); });
+      if (f.boss.state === 'neutral') cw.becomeHostile(f.boss, playerCombat);
+      if (m.kind === 'mend' && f.boss.health >= f.boss.maxHealth * (m.below || 0.85)) f.boss.health = Math.floor(f.boss.maxHealth * ((m.below || 0.85) - 0.05));
+      return true;
+    }
+    let lab38Key = '';
+    function syncLab38() {
+      const el = $('lab38-moves');
+      if (!el) return;
+      const f = fight38(), key = f && f.boss ? `${f.id}:${f.phase}` : '';
+      if (key === lab38Key) return;
+      lab38Key = key;
+      el.innerHTML = '';
+      if (!key) { el.innerHTML = '<small>Fight a boss and its moves show here: pick one and it does that next.</small>'; return; }
+      f.phaseSpec.moves.forEach((m, i) => {
+        const b = document.createElement('button');
+        b.className = 'pick'; b.type = 'button';
+        b.innerHTML = `${m.name || m.kind}<small>${KIND38[m.kind] || m.kind}</small>`;
+        b.title = 'It does this next';
+        b.addEventListener('click', () => { b.blur(); if (forceMove38(f, i)) toast(`Lab: ${f.spec.name} does ${m.name || m.kind} next.`); });
+        el.appendChild(b);
+      });
+    }
+    setInterval(() => { try { syncLab38(); } catch (err) { /* the Lab only */ } }, 700);
+    $('lab38-go').addEventListener('click', (e) => { e.currentTarget.blur(); goBoss38($('lab38-boss').value); });
+    $('lab38-phase').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const f = fight38();
+      if (!f || !f.boss) { toast('Go to a boss first: pick one and Fight it.'); return; }
+      const b = f.boss, s = f.spec;
+      if (f.phase >= s.phases.length) { toast(`${s.name} is in its last phase already.`); return; }
+      if (b.state === 'neutral') cw.becomeHostile(b, playerCombat);
+      b.health = Math.min(b.health, Math.floor(b.maxHealth * s.phases[f.phase].at) - 1);
+      toast(`Lab: ${s.name} drops to phase ${f.phase + 1}.`);
+    });
+    // Old Greyhorn, woken, just under his herd call: watch the Crag Horns come in close and fight
+    function greyhorn38() { return cw.combatants.find((c) => c.wild && c.wild.species === 'greyhorn' && !c.dead) || null; }
+    $('lab38-grey').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (den.active) leaveDen(true);
+      // (in his hollow, 9 m from its middle, on the side you come from)
+      const pk = wilds.pockets.find((q) => q.species === 'greyhorn'), h = { x: pk.pos[0], z: pk.pos[2] };
+      const a = Math.atan2(PLACES.hollow.pos[0] - h.x, PLACES.hollow.pos[2] - h.z);      // (toward where the road comes in)
+      const x = h.x + Math.sin(a) * 9, z = h.z + Math.cos(a) * 9;
+      teleport([x, world.groundY(x, z) + 0.2, z], a + Math.PI, 'Lab: in Greyhorn\'s Hollow. Old Greyhorn wakes, at his herd call: his Crag Horns come in close.');
+      cw.respawnPoint = landRespawn(player.position);
+      setTimeout(() => {
+        const g = greyhorn38();
+        if (!g) { toast('Old Greyhorn is not here just now: he comes back a while after he falls.'); return; }
+        cw.dealDamage(playerCombat, g, 1, { roll: false });
+        g.health = Math.min(g.health, Math.floor(g.maxHealth * 0.59));
+      }, 900);
+    });
+    $('lab38-meals').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const ids = Object.keys(CD.items).filter((k) => CD.items[k].food);
+      for (const id of ids) { inventory.add(id, 1); inventory.use(id, playerCombat); }
+      afterInventory();
+      toast(`Lab: ${ids.map((k) => CD.items[k].name).join(', ')}: ${inventory.meals(cw.time).length} meals at work at once.`);
+    });
+
     $('lab37-kit').addEventListener('click', (e) => {
       e.currentTarget.blur();
       if (!inventory.count('builders_hammer')) inventory.add('builders_hammer', 1);
@@ -10333,7 +10740,7 @@ varying vec3 vDetailPos;
         E.engaged = true;
       } else {
         const rift = makeRiftProp();
-        rift.position.set(ev.x, y + 1.6, ev.z); rift.rotation.y = yaw;
+        rift.position.set(ev.x, y + 2.0, ev.z); rift.rotation.y = yaw;
         scene.add(rift); E.props.push(rift); E.rift = rift;
       }
       E.prevTrack = atlas.tracked;
@@ -10373,18 +10780,114 @@ varying vec3 vDetailPos;
       const set = E && L && (E.state === 'won' ? L.won : E.state === 'live' ? L.live : null);
       return set ? set[Math.floor(cw.random() * set.length)] : null;
     }
+    // Round 38 (owner, 2026-12-08: "rift portals look bad glitchy"): the rift, drawn anew. The old one was three flat
+    // circles in one plane (a dark disc, a glow, a ring): the disc and the glow fought over the same depth (the stripes)
+    // and from the side it was a sliver. Now a tear in the air that always faces you (sprites: a dark heart, two violet
+    // swirls turning against each other in it, a bright jagged edge, a soft glow), shards of dark crystal turning round it
+    // (real 3D, so it reads from any side) and motes drawn into it. Nothing in it writes depth, so nothing flickers; with
+    // the camera right at it, it fades (it would fill the screen). rift.userData.tick(dt) each frame.
+    let riftTex = null;
+    function riftTextures() {
+      if (riftTex) return riftTex;
+      // the tear's outline: a tall lens with jagged sides (the same points for the heart and its edge)
+      const W = 128, H = 256, pts = [];
+      for (let k = 0; k <= 24; k++) {
+        const t = k / 24, y = 8 + t * (H - 16), w = Math.sin(t * Math.PI) ** 0.8 * (W / 2 - 14);
+        const j = k % 2 ? 1 : 0.72 + 0.16 * ((k * 7) % 3);
+        pts.push([W / 2 + w * j, y]);
+      }
+      for (let k = 24; k >= 0; k--) {
+        const t = k / 24, y = 8 + t * (H - 16), w = Math.sin(t * Math.PI) ** 0.8 * (W / 2 - 14);
+        const j = k % 2 ? 0.74 + 0.14 * ((k * 5) % 3) : 1;
+        pts.push([W / 2 - w * j, y]);
+      }
+      const lens = (g) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+      const canvas = (draw) => { const c = document.createElement('canvas'); c.width = W; c.height = H; draw(c.getContext('2d')); return new THREE.CanvasTexture(c); };
+      const heart = canvas((g) => {               // the dark inside: near black-violet in the middle, lighter at the edge
+        const gr = g.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, H / 2);
+        gr.addColorStop(0, 'rgba(10,2,22,1)'); gr.addColorStop(0.55, 'rgba(34,8,64,0.96)'); gr.addColorStop(1, 'rgba(70,24,120,0.9)');
+        g.fillStyle = gr; lens(g); g.fill();
+      });
+      const edge = canvas((g) => {                // the bright rim: a wide soft glow, then a thin white-hot line
+        g.lineJoin = 'round';
+        g.shadowColor = 'rgba(255,255,255,1)'; g.shadowBlur = 14;
+        g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 9; lens(g); g.stroke();
+        g.shadowBlur = 4; g.strokeStyle = 'rgba(255,255,255,1)'; g.lineWidth = 3; lens(g); g.stroke();
+      });
+      riftTex = { heart, edge };
+      return riftTex;
+    }
+    const riftMat = (map, color, add, opacity) => new THREE.SpriteMaterial({ map, color: srgb(color), transparent: true, opacity, depthWrite: false,
+      blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false });
     function makeRiftProp() {
       const g = new THREE.Group(); g.name = 'event-rift';
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: 0xc89cff, fog: false }));
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.62, 32), new THREE.MeshBasicMaterial({ color: 0x3a1460, transparent: true, opacity: 0.85, side: THREE.DoubleSide, fog: false }));
-      const glow = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32), new THREE.MeshBasicMaterial({ color: 0x9a5cff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
-      g.add(ring, disc, glow);
+      const T = riftTextures(), TW = 1.9, TH = 3.6;           // the tear, 1.9 m by 3.6 m
+      const glow = glowSprite([0.62, 0.32, 1.0], 6.2);
+      glow.material.opacity = 0.42; glow.renderOrder = 1;
+      const heart = new THREE.Sprite(riftMat(T.heart, [1, 1, 1], false, 0.97));
+      heart.scale.set(TW, TH, 1); heart.renderOrder = 2;
+      const swirlA = new THREE.Sprite(riftMat(swirlTexture(), [0.72, 0.42, 1.0], true, 0.75));
+      swirlA.scale.set(TW * 0.86, TW * 0.86, 1); swirlA.renderOrder = 3;
+      const swirlB = new THREE.Sprite(riftMat(swirlTexture(), [0.95, 0.7, 1.0], true, 0.45));
+      swirlB.scale.set(TW * 0.5, TW * 0.5, 1); swirlB.renderOrder = 3;
+      const edge = new THREE.Sprite(riftMat(T.edge, [0.86, 0.66, 1.0], true, 0.95));
+      edge.scale.set(TW * 1.06, TH * 1.03, 1); edge.renderOrder = 4;
+      // shards of dark crystal on a tilted ring round it
+      const shardMat = new THREE.MeshLambertMaterial({ color: srgb([0.18, 0.08, 0.3]), emissive: srgb([0.3, 0.1, 0.5]) });
+      const shardGeo = new THREE.OctahedronGeometry(0.16, 0);
+      const shards = [];
+      for (let k = 0; k < 7; k++) {
+        const m = new THREE.Mesh(shardGeo, shardMat);
+        m.scale.set(0.7, 1.9 + (k % 3) * 0.5, 0.7);
+        m.userData = { a: (k / 7) * Math.PI * 2, r: 1.35 + (k % 2) * 0.35, y: (k % 3 - 1) * 0.9, sp: 0.35 + (k % 3) * 0.12 };
+        shards.push(m); g.add(m);
+      }
+      // motes drawn into the heart from all round
+      const n = 26, seeds = [];
+      for (let i = 0; i < n; i++) seeds.push({ th: Math.random() * 6.283, ph: Math.acos(2 * Math.random() - 1), r: 0.4 + Math.random() * 1.6, sp: 0.5 + Math.random() * 0.6 });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const motes = new THREE.Points(pg, new THREE.PointsMaterial({ map: dotTexture(), color: srgb([0.85, 0.66, 1.0]), size: 0.16, transparent: true,
+        opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      motes.frustumCulled = false; motes.renderOrder = 5;
+      g.add(glow, heart, swirlA, swirlB, edge, motes);
+      const looks = [[glow, 0.42], [heart, 0.97], [swirlA, 0.75], [swirlB, 0.45], [edge, 0.95], [motes, 0.9]];
+      const wp = new THREE.Vector3(), ws = new THREE.Vector3();
+      let t = Math.random() * 10;
+      g.userData.tick = (dt) => {
+        if (!g.visible || !g.parent) return;
+        t += dt;
+        swirlA.material.rotation -= dt * 1.1;
+        swirlB.material.rotation += dt * 1.7;
+        const pulse = 1 + 0.05 * Math.sin(t * 2.6);
+        edge.scale.set(TW * 1.06 * pulse, TH * 1.03 * (1 + 0.02 * Math.sin(t * 3.4)), 1);
+        glow.scale.setScalar(6.2 * (1 + 0.08 * Math.sin(t * 1.7)));
+        for (const m of shards) {
+          const u = m.userData, a = u.a + t * u.sp;
+          m.position.set(Math.cos(a) * u.r, u.y + 0.25 * Math.sin(t * 1.3 + u.a), Math.sin(a) * u.r * 0.55);
+          m.rotation.set(0.3 * Math.sin(t + u.a), a * 2, 0.25);
+        }
+        const arr = pg.attributes.position.array;
+        seeds.forEach((s, i) => {
+          s.r -= dt * s.sp;
+          if (s.r < 0.12) { s.r = 1.6 + Math.random() * 0.5; s.th = Math.random() * 6.283; s.ph = Math.acos(2 * Math.random() - 1); }
+          s.th += dt * (0.8 + 0.6 / (s.r + 0.3));
+          arr[i * 3] = Math.sin(s.ph) * Math.cos(s.th) * s.r * 0.7; arr[i * 3 + 1] = Math.cos(s.ph) * s.r * 1.2; arr[i * 3 + 2] = Math.sin(s.ph) * Math.sin(s.th) * s.r * 0.7;
+        });
+        pg.attributes.position.needsUpdate = true;
+        // the camera close by: fade (the tear would fill the screen)
+        g.getWorldPosition(wp); g.getWorldScale(ws);
+        const k = Math.max(0, Math.min(1, (camera.position.distanceTo(wp) - 1.6 * ws.x) / (2.4 * ws.x)));
+        for (const [o, op] of looks) o.material.opacity = op * k;
+        for (const m of shards) m.visible = k > 0.05;
+      };
+      g.userData.tick(0);
       return g;
     }
     function tickRoadEvent(dt) {
       const E = roadEvent, p = player.position, d = Math.hypot(p.x - E.x, p.z - E.z);
       E.t += dt;
-      if (E.rift) { E.rift.children[0].rotation.z += dt * 0.8; E.rift.children[2].scale.setScalar(1 + 0.08 * Math.sin(E.t * 3)); }
+      if (E.rift) E.rift.userData.tick(dt);                  // (round 38: the new rift)
       // the beam: seen from afar, faint close by (it would fill the screen)
       if (E.beam) E.beam.material.opacity = E.state === 'live' ? (0.16 + 0.08 * Math.sin(E.t * 2)) * Math.min(1, Math.max(0.12, (d - 12) / 45)) : Math.max(0, E.beam.material.opacity - dt * 0.05);
       if (E.rift && E.riftClose) {                      // won: the rift shrinks shut
@@ -10505,6 +11008,11 @@ varying vec3 vDetailPos;
       // the arch's two feet (you walk up to the rift between them)
       const sx = Math.cos(g.yaw), sz = -Math.sin(g.yaw), half = Math.max(1.4, arch.reach * 0.55);
       for (const k of [-1, 1]) world.addBlock({ pos: [g.pos[0] + sx * half * k, grp.position.y + 1.5, g.pos[2] + sz * half * k], size: [0.7, 3, 0.7], rot: [0, g.yaw * 180 / Math.PI, 0] });
+    }
+    // (round 38) the gates' rifts turn while you are near
+    function updateGateRifts(dt) {
+      if (trialLook) return;
+      for (const g of gateParts) if (Math.hypot(g.position.x - player.position.x, g.position.z - player.position.z) < 90) g.userData.rift.userData.tick(dt);
     }
     function gateNear(pos, reach = 3.4) {
       let best = null, bd = reach;
@@ -10698,7 +11206,7 @@ varying vec3 vDetailPos;
       if (!trial) return;
       const E = trial;
       E.t += dt;
-      if (trialGround) { trialGround.rift.children[0].rotation.z += dt * 0.6; trialGround.rift.children[2].scale.setScalar(1 + 0.08 * Math.sin(E.t * 2.4)); }
+      if (trialGround) trialGround.rift.userData.tick(dt);
       torch.position.set(player.position.x, player.position.y + 2.7, player.position.z);
       if (travelling) return;
       E.run.tick(dt, trialAlive(), playerCombat.dead);
@@ -11005,7 +11513,7 @@ varying vec3 vDetailPos;
       return '';
     }
 
-    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateChapters, updateRoadEvents, updateTrial, updateTasks, updateFloaters, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
+    const SAFE_UPDATES = [updateFood, updateMoraleRing, updateChapters, updateRoadEvents, updateTrial, updateTasks, updateGateRifts, updateFloaters, updateFinish, updateRide, updateGear, updateFlipbooks, updateQuestSpots, updateQuestFires, poseAncients, questTick, updatePortals, updatePeople, updateStory, updateBubbles, updateSealLook, updateFrontier, updateShopBlue];
     // Round 14d: a handle for automated checks (real_check.py and the soak scripts), only with #test in the
     // page's address: put the player somewhere, and read where things are.
     if (/(^|[#&])test\b/.test(location.hash)) {
@@ -11101,6 +11609,18 @@ varying vec3 vDetailPos;
         labLayout: (list) => labLayout(list),
         // (round 36) Rift Trials and the new kinds of quest
         gates: () => ({ gates: GATES.map((g) => ({ id: g.id, place: g.place, x: g.pos[0], z: g.pos[2] })), meshes: gateParts.length, near: (gateNear(player.position) || {}).gate ? gateNear(player.position).gate.id : null }),
+        // round 38: the rift nearest you, as drawn: every see-through part (none may write depth: that drew stripes),
+        // flat discs (none now), how bright it is (it fades as the camera comes close)
+        rift38: () => {
+          let best = null, bd = Infinity;
+          for (const g of gateParts) { const d = Math.hypot(g.position.x - player.position.x, g.position.z - player.position.z); if (d < bd) { bd = d; best = g; } }
+          if (!best) return null;
+          const r = best.userData.rift, parts = [];
+          r.traverse((o) => { if (o.material) parts.push({ type: o.type, depthWrite: o.material.depthWrite, transparent: o.material.transparent, opacity: +o.material.opacity.toFixed(3), visible: o.visible }); });
+          const wp = new THREE.Vector3(); r.getWorldPosition(wp);
+          return { d: +bd.toFixed(1), cam: +camera.position.distanceTo(wp).toFixed(1), parts, see: parts.filter((x) => x.transparent), writes: parts.filter((x) => x.transparent && x.depthWrite).length,
+            discs: parts.filter((x) => x.type === 'Mesh' && x.transparent).length, sprites: parts.filter((x) => x.type === 'Sprite').length };
+        },
         gateFront: (i = 0) => gateFront(GATES[i]),
         reachKind: () => (inReach ? inReach.kind : null),
         startTrial: (free = true) => { const n = gateNear(player.position, 400); return startTrial(n ? n.gate : GATES[0], free); },
@@ -11301,7 +11821,41 @@ varying vec3 vDetailPos;
         buildNow: () => { const n = builds.pieces.length; buildHere(); return builds.pieces.length - n; },
         fire: () => !!nearFire(player.position),
         eat: (id) => { const ok = inventory.use(id, playerCombat, { fire: !!nearFire(player.position) }); afterInventory(); return ok; },
-        fed: () => (inventory.buffLeft('fed', cw.time) > 0 ? { id: inventory.buffs.fed.id, effect: inventory.buffs.fed.effect, left: Math.round(inventory.buffLeft('fed', cw.time)), n: inventory.buffs.fed.n || 1, value: inventory.buffs.fed.value } : null),
+        fed: () => { const m = inventory.meals(cw.time)[0]; return m ? { id: m.id, effect: m.effect, left: Math.round(m.left), n: m.n, value: m.value } : null; },     // (the latest eaten)
+        meals: () => inventory.meals(cw.time).map((m) => ({ id: m.id, effect: m.effect, left: Math.round(m.left), n: m.n, value: m.value })),
+        // round 38: the bosses' new kits (the fight you are in, or the world boss nearest you), go to one, make it do a
+        // move next; Old Greyhorn and his herd; the boss bar's words; what shows on screen for the newer moves
+        kit38: () => KIT38.slice(),
+        goBoss38: (id) => goBoss38(id),
+        boss38: () => {
+          const f = fight38();
+          if (!f || !f.boss) return null;
+          const b = f.boss, L = looks38.get(f) || {}, st = f.status();
+          return { id: f.id, phase: f.phase, mood: f.mood, stage: f.stage || null, move: f.move ? f.move.kind : null, state: b.state, vanish: !!b.vanish,
+            visible: (() => { const a = actors.find((x) => x.combatant === b) || creatureActors.find((x) => x.combatant === b); return a ? a.vis.root.visible : null; })(),
+            health: +(b.health / b.maxHealth).toFixed(3), label: st.label, mechanic: st.mechanic, traps: f.traps.length, trapsShown: traps38.filter((t) => t.fight === f).length,
+            shield: !!(L.shield && L.shield.visible), beads: !!(L.beads && L.beads.visible), glow: !!(L.glow && L.glow.visible),
+            bar: bossBar.hidden ? null : bossState.textContent, kinds: f.phaseSpec.moves.map((m) => m.kind) };
+        },
+        force38: (kind) => { const f = fight38(); if (!f) return false; const i = f.phaseSpec.moves.findIndex((m) => m.kind === kind); return i >= 0 && forceMove38(f, i); },
+        phase38: (n) => { const f = fight38(); if (!f || !f.boss) return false; if (f.boss.state === 'neutral') cw.becomeHostile(f.boss, playerCombat); f.boss.health = Math.min(f.boss.health, Math.floor(f.boss.maxHealth * f.spec.phases[n - 1].at) - 1); return true; },
+        held38: () => ({ held: playerCombat.snareUntil > cw.time, slow: playerCombat.snareSlow || null, speedScale: +player.speedScale.toFixed(3), net: !!net38 }),
+        grey38: () => {
+          const g = greyhorn38();
+          if (!g) return null;
+          const herd = (g.wild.summoned || []).filter((c) => !c.dead);
+          return { state: g.state, health: +(g.health / g.maxHealth).toFixed(3), mood: g.wild.mood || null, herdCalled: !!g.wild.herdCalled,
+            herd: herd.map((c) => ({ state: c.state, d: +Math.hypot(c.ch.position.x - player.position.x, c.ch.position.z - player.position.z).toFixed(1), target: c.target === playerCombat,
+              x: +c.ch.position.x.toFixed(1), y: +c.ch.position.y.toFixed(1), z: +c.ch.position.z.toFixed(1) })),
+            at: [+player.position.x.toFixed(1), +player.position.y.toFixed(1), +player.position.z.toFixed(1)], him: [+g.ch.position.x.toFixed(1), +g.ch.position.z.toFixed(1)],
+            hollow: HOLLOW_AT ? [HOLLOW_AT.x, HOLLOW_AT.z] : null,
+            d: +Math.hypot(g.ch.position.x - player.position.x, g.ch.position.z - player.position.z).toFixed(1) };
+        },
+        puffs38: () => puffs.length,
+        // (a check's player: hit for next to nothing, so a level-55 lord's moves can be watched at level 1)
+        sturdy38: () => { const base = playerCombat.takenMultiplier; if (!playerCombat.sturdy38) { playerCombat.sturdy38 = true; playerCombat.takenMultiplier = (a, b) => base(a, b) * 1e-4; } return true; },
+        // the game written to a save and read back (what you ate keeps working)
+        resave38: () => { applyGame(JSON.parse(JSON.stringify(gameSnapshot()))); afterInventory(); return inventory.meals(cw.time).map((m) => ({ id: m.id, effect: m.effect, left: Math.round(m.left), n: m.n })); },
         count: (id) => inventory.count(id),
         fallen: () => ({ shown: !fallenEl.hidden, rows: [...document.querySelectorAll('#fallen-list .fallen-row')].map((b) => b.textContent), dead: playerCombat.dead, hold: !!cw.holdRevive }),
         // round 30: the fog, where to go, the water
@@ -11441,8 +11995,8 @@ varying vec3 vDetailPos;
         // (round 21: with foes almost everywhere, people far off are not drawn: 95 m, 75 on a phone)
         if (a !== playerActor) {
           const far = Math.hypot(c.x - camAt.x, c.z - camAt.z) > (coarse ? 75 : 95);
-          a.vis.root.visible = !far;
-          if (far) return;
+          a.vis.root.visible = !far && !(a.combatant && a.combatant.vanish);      // (round 38: a boss vanished, about to come out behind you)
+          if (!a.vis.root.visible) return;
         }
         // (round 13: a person boss leaping, `lift` m up: bossfight.js)
         a.vis.root.position.set(p.x + (c.x - p.x) * alpha, p.y + (c.y - p.y) * alpha + ((a.combatant && a.combatant.lift) || 0), p.z + (c.z - p.z) * alpha);
@@ -11465,7 +12019,9 @@ varying vec3 vDetailPos;
       guard('shots', updateProjectiles);
       guard('effects', () => updateEffects(dt));
       guard('warnings', () => updateTelegraphs(dt));
-      player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed * (ride.on && ride.vis ? ride.vis.speed : 1);     // Swiftwind Brew, Agility, a mount
+      guard('boss moves', () => updateLooks38(dt));
+      player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed * (ride.on && ride.vis ? ride.vis.speed : 1) *     // Swiftwind Brew, Agility, a mount
+        (playerCombat.snareUntil > cw.time ? playerCombat.snareSlow : 1);                                                   // (round 38: held by a boss's net)
       const rp = playerActor.vis.root.position;
       follow.position = V.make(rp.x, rp.y, rp.z);
       if (settings.follow && playing) followCamera(dt);

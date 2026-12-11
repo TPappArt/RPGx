@@ -156,7 +156,7 @@ const env = { places: [], roads: [], water: [], mouths: [], stones: [], camps: [
   inv.use('roast_meat', pc);
   check(pc.health > pc.maxHealth * 0.75 && inv.damageTaken(cw.time) < before * 0.97, `Roast Meat heals and you take less (${(inv.damageTaken(cw.time) / before).toFixed(2)} of before)`);
   inv.use('drake_meat', pc, { fire: true }); inv.use('drake_steak', pc);
-  check(inv.foodDamage(cw.time) > 1.03 && Math.abs(inv.damageTaken(cw.time) - before) < 1e-9, 'Drake Steak: you hit harder, and it replaces the Roast Meat (one food at a time)');
+  check(inv.foodDamage(cw.time) > 1.03 && inv.damageTaken(cw.time) < before * 0.97, 'Drake Steak: you hit harder, and the Roast Meat still works (round 38: meals side by side)');
   check(inv.foodDamage(cw.time + 601) === 1, 'after 10 minutes it wears off');
   inv.add('chitin_roast', 1); inv.use('chitin_roast', pc);
   check(inv.speedMultiplier(cw.time) > 1.02, 'Shell Roast: you run faster');      // (round 34: one meal, 3%; up to five add up)

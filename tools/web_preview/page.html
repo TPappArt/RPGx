@@ -709,6 +709,11 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .boss-phase.three { color: #d9b8ff; border-color: rgba(176, 120, 255, 0.75); box-shadow: 0 0 12px rgba(150, 90, 255, 0.45); }
 .boss-head .tag.mech-ward { color: #9fe6f4; border-color: #9fe6f4; }
 .boss-head .tag.mech-aloft { color: #c9d4ee; border-color: #c9d4ee; }
+/* round 38: a raised shield, mending, a grip that drains you, vanished */
+.boss-head .tag.mech-shield { color: #b9cdf0; border-color: #b9cdf0; }
+.boss-head .tag.mech-mend { color: #7fe39a; border-color: #7fe39a; box-shadow: 0 0 10px rgba(94, 212, 122, 0.35); }
+.boss-head .tag.mech-tether { color: #c7a4ff; border-color: #c7a4ff; box-shadow: 0 0 10px rgba(160, 110, 255, 0.35); }
+.boss-head .tag.mech-vanish { color: #b3a6cc; border-color: #b3a6cc; }
 .boss-head .tag { display: inline-flex; align-items: center; gap: 4px; }
 .boss-head .tag .ico { width: 15px; height: 15px; display: block; }
 .boss-head .tag.mech-open, .boss-head .tag.mech-stunned { color: #ffd36b; border-color: #ffd36b; }
@@ -1853,6 +1858,17 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
           <option value="">Your own gear</option>
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
+      </div>
+      <h3>Bosses' new abilities, Old Greyhorn, meals (round 38)</h3>
+      <div class="chips">
+        <select id="lab38-boss" aria-label="A boss with a kit of its own" title="The sixteen bosses that used to fight alike, each with its own kit now (a quest's boss is let out for the Lab)"></select>
+        <button class="pick" type="button" id="lab38-go" title="To that boss, in its arena, close enough to wake it (a castle lord: on the top of its keep)">Fight it</button>
+        <button class="pick" type="button" id="lab38-phase" title="The boss you are fighting drops to its next phase">Next phase</button>
+      </div>
+      <div class="chips" id="lab38-moves" title="What the boss you are fighting can do in this phase: pick one and it does that next"></div>
+      <div class="chips">
+        <button class="pick" type="button" id="lab38-grey" title="To Greyhorn's Hollow; Old Greyhorn wakes at once, at the edge of his herd call (60% of his health)">Old Greyhorn: his herd call</button>
+        <button class="pick" type="button" id="lab38-meals" title="One of each of the five meals, eaten now: all five work at once (see the row over your health)">Eat one of each meal</button>
       </div>
       <h3>Building with copper and iron (round 37)</h3>
       <div class="chips">
