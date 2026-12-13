@@ -112,7 +112,8 @@ async def task_checks(page, mode):
     await R(f"window.__rpgx.teleport({t['x']} + 6, {t['z']} + 6, 0)")
     waves = []
     for w in range(3):
-        t = await until(page, "(() => { const t = window.__rpgx.taskState(); return t && t.state === 'wave' && t.alive > 0 ? t : null; })()", 10)
+        # (round 39: the break between waves is game time; a software-drawn page runs it slower than the wall clock)
+        t = await until(page, "(() => { const t = window.__rpgx.taskState(); return t && t.state === 'wave' && t.alive > 0 ? t : null; })()", 30)
         if not t: break
         waves.append(t['alive'])
         await R("window.__rpgx.killTaskFoes()"); await page.wait_for_timeout(500)
@@ -139,8 +140,8 @@ async def task_checks(page, mode):
     p = t['person']
     await R(f"window.__rpgx.teleport({p['x']} + 9, {p['z']}, 0)"); await page.wait_for_timeout(400)
     a = await until(page, "(() => { const t = window.__rpgx.taskState(); return t && t.state === 'run' ? t : null; })()", 4)
-    await page.wait_for_timeout(1800)
-    b = await R("window.__rpgx.taskState()")
+    d0 = a['person']['d'] if a else 0
+    b = await until(page, f"(() => {{ const t = window.__rpgx.taskState(); return t && t.person && t.person.d > {d0} + 4 ? t : null; }})()", 8, 100) or await R("window.__rpgx.taskState()")
     check(bool(a) and b['person']['d'] > a['person']['d'] + 4, f"{mode}: ... he bolts, away from you ({a and a['person']['d']} m, then {b['person']['d']} m)")
     # (run him down: stand right on his heels until he is caught)
     q = await until(page, "(() => { const t = window.__rpgx.taskState(); if (t && t.person && t.state === 'run') window.__rpgx.teleport(t.person.x + 0.6, t.person.z + 0.6, 0); const q = window.__rpgx.questState('fq_jory_2'); return q.stage === 'ready' ? q : null; })()", 4, 100)

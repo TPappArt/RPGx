@@ -469,6 +469,31 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 39 (2026-12-13): the parry, falls that hurt, things that open over time, the Lab out of sight
+Owner (2026-12-13): "at the moment its kind of 8gnorable. how do we make ot more entertaining" ("the game it self"); then
+"i never use the lab, you can take it out. Add a world that chamges visibly. add fall damagr, Lets makr it start in the
+middle of a disaster like you mentioned. unlock things over time too. add the parry too". This round: the parry, falls,
+unlocks, the Lab hidden; round 40: the disaster start and a world that changes visibly.
+- **The parry** (`combat.js` `parry()`, combat_data.json `parry`, `content/r39.js`): E, a right click, the gold PARRY
+  shield on a phone (left of TARGET), RB on a pad (sprint is L3 only now; Q alone dashes). A foe about to land a blow on
+  you shows a gold star over it 0.35 s before (a soft ting); pressed then: the blow does nothing, the foe reels 1.2 s (a
+  boss 0.8 s), "Parried!", hit-stop, a clang; your next hit within 3 s does double ("Riposte!"); your bar gains 25; you can
+  parry again at once. A miss: 0.75 s before the next try. A shot parried flies back at its shooter (1.5 times as hard,
+  "Deflected!"). A boss's wedge, flurry or shield bash can be parried; a boss charging into your parry reels as if it ran
+  into a wall. Rings, leaps and falling rings still need a dodge.
+- **Falls hurt**: more than 6 m takes 7% of your health a metre past it (10 m: 28%, about 20 m: all of it), from the
+  highest point since you left the ground; water takes nothing; no armour softens it (`cw.hurt`).
+- **Knocked out** (by a foe or a fall): the healer takes 5% of your coins (at most 40 a level), your meals wear off, your
+  gear wears 10% (as since round 28). The toast says each.
+- **Things open over time** (combat_data.json `unlocks`): Gathering at level 2 (an axe and a pickaxe arrive), Dungeons 3,
+  Cooking 4, Building 6 (the hammer arrives), Rift Trials 10, Mounts 20, Heroic dungeons 25. A gilt "New" card says what
+  and how, and what comes next. Tried early: "Building opens at level 6 (you are 3)". A new character starts without the
+  tools (`start.held_back`); a save already past a level keeps it all. A quest can open one early (flag `unlock:<id>`).
+- **The Lab is out of sight**: the menu's Weapons, Travel and Tune and the keys L, V, T show only with `#test` or `#lab`
+  in the address (the automated checks); `#test&nolab` shows the game as a player sees it. The title screen says "An
+  early playable build".
+- Tests `tests/round39.js`, `check_round39.py`. The app is version 44.
+
 ## Round 38 (2026-12-08): the rift's look, bosses that fight differently, Old Greyhorn's herd, meals side by side
 Owner (2026-12-08): "rift portals look bad glitchy , gibe bosses some different abilities . old grayhorn sometimes doesent
 attack you and when he summons help, they are 2 far. should be in combat alrready. multiplet type of food can be used at
@@ -519,7 +544,7 @@ the same time".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -529,6 +554,9 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 39: a new character (no tools in the bag; Gathering opens at level 2, Building at 6, each with
+   a "New" card). Fight anything: when a gold star flashes over a foe, press E (or right-click; PARRY on the phone).
+   Jump off something high (a keep's top is 8 m: a little hurt). Round 40 next: the disaster start, a world that changes.
 0. Owner playtest of round 38: walk up to a rift gate (Lab → Travel → Rift Trials → Go to Millford's rift gate) and round
    it. Lab → Travel → Bosses' new abilities: pick a boss, Fight it, pick its moves one by one (Next phase for the rest);
    try Captain Roak (get behind his shield), Mother Grieve (run from her grip), Merek in phase 3 (break his mending).

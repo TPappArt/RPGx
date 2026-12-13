@@ -395,6 +395,17 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8); animation: levelup 3.2s ease-out forwards; }
 .levelup b { font: 400 clamp(30px, 6vmin, 46px)/1 var(--display); letter-spacing: 0.12em; color: #ffe2b8; }
 .levelup span { font: 600 14px/1.2 var(--ui); letter-spacing: 0.06em; color: var(--brass); }
+/* round 39: a new thing opens: a gilt card under the level-up, for a few seconds */
+.unlock { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); width: min(420px, calc(100% - 32px)); z-index: 4; pointer-events: none;
+  display: grid; justify-items: center; gap: 4px; padding: 14px 18px 12px; text-align: center; border: 1px solid rgba(217, 162, 78, 0.7); border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(70, 52, 24, 0.92), rgba(12, 16, 17, 0.92)); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 226, 184, 0.08);
+  animation: unlockin 7s ease-out forwards; }
+.unlock small { font: 600 11px/1 var(--ui); color: var(--brass); text-transform: none; letter-spacing: 0.08em; }
+.unlock b { font: 400 clamp(22px, 4.6vmin, 32px)/1.05 var(--display); color: #ffe2b8; letter-spacing: 0.06em; }
+.unlock p { margin: 2px 0 0; font: 500 14px/1.35 var(--ui); color: #efe4cf; }
+.unlock i { font: italic 500 12px/1.2 var(--ui); color: var(--brass); }
+.unlock i:empty { display: none; }
+@keyframes unlockin { 0% { opacity: 0; transform: translate(-50%, 14px); } 6% { opacity: 1; transform: translate(-50%, 0); } 88% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes levelup { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.96); } 10% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -14px); } }
 /* going into the cave (or out of it): a loading screen */
 .travel { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
@@ -791,6 +802,14 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .tbtn .t-ico + span { font-size: 0.82em; }
 .tbtn.locked .t-ico .ico { filter: grayscale(1); opacity: 0.5; }
 .tbtn.target { right: calc(var(--r) * 0.5); bottom: calc(var(--r) * 4.3); width: calc(var(--r) * 1.6); height: calc(var(--r) * 1.6); font-size: calc(var(--r) * 0.26); }
+/* round 39: the parry, left of TARGET (clear of the life bar over the ability row): big, gold */
+.tbtn.parry { right: calc(var(--r) * 2.3); bottom: calc(var(--r) * 4.1); width: calc(var(--r) * 1.9); height: calc(var(--r) * 1.9); font-size: calc(var(--r) * 0.24);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-color: rgba(255, 206, 110, 0.85); }
+.tbtn.parry svg { width: 52%; height: 52%; }
+/* round 39: the Lab's tools are for automated checks only (#test or #lab in the address) */
+#app.no-lab .lab-only, #app.no-lab [data-pane="weapons"], #app.no-lab [data-pane="travel"], #app.no-lab [data-pane="tune"] { display: none !important; }
+.tbtn.parry.down { background: radial-gradient(circle at 50% 40%, rgba(255, 214, 130, 0.75), rgba(90, 60, 15, 0.7)); }
+#app.building #touch .tbtn.parry { visibility: hidden; }
 /* (round 32: on a touch screen the ability bar is the four round buttons: only the bars show, over them) */
 #app.touch .actionbar { left: auto; right: calc(var(--r) * 2.4); bottom: calc(var(--r) * 2.62); transform: none; width: calc(var(--r) * 8.26); max-width: none;
   padding: 0; border: 0; border-image: none; background: none; box-shadow: none; pointer-events: none; }
@@ -1661,7 +1680,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2.2 6 2.2 5.5-2.2v13.4l-5.5 2.2-6-2.2-5.5 2.2z"/><path d="M9 4.3v13.4M15 6.5v13.4"/></svg><span class="sr">World map</span></button>
     <div class="mm-place" id="mm-place" aria-live="polite"></div>
     <nav class="rail" aria-label="Menu">
-      <button class="rail-btn" id="menu-btn" type="button" aria-pressed="false" aria-controls="settings" title="Menu: your game, new game, sound, options, controls, Lab tools (Esc)">
+      <button class="rail-btn" id="menu-btn" type="button" aria-pressed="false" aria-controls="settings" title="Menu: your game, new game, sound, options, controls (Esc)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span class="rk">Esc</span><span class="sr">Menu</span></button>
       <button class="rail-btn" id="look-btn" type="button" aria-pressed="false" aria-controls="wardrobe" title="Character and stats (C)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c.8-4 3.8-6.3 7.5-6.3s6.7 2.3 7.5 6.3"/></svg><span class="rk">C</span><span class="sr">Character and stats</span><span class="pip" id="rail-points" hidden aria-hidden="true">+</span></button>
@@ -1681,10 +1700,11 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <button class="pick" type="button" data-tab="sound" aria-pressed="false">Sound</button>
       <button class="pick" type="button" data-tab="game" aria-pressed="false">Options</button>
       <button class="pick" type="button" data-tab="controls" aria-pressed="false">Controls</button>
-      <span class="tab-sep">Lab</span>
-      <button class="pick" type="button" data-tab="weapons" aria-pressed="false">Weapons</button>
-      <button class="pick" type="button" data-tab="travel" aria-pressed="false">Travel</button>
-      <button class="pick" type="button" data-tab="tune" aria-pressed="false">Tune</button>
+      <!-- round 39 (owner: "i never use the lab, you can take it out"): only with #test or #lab in the address -->
+      <span class="tab-sep lab-only">Lab</span>
+      <button class="pick lab-only" type="button" data-tab="weapons" aria-pressed="false">Weapons</button>
+      <button class="pick lab-only" type="button" data-tab="travel" aria-pressed="false">Travel</button>
+      <button class="pick lab-only" type="button" data-tab="tune" aria-pressed="false">Tune</button>
     </div>
     <section data-pane="saves">
       <p class="dnote">Three save slots, kept in this browser. The game saves itself as you play.</p>
@@ -1725,19 +1745,20 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <dt><span class="key">Tab</span></dt><dd>Next target · <span class="key">X</span> drop target</dd>
       <dt><span class="key">Space</span></dt><dd>Jump, hold for full height</dd>
       <dt><span class="key">Shift</span></dt><dd>Sprint</dd>
-      <dt><span class="key">Q</span><span class="key">E</span></dt><dd>Dash: dodge an attack while it winds up</dd>
+      <dt><span class="key">Q</span></dt><dd>Dash: dodge an attack while it winds up</dd>
+      <dt><span class="key">E</span><span class="key">Right click</span></dt><dd>Parry: press as a gold star flashes over a foe about to hit you (or on a shot coming at you). The blow does nothing, the foe reels, your next hit does double; a shot flies back</dd>
       <dt><span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4</span></dt><dd>Your four abilities (talents, from level 2); the fourth is your tree's ultimate</dd>
       <dt><span class="key">K</span></dt><dd>Talents: a point every 2 levels, two trees for your path</dd>
       <dt><span class="key">G</span></dt><dd>Pick up, open a chest, talk, go into a dungeon or out of it; fell a tree or mine a rock (with an axe or a pickaxe); open a door or a crate you built</dd>
       <dt><span class="key">B</span></dt><dd>Build (with a Builder's Hammer): <span class="key">1</span>–<span class="key">8</span> what, <span class="key">Q</span><span class="key">E</span> turn it, click or <span class="key">Enter</span> place it, <span class="key">X</span> take down, <span class="key">B</span> done</dd>
       <dt><span class="key">5</span><span class="key">6</span></dt><dd>Drink the potion in slot 1 or 2</dd>
       <dt><span class="key">I</span><span class="key">C</span><span class="key">O</span></dt><dd>Bag (or click your portrait) · Character and stats · the menu's options</dd>
-      <dt><span class="key">L</span><span class="key">T</span></dt><dd>Lab tools in the menu: weapons and travel · tuning</dd>
+      <dt class="lab-only"><span class="key">L</span><span class="key">T</span></dt><dd class="lab-only">Lab tools in the menu: weapons and travel · tuning</dd>
       <dt><span class="key">Esc</span></dt><dd>Close a card; with none open, the menu (top left): your game, a new game, settings</dd>
       <dt><span class="key">M</span></dt><dd>World map: the places you have found; click one to track it</dd>
-      <dt><span class="key">N</span></dt><dd>Sound on or off (back to the start: Lab tools → Travel)</dd>
+      <dt><span class="key">N</span></dt><dd>Sound on or off</dd>
     </dl>
-    <p id="keys-touch" hidden>Left thumb on the left half to move; drag the right half to look. Tap an enemy to attack it. From level 2 your talents (the branching icon on the left) fill the four square ability buttons in a line left of JUMP (the fourth is your ultimate); DASH, right above JUMP, dodges; TARGET, above it, picks the next enemy. The button in the middle of the screen picks things up, opens chests, talks and takes you into the cave. Tap your portrait for the bag; a gold + means you have a stat point to spend (Character). The flasks under your life bar drink a potion, ☰ (top left) opens the menu: your game, a new game, sound and options. With an axe or a pickaxe, the middle button fells a tree or mines a rock; with a Builder's Hammer, the hammer on the left builds (pick a piece, Turn, Place). Best held sideways.</p>
+    <p id="keys-touch" hidden>Left thumb on the left half to move; drag the right half to look. Tap an enemy to attack it. From level 2 your talents (the branching icon on the left) fill the four square ability buttons in a line left of JUMP (the fourth is your ultimate); DASH, right above JUMP, dodges; PARRY, the gold shield left of TARGET, parries a blow as a gold star flashes over the foe; TARGET, above DASH, picks the next enemy. The button in the middle of the screen picks things up, opens chests, talks and takes you into the cave. Tap your portrait for the bag; a gold + means you have a stat point to spend (Character). The flasks under your life bar drink a potion, ☰ (top left) opens the menu: your game, a new game, sound and options. With an axe or a pickaxe, the middle button fells a tree or mines a rock; with a Builder's Hammer, the hammer on the left builds (pick a piece, Turn, Place). Best held sideways.</p>
     <h3>The open land</h3>
     <ul class="try">
       <li><span class="swatch" style="background:#6f8f3a"></span>Gaps in the walls (west, north, south) lead out: pond and forest, ruin hill and rocky heath, flower meadows</li>
@@ -1753,7 +1774,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <li><span class="swatch" style="background:#d8c08a"></span>Training yard (south-east): dummies show your damage per second</li>
       <li><span class="swatch" style="background:#9a8f80"></span>The watchtower (south-west): walk up the ramp that winds round it and look out over the land</li>
       <li><span class="swatch" style="background:#8f8172"></span>Arena (through the east gate): 10 enemies in 3 waves</li>
-      <li><span class="swatch" style="background:#e3a46a"></span>Weapons drop and are sold; Settings → Weapons (Lab) hands you any of the 11 for testing, and levels for trying the Den</li>
+      <li><span class="swatch" style="background:#e3a46a"></span>Weapons drop and are sold</li>
     </ul>
     <h3>Movement</h3>
     <ul class="try">
@@ -2279,6 +2300,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="stick-knob" id="stick-knob"></div>
     <button class="tbtn jump" type="button" data-action="jump">JUMP</button>
     <button class="tbtn dash" type="button" data-action="dash">DASH</button>
+    <!-- round 39: the parry (press as a gold star flashes over a foe) -->
+    <button class="tbtn parry" type="button" data-action="parry" aria-label="Parry"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 L26 7.2 V15 Q26 23.4 16 28.5 Q6 23.4 6 15 V7.2 Z" fill="rgba(255,206,110,0.18)" stroke="currentColor" stroke-width="2"/><path d="M16 9 V23 M10.5 14.5 H21.5" stroke="currentColor" stroke-width="1.6" fill="none"/></svg><span>PARRY</span></button>
     <div class="t-abil" id="t-abil"></div>
     <button class="tbtn target" type="button" data-action="target">TARGET</button>
     <!-- round 33 (owner: "move the potions to above the dash target side"): on a touch screen the two potion slots move here -->
@@ -2302,7 +2325,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="menu-inner">
       <header class="menu-title">
         <h1><img class="menu-logo" id="menu-logo" alt="Wakelands: The Returning Kingdom" width="1000" height="346"></h1>
-        <p>The Lab: a playable test of the game</p>
+        <p>An early playable build</p>
       </header>
       <div class="slot-list" id="slot-list" role="list"></div>
       <div class="menu-foot">
@@ -2313,6 +2336,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   </section>
 
   <div class="levelup" id="levelup" hidden aria-live="polite"><b id="levelup-text">Level 2</b><span id="levelup-sub"></span></div>
+  <!-- round 39: something new opens (unlocks over time) -->
+  <div class="unlock" id="unlock" hidden aria-live="polite"><small>New</small><b id="unlock-title"></b><p id="unlock-text"></p><i id="unlock-next"></i></div>
   <!-- round 27: big titles: the region or capital you come into; a quest finished -->
   <div class="zone-banner" id="zone-banner" hidden aria-live="polite"><div class="zb-plate"><b id="zone-name"></b><i class="zb-rule" aria-hidden="true"></i><span id="zone-sub"></span><small id="zone-line"></small></div></div>
   <div class="quest-banner" id="quest-banner" hidden aria-live="polite"><span class="qb-kicker">Quest complete</span><b id="qb-name"></b><i class="zb-rule" aria-hidden="true"></i></div>

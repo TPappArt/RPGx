@@ -84,6 +84,10 @@
     // moves while you play; the slot you play in saves itself (see "save slots and the main menu").
     let mode = 'title', activeSlot = 0, creatingSlot = 0, played = 0, autosaveIn = 20;
     const app = $('app');
+    // Round 39 (owner, 2026-12-13: "i never use the lab, you can take it out"): the Lab's tools (the menu's Weapons,
+    // Travel and Tune, keys L, V, T) show only with #test or #lab in the address: the automated checks use them.
+    const LAB = /(^|[#&])(test|lab)\b/.test(location.hash) && !/(^|[#&])nolab\b/.test(location.hash);     // (#test&nolab: a check of what you see)
+    app.classList.toggle('no-lab', !LAB);
     const canvas = $('view');
     // the page never scrolls (a focused control out of view must not shift the whole game)
     app.addEventListener('scroll', () => { app.scrollTop = 0; app.scrollLeft = 0; });
@@ -2365,7 +2369,7 @@ varying vec3 vDetailPos;
     }
     function afterProgress() {
       let up = false;
-      for (const ev of progress.events) if (ev.type === 'level') { up = true; showLevelUp(ev.level, ev.talent); }
+      for (const ev of progress.events) if (ev.type === 'level') { up = true; showLevelUp(ev.level, ev.talent); unlocksAt(ev.level); }
       progress.events.length = 0;
       syncClass(true);
       applyStats();
@@ -2406,6 +2410,7 @@ varying vec3 vDetailPos;
       openName = name;
       app.classList.toggle('bag-open', name === 'bag');
       if (!name) return;
+      if (tab && !LAB && (tab === 'weapons' || tab === 'travel' || tab === 'tune')) tab = 'saves';     // (round 39)
       if (tab) setTab(name, tab);
       if (onPanelOpen[name]) onPanelOpen[name]();
       if (narrow() || name !== 'bag') setShop(false);      // the trader's card shares the left side with these
@@ -2825,6 +2830,7 @@ varying vec3 vDetailPos;
             bagPicked = null;
             if (it.kind === 'armour' || it.kind === 'weapon') inventory.equipAt(i);
             else if (it.kind === 'consumable' && (it.cooks || it.food || it.snack)) {          // (round 31: cook it by a fire; eat it; round 32: berries)
+              if (it.cooks && nearFire(player.position) && !unlocked('cook')) { notYet('cook'); return; }      // (round 39)
               inventory.use(e.id, playerCombat, { fire: !!nearFire(player.position) });
             } else if (it.kind === 'consumable') {
               const slot = beltSlotOf(e.id);
@@ -3917,6 +3923,7 @@ varying vec3 vDetailPos;
     window.addEventListener('unhandledrejection', (e) => noteProblem('page', (e.reason && e.reason.message) || String(e.reason), e.reason && e.reason.stack));
 
     function teleport(pos, yaw, message) {
+      fallTop = null;                       // (round 39: no fall measured across a jump from place to place)
       player.position = V.make(pos[0], pos[1], pos[2]);
       player.velocity = V.make();
       playerActor.prev = V.copy(player.position);
@@ -5288,6 +5295,204 @@ varying vec3 vDetailPos;
       net38.material.opacity = Math.min(0.9, left * 2);
     }
 
+    // ---------------------------------------------------------------- round 39: things open over time
+    // (owner, 2026-12-13: "unlock things over time too"). combat_data.json "unlocks": each opens at a level, or with a
+    // quest (the world-state flag `unlock:<id>`); a banner says what and how, and what it `gives` lands in your bag. A
+    // new game holds those back (start.held_back). Tried before: "<what> opens at level N". The Lab's checks (#test,
+    // #lab) start with everything open (`gate39` turns the gates on).
+    var unlockGate = !LAB;
+    const UNLOCKS = CD.unlocks || [];
+    const unlockOf = (id) => UNLOCKS.find((u) => u.id === id) || null;
+    function unlocked(id) {
+      const u = unlockOf(id);
+      return !unlockGate || !u || progress.level >= u.level || story.flags.has('unlock:' + id);
+    }
+    function notYet(id) {
+      const u = unlockOf(id);
+      if (u) toast(`${u.title} opens at level ${u.level} (you are ${progress.level}).`);
+    }
+    const unlockQueue = [];
+    let unlockTimer = 0;
+    function unlocksAt(level) {
+      if (!unlockGate) return;
+      for (const u of UNLOCKS) {
+        if (u.level !== level || story.flags.has('unlock:' + u.id)) continue;
+        story.flags.add('unlock:' + u.id);
+        for (const id of u.gives || []) if (!inventory.count(id)) inventory.add(id, 1);
+        inventory.events.length = 0;
+        unlockQueue.push(u);
+        logEvent('unlock', `${u.id} at level ${level}`);
+      }
+      if (unlockQueue.length) { afterInventory(); if (!unlockTimer) unlockTimer = setTimeout(showUnlock, 3400); }
+    }
+    function showUnlock() {
+      unlockTimer = 0;
+      const u = unlockQueue.shift();
+      if (!u) return;
+      const el = $('unlock');
+      const next = UNLOCKS.find((x) => x.level > progress.level);
+      $('unlock-title').textContent = u.title;
+      $('unlock-text').textContent = u.text;
+      $('unlock-next').textContent = next ? `Next: ${next.title} at level ${next.level}` : '';
+      el.hidden = false;
+      el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+      sound.bell(player.position);
+      unlockTimer = setTimeout(() => { el.hidden = true; unlockTimer = unlockQueue.length ? setTimeout(showUnlock, 400) : 0; }, 7000);
+    }
+
+    // ---------------------------------------------------------------- round 39: falls hurt; being knocked out costs
+    // (owner, 2026-12-13: "add fall damagr"). A drop of more than `safe` m takes `per_m` of your health for each metre
+    // past it, measured from the highest point since you left the ground (combat_data.json "fall"); landing in water
+    // takes nothing; no armour softens it. Knocked out (by a foe or a fall): a healer gets you up for `fee` of your
+    // coins (at most `fee_cap_per_level` a level), and your meals wear off (your gear wears too, as since round 28).
+    var fallTop = null;                     // (var: teleport() may clear it before this line has run)
+    function updateFall() {
+      const y = player.position.y, x = player.position.x, z = player.position.z;
+      if (mode !== 'play' || playerCombat.dead || travelling) { fallTop = null; return; }
+      // in the water (or landing in it): nothing to measure, nothing hurts
+      const wl = !den.active && frontier && frontier.inside(x, z) ? frontier.waterAt(x, z) : null;
+      if (wl !== null && wl > y + 0.3) { if (fallTop !== null && fallTop - y > (CD.fall || {}).safe) floatText(player.position, 'Splash', 'note', 2.0); fallTop = null; return; }
+      if (!player.onFloor) { fallTop = fallTop === null ? y : Math.max(fallTop, y); return; }
+      if (fallTop === null) return;
+      const drop = fallTop - y, F = CD.fall || {};
+      fallTop = null;
+      const over = drop - (F.safe || 6);
+      if (over <= 0) return;
+      const n = cw.hurt(playerCombat, playerCombat.maxHealth * (F.per_m || 0.07) * over, 'fall');
+      lastFall = { drop: +drop.toFixed(1), took: n, at: cw.time };
+      sound.thump(player.position);
+      floatText(player.position, `Fall: ${drop.toFixed(0)} m`, 'note', 2.6);
+      handleCombatEvents();
+    }
+    let lastFall = null;
+    function knockedOutCost() {
+      const F = CD.fall || {};
+      const fee = Math.min(Math.floor(inventory.coins * (F.fee || 0)), (F.fee_cap_per_level || 40) * progress.level);
+      if (fee > 0) inventory.coins -= fee;
+      const meals = inventory.meals(cw.time).length;
+      inventory.buffs.meals = {};
+      applyStats();
+      return { fee, meals };
+    }
+
+    // ---------------------------------------------------------------- round 39: the parry, to see and to press
+    // (owner, 2026-12-13: "add the parry too"; combat.js parry()). E, a right click, PARRY on a phone, RB on a pad.
+    // A blow about to land on you is shown `cue` s before: a gold star flashes over the foe (or on the arrow coming at
+    // you), with a soft ting. While you parry a gold shield shows in front of you; a parry: hit-stop, a ring of light,
+    // a clang, "Parried!" (a shot: "Deflected!"), and your next hit says "Riposte!".
+    let parryShow = -9;
+    function doParry() {
+      if (mode !== 'play' || playerCombat.dead || building || travelling) return false;
+      return cw.parry(playerCombat);
+    }
+    let starTex = null;
+    function starTexture() {
+      if (starTex) return starTex;
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const glow = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+      glow.addColorStop(0, 'rgba(255,255,240,1)'); glow.addColorStop(0.25, 'rgba(255,220,140,0.55)'); glow.addColorStop(1, 'rgba(255,200,90,0)');
+      g.fillStyle = glow; g.fillRect(0, 0, 64, 64);
+      g.fillStyle = 'rgba(255,250,225,1)';
+      g.beginPath();
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = k % 2 ? 5 : 31; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+      g.closePath(); g.fill();
+      starTex = new THREE.CanvasTexture(c);
+      return starTex;
+    }
+    const cueStars = new Map();          // who (or a shot) -> sprite
+    const cued = new WeakSet();          // swings already rung for
+    function cueStar(key) {
+      let sp = cueStars.get(key);
+      if (!sp) {
+        sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTexture(), transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false }));
+        sp.renderOrder = 20;
+        scene.add(sp);
+        cueStars.set(key, sp);
+      }
+      sp.userData.seen = true;
+      return sp;
+    }
+    // What is about to hit you, and how soon (0..1: 1 = now): a foe's blow, a boss's wedge, bash or charge, a shot.
+    function incoming() {
+      const P = CD.parry || {}, cue = P.cue || 0.35, out = [], me = playerCombat, p = player.position;
+      if (me.dead) return out;
+      for (const c of cw.combatants) {
+        if (c.dead || c === me || c.hidden || c.state !== 'hostile' || c.isDummy) continue;
+        if (Math.hypot(c.ch.position.x - p.x, c.ch.position.z - p.z) > 14) continue;
+        const a = c.action, f = c.bossFight;
+        if (a && a.type === 'attack' && !a.fired && a.target === me && a.atk && a.atk.kind === 'melee') {
+          const left = a.hitAt - a.t;
+          if (left <= cue) out.push({ key: c, at: c, k: 1 - Math.max(0, left) / cue, swing: a });
+        }
+        if (f && f.boss === c && f.move) {
+          const m = f.move;
+          let left = null;
+          if (f.mood === 'cone' && !f.hit) left = f.wind - f.moodT;
+          else if (f.mood === 'guard' && f.stage === 'bash' && !f.hit) left = f.bashWind - f.moodT;
+          else if (f.mood === 'line' && !f.hit && f.moodT > f.wind) left = Math.max(0, C.edgeDist(c.ch, me.ch) - 0.5) / Math.max(1, m.speed || 12);
+          if (left !== null && left <= cue && (f.mood !== 'cone' || Math.hypot(c.ch.position.x - p.x, c.ch.position.z - p.z) < (m.range || 5) + 1.5)) out.push({ key: c, at: c, k: 1 - Math.max(0, left) / cue, swing: f.move });
+        }
+      }
+      for (const s of cw.projectiles) {
+        if (!s.owner || s.owner === me || !cw.hostile(s.owner, me) || s.target) continue;
+        const to = V.sub(V.make(p.x, p.y + 1, p.z), s.pos), d = V.len(to);
+        if (d > 12 || V.dot(to, s.dir) < d * 0.85) continue;
+        const left = d / s.speed;
+        if (left <= cue) out.push({ key: s, shot: s, k: 1 - left / cue });
+      }
+      return out;
+    }
+    let parryArc = null;
+    function updateParry38(dt) {
+      for (const sp of cueStars.values()) sp.userData.seen = false;
+      for (const w of incoming()) {
+        const sp = cueStar(w.key);
+        if (w.shot) sp.position.set(w.shot.pos.x, w.shot.pos.y, w.shot.pos.z);
+        else { const c = w.at; sp.position.set(c.ch.position.x, c.ch.position.y + c.ch.def.capsule_height * 0.92 + ((c.wild && c.wild.lift) || 0), c.ch.position.z); }
+        const k = w.k;
+        sp.scale.setScalar((w.shot ? 0.55 : 0.7) + 0.6 * k);
+        sp.material.rotation = cw.time * 3;
+        sp.material.opacity = 0.55 + 0.45 * k;
+        if (w.swing && !cued.has(w.swing)) { cued.add(w.swing); sound.cue(); }
+      }
+      for (const [key, sp] of cueStars) if (!sp.userData.seen) { scene.remove(sp); sp.material.dispose(); cueStars.delete(key); }
+      // your shield, while you parry (and a flash when one lands)
+      const up = cw.time - parryShow < 0.45, flash = Math.max(0, 1 - (cw.time - (playerCombat.parriedFlash || -9)) / 0.4);
+      if ((up || flash > 0) && !parryArc) {
+        const geo = new THREE.CylinderGeometry(0.95, 0.95, 1.5, 14, 1, true, -55 * DEG38, 110 * DEG38);
+        geo.translate(0, 0.95, 0);
+        parryArc = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: srgb([1.0, 0.82, 0.42]), transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        parryArc.renderOrder = 6;
+        scene.add(parryArc);
+      }
+      if (parryArc) {
+        if (!up && flash <= 0) { scene.remove(parryArc); parryArc.geometry.dispose(); parryArc.material.dispose(); parryArc = null; }
+        else {
+          const r = playerActor.vis.root.position;
+          parryArc.position.set(r.x, r.y, r.z);
+          parryArc.rotation.y = player.facingYaw;
+          parryArc.material.opacity = Math.max(up ? 0.35 * (1 - (cw.time - parryShow) / 0.45) : 0, 0.9 * flash);
+          parryArc.scale.setScalar(1 + 0.25 * flash);
+        }
+      }
+    }
+    function onParry(e) {
+      if (e.who !== playerCombat) return;
+      const from = e.from, at = from ? from.ch.position : player.position;
+      playerCombat.parriedFlash = cw.time;
+      hitStop = Math.max(hitStop, e.how === 'shot' ? 0.06 : 0.14);
+      sound.clang(player.position, 1.5);
+      sound.parry();
+      const mid = from ? { x: (player.position.x + at.x) / 2, y: player.position.y + 1.1, z: (player.position.z + at.z) / 2 } : { x: player.position.x, y: player.position.y + 1.1, z: player.position.z };
+      puff(mid, 'blast', 7, 0.7);
+      spawnFx({ type: 'fx', fx: 'ring', at: V.make(player.position.x, player.position.y, player.position.z), radius: 1.8, color: 'blast' });
+      if (from) floatText(at, e.how === 'shot' ? 'Deflected!' : 'Parried!', 'crit', from.ch.def.capsule_height + 0.6);
+      else floatText(player.position, 'Parried!', 'crit', 2.3);
+      if (!playerCombat.parryTaught) { playerCombat.parryTaught = true; }
+    }
+
     // A boss's bar at the top of the screen while you fight it (Old Greyhorn, Vesh Sandscar).
     // Events may carry their own line to show (dungeon.js).
     let bossActive = null;
@@ -5455,6 +5660,7 @@ varying vec3 vDetailPos;
             weightOf(e);                                     // (round 29: the hit's weight)
             const cls = e.target === playerCombat ? 'hurt' : (e.kind === 'bleed' || e.kind === 'burn') ? 'dot' : e.crit ? 'crit' : e.kind === 'special' ? 'special' : '';
             floatText(t.ch.position, (e.target === playerCombat ? '−' : '') + e.amount + (e.crit ? '!' : ''), cls, t.ch.def.capsule_height + 0.1);
+            if (e.riposte) { floatText(t.ch.position, 'Riposte!', 'crit', t.ch.def.capsule_height + 0.75); hitStop = Math.max(hitStop, 0.09); }      // (round 39)
             if (e.target === playerCombat) sound.hit(false);
             else if (e.source === playerCombat) sound.hit(true, e.crit);
             if (t !== playerCombat && !t.dead && !t.hurtSaid && t.health < t.maxHealth * 0.35) { t.hurtSaid = true; banditBark(t, 'hurt'); }
@@ -5469,7 +5675,9 @@ varying vec3 vDetailPos;
             if (e.kind === 'whirlwind') e.who.spin = cw.time;           // you spin round with it (as Vesh's Sand Whirl)
             procFx(e);
             break;
-          case 'stun': if (!e.who.staggered()) floatText(e.who.ch.position, 'Stunned', 'note', e.who.ch.def.capsule_height + 0.55); break;
+          case 'stun': if (!e.who.staggered() && !(e.who.parriedAt > cw.time - 0.05)) floatText(e.who.ch.position, 'Stunned', 'note', e.who.ch.def.capsule_height + 0.55); break;
+          case 'parry_try': if (e.who === playerCombat) { parryShow = cw.time; sound.swish(); } break;          // (round 39)
+          case 'parry': onParry(e); break;
           case 'stagger':     // (round 29) a weakened foe reels: finish it
             floatText(e.who.ch.position, 'Staggered', 'crit', e.who.ch.def.capsule_height + 0.55);
             sound.thump(e.who.ch.position);
@@ -5496,8 +5704,11 @@ varying vec3 vDetailPos;
             if (e.who === playerCombat) {
               // (round 28, owner: "tax or no we need it": falling wears everything you wear; any smith mends it)
               const broke = inventory.wear(INV.DUR.death);
+              // (round 39, owner: "add fall damagr": being knocked out costs something more: the healer's fee, and
+              // what you ate wears off)
+              const cost = knockedOutCost();
               inventory.events.length = 0; afterInventory();
-              toast(`You were defeated. ${builds.homes().length ? 'Choose where to get up.' : 'Back on your feet in a moment.'} Your gear wears (${INV.DUR.death}%)${broke.length ? ': something broke, see a smith' : ''}.`);
+              toast(`${e.killer ? 'You were defeated.' : 'The fall knocked you out.'} ${builds.homes().length ? 'Choose where to get up.' : 'Back on your feet in a moment.'} Your gear wears (${INV.DUR.death}%)${broke.length ? ': something broke, see a smith' : ''}${cost.fee ? `; the healer takes ${cost.fee} coins` : ''}${cost.meals ? '; your meals wore off' : ''}.`);
               offerRespawn();                  // (round 31: here, or a home)
             }
             else {
@@ -5517,7 +5728,7 @@ varying vec3 vDetailPos;
               if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
             }
             break;
-          case 'revive': playerActor.prev = V.copy(player.position); if (trial) leaveTrial(); break;     // (round 36: a fall in the trial ends it)
+          case 'revive': fallTop = null; playerActor.prev = V.copy(player.position); if (trial) leaveTrial(); break;     // (round 36: a fall in the trial ends it)
           case 'weapon': if (e.who === playerCombat) setWeaponVisual(playerActor.vis, playerCombat.weaponId); break;
           case 'arena':
             if (e.state === 'countdown') toast('Arena: get ready!');
@@ -5902,6 +6113,7 @@ varying vec3 vDetailPos;
     function enterDen(id = 'sandscar_den', heroic = false) {
       const D = DUNGEONS[id];
       if (!D) return;
+      if (!unlocked(heroic ? 'heroic' : 'dungeon')) { notYet(heroic ? 'heroic' : 'dungeon'); return; }          // (round 39)
       if (den.active) leaveDen(true);
       travel(heroic ? `${D.name}: Heroic` : D.name, D.lines[denLine++ % D.lines.length], () => {
         den.enter(id, heroic);
@@ -7062,6 +7274,7 @@ varying vec3 vDetailPos;
     const canTake = (n) => !BU.toolOf(n) || !!inventory.count(BU.toolOf(n));
     function startGather(n) {
       const tool = BU.toolOf(n), [item, , most] = BU.NODES[n.type].gives;
+      if (tool && !unlocked('gather')) { notYet('gather'); return; }          // (round 39: crops by hand are open from the start)
       if (!canTake(n)) { toast(`You need a ${itemName(tool)} for that: every trader sells one.`); return; }
       if (!isSmash(n) && BU.roomFor(inventory, item) < most) { toast(isCrop(n) ? 'Your bag is too full to carry more.' : 'Your materials bag is too full to carry more.'); return; }
       if (playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
@@ -7369,6 +7582,7 @@ varying vec3 vDetailPos;
     }
     const hasHammer = () => inventory.count('builders_hammer') > 0;
     function setBuild(on) {
+      if (on && !unlocked('build')) { notYet('build'); return; }          // (round 39)
       if (on && !hasHammer()) { toast('You need a Builder\'s Hammer to build: every trader sells one.'); return; }
       if (on && den.active) { toast('No building in a dungeon.'); return; }
       if (on && playerCombat.inCombat()) { toast('Not now: something is after you.'); return; }
@@ -7663,6 +7877,7 @@ varying vec3 vDetailPos;
       return best;
     }
     function cookAll() {
+      if (!unlocked('cook')) { notYet('cook'); return; }          // (round 39)
       const f = nearFire(player.position);
       for (const id of RAW_MEAT) if (inventory.count(id)) inventory.use(id, playerCombat, { fire: !!f });
       afterInventory();
@@ -8178,6 +8393,22 @@ varying vec3 vDetailPos;
           f.frequency.setValueAtTime(1800, t0); f.frequency.exponentialRampToValueAtTime(260, t0 + 0.45);
           g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12 * k, t0 + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
           src.connect(f); f.connect(g); g.connect(bus.effects); src.start(t0); src.stop(t0 + 0.5);
+        },
+        // round 39: the parry: a shield swung up (a short swish), the ting of a blow about to land, a parry's ring
+        swish() {
+          if (!ready()) return;
+          const t0 = ctx.currentTime;
+          tone('effects', 520, t0, 0.07, 0.03, 'triangle', 0.4); tone('effects', 780, t0 + 0.03, 0.06, 0.02, 'triangle', 0.4);
+        },
+        cue() {
+          if (!ready()) return;
+          const t0 = ctx.currentTime;
+          tone('effects', 1760, t0, 0.12, 0.022, 'sine', 0.6);
+        },
+        parry() {
+          if (!ready()) return;
+          const t0 = ctx.currentTime;
+          tone('effects', 880, t0, 0.5, 0.05, 'triangle', 0.92); tone('effects', 1318, t0 + 0.02, 0.6, 0.035, 'sine', 0.92); tone('effects', 1976, t0 + 0.04, 0.4, 0.02, 'sine', 0.9);
         },
         clang(at, v = 1) {
           if (!ready()) return;
@@ -9637,6 +9868,8 @@ varying vec3 vDetailPos;
         inventory.holdWeapon(P.starter);
         inventory.remove(old, 1);
       }
+      // (round 39: the tools come with their unlocks, not in the starting bag)
+      if (unlockGate) for (const id of (CD.start.held_back || [])) if (inventory.count(id)) inventory.remove(id, inventory.count(id));
       inventory.cls = null;
       syncClass(false);
       afterInventory();
@@ -9726,15 +9959,16 @@ varying vec3 vDetailPos;
       if (buildKey(e.code)) { if (e.code === 'Enter' || e.code === 'Tab') e.preventDefault(); return; }       // (round 16: the hammer is out)
       input.keys.add(e.code);
       if (e.code === 'Space') input.jumpQueued = true;
-      if (e.code === 'KeyQ' || e.code === 'KeyE') input.dashQueued = true;
+      if (e.code === 'KeyQ') input.dashQueued = true;
+      if (e.code === 'KeyE' && !e.repeat) doParry();                      // (round 39: E parries; Q still dashes)
       // the menu: I bag, C character, O settings, L lab tools; H controls, V weapons, T tuning
       if (e.code === 'KeyI') togglePanel('bag');
       if (e.code === 'KeyC') togglePanel('wardrobe');
       if (e.code === 'KeyO') togglePanel('settings', 'game');
-      if (e.code === 'KeyL') togglePanel('settings', 'weapons');
+      if (e.code === 'KeyL' && LAB) togglePanel('settings', 'weapons');      // (round 39: the Lab's tools only for checks)
       if (e.code === 'KeyH') togglePanel('settings', 'controls');
-      if (e.code === 'KeyV') togglePanel('settings', 'weapons');
-      if (e.code === 'KeyT') togglePanel('settings', 'tune');
+      if (e.code === 'KeyV' && LAB) togglePanel('settings', 'weapons');
+      if (e.code === 'KeyT' && LAB) togglePanel('settings', 'tune');
       if (e.code === 'KeyB') setBuild(true);                // round 16: build (with a Builder's Hammer); was "back to the start"
       if (e.code === 'KeyF') { if (!tryFinish()) useSpecial(0); }      // (round 29: F finishes a staggered foe; else the first ability)
       if (e.code === 'KeyR') useSpecial(1);
@@ -9815,6 +10049,7 @@ varying vec3 vDetailPos;
       }
       if (e.pointerType === 'mouse') {
         if (document.pointerLockElement === canvas) {
+          if (e.button === 2 && !building) doParry();           // (round 39: a right click parries)
           if (e.button === 0 && building) buildHere();          // (round 16: with the hammer out, a click builds)
           else if (e.button === 0 && !pickAt(app.clientWidth / 2, app.clientHeight / 2)) { /* nothing under the dot */ }
           return;
@@ -9902,6 +10137,7 @@ varying vec3 vDetailPos;
         if (action === 'sprint') input.touchSprint = down;
         if (action && action.startsWith('ab') && down) useSpecial(Number(action.slice(2)));           // (round 21: four in a line)
         if (action === 'target' && down) nextTarget();
+        if (action === 'parry' && down) doParry();                          // (round 39)
       };
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -9930,6 +10166,9 @@ varying vec3 vDetailPos;
       // the bag, Start the settings, D-pad down picks up and talks
       // (round 21: four abilities: X, RT, d-pad left, d-pad right)
       const jump = pressed(0), dash = pressed(1), back = pressed(8), special = pressed(2), cycle = pressed(3), special2 = pressed(7);
+      const parry = pressed(5);                                                 // (round 39: RB parries; L3 still sprints)
+      if (parry && !input.padParry) doParry();
+      input.padParry = parry;
       const special3 = pressed(14), special4 = pressed(15);
       if (special3 && !input.padSpecial3) useSpecial(2);
       if (special4 && !input.padSpecial4) useSpecial(3);
@@ -9947,7 +10186,7 @@ varying vec3 vDetailPos;
       if (use && !input.padUse) interact();
       input.padJump = jump; input.padDash = dash; input.padBack = back; input.padSpecial = special; input.padSpecial2 = special2; input.padCycle = cycle;
       input.padPot1 = pot1; input.padPot2 = pot2; input.padMenu = menu; input.padUse = use;
-      input.padSprint = pressed(5) || pressed(10);
+      input.padSprint = pressed(10);
     }
 
     // ---------------------------------------------------------------- layout
@@ -11034,6 +11273,7 @@ varying vec3 vDetailPos;
       return c.toDataURL();
     })();
     function openGate(g) {
+      if (!unlocked('trial')) { notYet('trial'); return; }          // (round 39)
       const L = trialLevel(), price = TR.ticket(L), pay = TR.payOf(L, RTD.time), fast = TR.payOf(L, 0);
       dialogGiver = null;
       $('dialog-face').src = RIFT_FACE;
@@ -11852,6 +12092,18 @@ varying vec3 vDetailPos;
             d: +Math.hypot(g.ch.position.x - player.position.x, g.ch.position.z - player.position.z).toFixed(1) };
         },
         puffs38: () => puffs.length,
+        // round 39: the parry (press it; what it has done; the stars over foes about to hit you), falls, the unlocks,
+        // whether the Lab's tools show
+        parry39: () => doParry(),
+        parried39: () => ({ parries: playerCombat.parries || 0, parrying: cw.parrying(playerCombat), riposte: playerCombat.riposteUntil > cw.time, stars: cueStars.size,
+          arc: !!parryArc, res: +playerCombat.res.toFixed(1) }),
+        fallFrom39: (h) => { const p = player.position; teleport([p.x, world.groundY(p.x, p.z) + h, p.z]); return true; },
+        fall39: () => lastFall,
+        gate39: (on) => { unlockGate = !!on; return unlockGate; },
+        unlocked39: () => Object.fromEntries(UNLOCKS.map((u) => [u.id, unlocked(u.id)])),
+        unlocksAt39: (level) => { unlocksAt(level); if (unlockQueue.length) { clearTimeout(unlockTimer); showUnlock(); } return { shown: !$('unlock').hidden, title: $('unlock-title').textContent, next: $('unlock-next').textContent }; },
+        lab39: () => ({ lab: LAB, tabs: [...document.querySelectorAll('#settings .tabs .pick')].filter((b) => b.offsetParent !== null).map((b) => b.textContent) }),
+        coins39: (n) => { if (typeof n === 'number') { inventory.coins = n; afterInventory(); } return inventory.coins; },
         // (a check's player: hit for next to nothing, so a level-55 lord's moves can be watched at level 1)
         sturdy38: () => { const base = playerCombat.takenMultiplier; if (!playerCombat.sturdy38) { playerCombat.sturdy38 = true; playerCombat.takenMultiplier = (a, b) => base(a, b) * 1e-4; } return true; },
         // the game written to a save and read back (what you ate keeps working)
@@ -12020,6 +12272,8 @@ varying vec3 vDetailPos;
       guard('effects', () => updateEffects(dt));
       guard('warnings', () => updateTelegraphs(dt));
       guard('boss moves', () => updateLooks38(dt));
+      guard('parry', () => updateParry38(dt));
+      guard('falls', () => updateFall());
       player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed * (ride.on && ride.vis ? ride.vis.speed : 1) *     // Swiftwind Brew, Agility, a mount
         (playerCombat.snareUntil > cw.time ? playerCombat.snareSlow : 1);                                                   // (round 38: held by a boss's net)
       const rp = playerActor.vis.root.position;

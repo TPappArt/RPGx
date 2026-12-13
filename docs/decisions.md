@@ -6,6 +6,24 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-13 — A parry; falls that hurt; things open over time; the Lab out of players' sight (round 39)
+- **Why:** owner (2026-12-13): the game is "kind of 8gnorable"; then "i never use the lab, you can take it out ... add
+  fall damagr ... unlock things over time too. add the parry too".
+- **Decided:**
+  - A parry on E / right click / PARRY / RB, timed to a gold star over the foe (combat-design's open question "a block or
+    parry?" answered: a parry; auto-attack stays, logged 2026-10-15). Its reward: the blow does nothing, the foe reels,
+    the next hit doubles, the bar fills; shots fly back; a boss's wedge or charge can be parried, its rings cannot.
+  - E no longer dashes (Q does); RB parries (sprint stays on L3).
+  - Falls past 6 m hurt, about 20 m kills; water is safe. Being knocked out costs 5% of the coins you carry (capped by
+    level) and your meals, on top of round 28's 10% wear. This replaces "you stand up again with full health" costing
+    nothing (combat-design, 2026-10-15).
+  - Gathering, dungeons, cooking, building, Rift Trials, mounts and Heroic open by level (2, 3, 4, 6, 10, 20, 25); new
+    characters get their tools with the unlocks.
+  - The Lab's tools stay for the automated checks (`#test`, `#lab`) but players never see them (AGENTS.md's "tester
+    dashboard control" for every system is kept that way).
+- **Alternatives considered:** a held block that soaks damage (less skill, less DOOM); fall damage by landing speed only
+  (it cannot tell 18 m from 100 m: the speed is capped); deleting the Lab outright (the checks drive it).
+
 ## 2026-12-08 — Bosses get kits of their own and seven new moves; meals of different kinds work at once (round 38)
 - **Why:** owner (2026-12-08): "rift portals look bad glitchy , gibe bosses some different abilities . old grayhorn
   sometimes doesent attack you and when he summons help, they are 2 far. should be in combat alrready. multiplet type of

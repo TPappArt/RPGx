@@ -432,6 +432,7 @@
       if (this.isPlayer && target.staggered()) return;       // (round 29: a reeling foe is left for its finisher)
       if (atk.kind === 'melee') {
         if (this.inReach(target, atk.reach + R.melee_grace)) {
+          if (this.cw.parrying(target)) { this.cw.parried(target, this, 'blow'); return; }       // (round 39: the parry)
           const dealt = this.cw.dealDamage(this, target, atk.damage, { basic: true });
           if (this.proc) this.cw.procHit(this, target, this.proc, dealt);
           if (dealt && atk.stunChance && !target.dead && this.cw.random() < atk.stunChance) this.cw.stun(target, atk.stunTime);
@@ -875,6 +876,12 @@
         if (src && src.isPlayer) this.events.push({ type: 'immune', target: tgt, source: src });
         return 0;
       }
+      // (round 39) the hit after a good parry: `riposte` times, once
+      if (src && src.riposteUntil > this.time && opts.kind !== 'bleed' && opts.kind !== 'burn') {
+        amount *= (DATA.parry && DATA.parry.riposte) || 2;
+        src.riposteUntil = 0;
+        opts = Object.assign({}, opts, { riposte: true });
+      }
       let crit = false;
       if (opts.roll !== false) {
         amount *= 1 + (this.random() * 2 - 1) * R.variance;
@@ -911,7 +918,7 @@
         tgt.dps.last = now;
       }
       if (src && src !== tgt && src.isPlayer) tgt.provokedAt = now;       // (round 31: you hit it: even a passive one fights back)
-      this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit', basic: !!opts.basic });
+      this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit', basic: !!opts.basic, riposte: !!opts.riposte });
       // round 21: the talents' lifesteal (a share of every hit you deal heals you; not bleeding or burning)
       if (src && src !== tgt && src.lifesteal > 0 && !src.dead && opts.kind !== 'bleed' && opts.kind !== 'burn') this.heal(src, amount * src.lifesteal);
       if (src && src !== tgt && !src.dead) this.provoke(tgt, src);
@@ -1017,6 +1024,50 @@
       this.events.push({ type: 'death', who: c, killer });
     }
 
+    // Round 39: a hurt that no armour or ward softens (a fall). Returns what it took.
+    hurt(c, amount, kind = 'fall') {
+      if (!c || c.dead) return 0;
+      const n = Math.max(1, Math.round(amount));
+      c.health -= n;
+      c.lastFight = this.time;
+      this.events.push({ type: 'damage', target: c, source: null, amount: n, crit: false, kind });
+      if (c.health <= 0) { c.health = 0; this.kill(c, null); }
+      return n;
+    }
+
+    // ------------------------------------------------ round 39: the parry
+    // (owner, 2026-12-13: "add the parry too"). Press it as a blow is about to land (the foe flashes first, the
+    // page's cue: `cue` s before): for `window` s (scaled by the difficulty's warning) a blow, a shot or a boss's
+    // wedge or charge does nothing to you; the foe reels (`stun`, a boss `boss_stun`), your next hit does `riposte`
+    // times (within `riposte_time` s), your path's bar fills (`fill`) and you can parry again at once. A shot flies
+    // back at whoever loosed it (`reflect` times). Pressed with nothing coming: `cooldown` s before the next.
+    // combat_data.json "parry" (content/r39.js).
+    parry(c) {
+      const P = DATA.parry || {}, now = this.time;
+      if (!c || c.dead || c.stunLeft > 0 || now < (c.parryReadyAt || 0)) return false;
+      c.parryUntil = now + (P.window || 0.35) * Math.max(0.7, this.diff().enemy_windup || 1);
+      c.parryReadyAt = now + (P.cooldown || 0.75);
+      this.events.push({ type: 'parry_try', who: c });
+      return true;
+    }
+    parrying(c) { return !!c && !c.dead && c.parryUntil > this.time; }
+    parried(c, from, how) {
+      const P = DATA.parry || {}, now = this.time;
+      c.parryUntil = 0;
+      c.parryReadyAt = now + 0.08;                     // a good parry: ready again at once (chain them)
+      c.riposteUntil = now + (P.riposte_time || 3);
+      c.swingLeft = Math.min(c.swingLeft, 0.15);       // and you strike back straight away
+      c.parries = (c.parries || 0) + 1;
+      c.gain(P.fill || 25);
+      if (from) from.parriedAt = now;
+      if (from && !from.dead && !from.isDummy && how !== 'shot') {
+        this.stun(from, from.bossFight ? (P.boss_stun || 0.8) : (P.stun || 1.2));
+        from.ch.applyKnockback(V.norm(V.make(from.ch.position.x - c.ch.position.x || 1e-3, 0, from.ch.position.z - c.ch.position.z)), P.knock || 2.5);
+      }
+      if (from && !from.dead && from.state !== 'hostile' && !from.isDummy) this.provoke(from, c);
+      this.events.push({ type: 'parry', who: c, from, how });
+    }
+
     stun(c, seconds) {
       if (c.isDummy) return;
       c.stunLeft = Math.max(c.stunLeft, seconds);
@@ -1085,6 +1136,16 @@
             const base = c.ch.position;
             const y = Math.max(base.y + r, Math.min(base.y + c.ch.def.capsule_height - r, p.pos.y));
             if (Math.hypot(p.pos.x - base.x, p.pos.y - y, p.pos.z - base.z) > r) continue;
+            // (round 39) a shot parried flies back at whoever loosed it, harder
+            if (this.parrying(c) && p.owner && !p.owner.dead && p.owner !== c && !p.owner.isDummy) {
+              const back = p.owner;
+              this.parried(c, back, 'shot');
+              p.owner = c; p.target = back; p.hits = new Set([c]); p.basic = false; p.dmgKind = 'parry';
+              p.damage *= (DATA.parry && DATA.parry.reflect) || 1.5;
+              p.life = Math.max(p.life, flatDist(p.pos, back.ch.position) / p.speed + 0.6);
+              p.dir = V.norm(V.sub(chest(back.ch), p.pos));
+              break;
+            }
             p.hits.add(c);
             this._projectileHit(p, c);
             if (!p.pierce) { done = true; break; }

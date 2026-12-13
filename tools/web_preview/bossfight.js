@@ -651,6 +651,7 @@
         const d = V.len(to);
         if (d - o.ch.def.capsule_radius > m.range) continue;
         if (d > 0.5 && Math.acos(Math.max(-1, Math.min(1, (to.x * this.dir.x + to.z * this.dir.z) / d))) > half + 0.12) continue;
+        if (cw.parrying(o)) { cw.parried(o, c, 'boss'); continue; }          // (round 39: a wedge's blow can be parried)
         cw.dealDamage(c, o, m.damage * c.power * cw.diff().enemy_damage, { kind: 'cone' });
         if (!o.dead && m.knockback) o.ch.applyKnockback(d > 1e-3 ? V.scale(to, 1 / d) : this.dir, m.knockback);
         if (m.burn && !o.dead) cw.addStatus(o, c, 'burn', m.burn * c.power * cw.diff().enemy_damage, 3);
@@ -688,6 +689,8 @@
       }
       if (!this.hit && t && !t.dead && C.edgeDist(ch, t.ch) < 0.5) {
         this.hit = true;
+        // (round 39) it charged into your parry: it reels, as if it had run into a wall
+        if (cw.parrying(t)) { cw.parried(t, c, 'charge'); this._impact(); return; }
         cw.dealDamage(c, t, m.damage * c.power * cw.diff().enemy_damage, { kind: 'charge' });
         if (!t.dead) { t.ch.applyKnockback(this.dir, m.knockback); cw.stun(t, 0.5); }
       }
