@@ -1563,7 +1563,8 @@ varying vec3 vDetailPos;
     const worldBosses = new WD.WorldBosses(cw);
     // (round 23: a quest's own boss is only out while that quest is under way)
     const labOpen38 = new Set();          // (round 38: quest bosses let out for the Lab, to fight their new kits)
-    worldBosses.allow = (spec) => !spec.quest || questLog.stage(spec.quest) === 'active' || labOpen38.has(spec.id);
+    worldBosses.allow = (spec) => spec.opening ? !!(dis && dis.stage === 'boss') :          // (round 40: the disaster's Riftborn)
+      !spec.quest || questLog.stage(spec.quest) === 'active' || labOpen38.has(spec.id);
     let atlas = new WD.Atlas();
     let roadEvent = null;               // (round 33) the road event on now: {kind, K, x, z, yaw, area, level, foes, props, people, wave, t, engaged, state}
     let trial = null, task = null;      // (round 36) the Rift Trial on now; the defend / hold / chase / rescue quest under way here
@@ -5493,6 +5494,397 @@ varying vec3 vDetailPos;
       if (!playerCombat.parryTaught) { playerCombat.parryTaught = true; }
     }
 
+    // ================================================================ round 40: a world that changes; the disaster
+    // (owner, 2026-12-13: "Add a world that chamges visibly ... Lets makr it start in the middle of a disaster like you
+    // mentioned"). The sky, the fog and the light turn as the main story darkens and morale falls (brighter as it rises),
+    // with ash past the worst (STY.mood, combat_data.json "mood"); rifts tear open across the land as the story goes on
+    // and can be closed (world.scars); towns put up barricades while things are bad and banners once their region's
+    // chapter is done. A new game opens on the beacon's shoulder as the ground breaks (opening.disaster).
+    const MOOD = CD.mood || null;
+    const MAIN_IDS = Object.keys(CD.quests).filter((id) => CD.quests[id].main);
+    let moodNow = { dread: 0, hope: 0 }, moodShown = { dread: 0, hope: 0 }, moodClock = 0, moodBoost = 0, sunMood = 1, moodOverride = null;
+    const SUN_COLOR = sun.color.clone();
+    const mainCount = () => MAIN_IDS.filter((id) => questLog.stage(id) === 'done').length;
+    function updateMood(dt) {
+      if (!MOOD) return;
+      if ((moodClock -= dt) <= 0) { moodClock = 1; moodNow = moodOverride || STY.mood(mainCount(), MAIN_IDS.length, story.meter, MOOD); }
+      const want = { dread: Math.max(moodNow.dread, moodBoost), hope: moodBoost > 0 ? 0 : moodNow.hope };
+      const k = 1 - Math.exp(-dt * (moodBoost > moodShown.dread ? 2.2 : 0.6));
+      moodShown.dread += (want.dread - moodShown.dread) * k;
+      moodShown.hope += (want.hope - moodShown.hope) * k;
+      if (inDenLook || trialLook) { sunMood = 1; ash.visible = false; return; }
+      const d = moodShown.dread, h = moodShown.hope, Dk = MOOD.dark, Br = MOOD.bright;
+      scene.fog.color.copy(FOG_LAND.color).lerp(new THREE.Color(...Dk.fog), d * 0.85).lerp(new THREE.Color(...Br.fog), h * 0.35);
+      scene.fog.far = FOG_LAND.far + (Dk.fog_far - FOG_LAND.far) * d + (Br.fog_far - FOG_LAND.far) * h;
+      hemi.color.copy(HEMI_LAND.sky).lerp(srgb(Dk.hemi), d * 0.8).lerp(srgb(Br.hemi), h * 0.35);
+      const tint = [0, 1, 2].map((i) => 1 + (Dk.sky[i] - 1) * d + (Br.sky[i] - 1) * h);
+      sky.material.color.setRGB(tint[0], tint[1], tint[2]);
+      sun.color.copy(SUN_COLOR).lerp(srgb(Dk.sun), d).lerp(srgb(Br.sun), h * 0.5);
+      sunMood = 1 + (Dk.sun_k - 1) * d + (Br.sun_k - 1) * h;
+      updateAsh(dt, d);
+    }
+    // ash falling round you past the worst (a cloud of flakes that follows the camera)
+    const ASH_N = 420, ASH_BOX = 36;
+    const ashGeo = new THREE.BufferGeometry(), ashPos = new Float32Array(ASH_N * 3);
+    for (let i = 0; i < ASH_N; i++) { ashPos[i * 3] = (Math.random() - 0.5) * ASH_BOX; ashPos[i * 3 + 1] = Math.random() * 18; ashPos[i * 3 + 2] = (Math.random() - 0.5) * ASH_BOX; }
+    ashGeo.setAttribute('position', new THREE.BufferAttribute(ashPos, 3));
+    const ash = new THREE.Points(ashGeo, new THREE.PointsMaterial({ color: srgb([0.62, 0.58, 0.6]), size: 0.13, transparent: true, opacity: 0, depthWrite: false }));
+    ash.frustumCulled = false; ash.visible = false; scene.add(ash);
+    function updateAsh(dt, d) {
+      const on = MOOD && d > MOOD.ash;
+      ash.visible = on;
+      if (!on) return;
+      ash.material.opacity = Math.min(0.85, (d - MOOD.ash) / (1 - MOOD.ash) * 1.2);
+      const c = camera.position, t = cw.time;
+      for (let i = 0; i < ASH_N; i++) {
+        let y = ashPos[i * 3 + 1] - dt * (0.6 + (i % 7) * 0.08);
+        if (y < 0) y += 18;
+        ashPos[i * 3 + 1] = y;
+        ashPos[i * 3] += Math.sin(t * 0.7 + i) * dt * 0.25;
+      }
+      ashGeo.attributes.position.needsUpdate = true;
+      ash.position.set(c.x, c.y - 8, c.z);
+    }
+
+    // ---------------------------------------------------------------- rift scars
+    const SCARS = WD.W.scars || [], SC = CD.scar || null;
+    const scarLooks = new Map();          // scar id -> { g, state, rift, crystals, flowers }
+    const scarGuards = new Map();         // scar id -> [combatants]
+    const scarForce = new Set();          // (checks: open now)
+    function scarState(s) {
+      if (story.flags.has('scar:' + s.id)) return 'closed';
+      if (scarForce.has(s.id)) return 'open';
+      const need = s.opens_at - (SC && story.meter < SC.low ? SC.sooner : 0);
+      return mainCount() >= need ? 'open' : 'dormant';
+    }
+    const CRYSTAL_GEO = new THREE.OctahedronGeometry(0.5, 0);
+    function buildScar(s, state) {
+      const g = new THREE.Group(), y = world.groundY(s.pos[0], s.pos[2]);
+      g.position.set(s.pos[0], y, s.pos[2]);
+      const open = state === 'open';
+      const mat = new THREE.MeshStandardMaterial({ color: srgb(open ? [0.22, 0.1, 0.3] : [0.78, 0.7, 0.9]), emissive: srgb(open ? [0.35, 0.1, 0.55] : [0.12, 0.08, 0.18]),
+        roughness: 0.35, metalness: 0.1, flatShading: true });
+      for (let k = 0; k < 11; k++) {
+        const a = k / 11 * Math.PI * 2 + (k % 3) * 0.2, r = 3.2 + (k % 4) * 0.7, h = open ? 1.1 + (k % 3) * 0.5 : 0.6 + (k % 3) * 0.25;
+        const m = new THREE.Mesh(CRYSTAL_GEO, mat);
+        m.position.set(Math.cos(a) * r, world.groundY(s.pos[0] + Math.cos(a) * r, s.pos[2] + Math.sin(a) * r) - y + h * 0.3, Math.sin(a) * r);
+        m.scale.set(0.45, h, 0.45);
+        m.rotation.set((k % 2 ? 0.3 : -0.25), a, (k % 3 - 1) * 0.3);
+        m.castShadow = true;
+        g.add(m);
+      }
+      let rift = null;
+      if (open) {
+        rift = makeRiftProp();
+        rift.position.set(0, 2.6, 0); rift.scale.setScalar(1.5);
+        g.add(rift);
+      } else {
+        // closed: the dead ground greening, flowers coming up through it
+        const cols = [[0.95, 0.85, 0.35], [0.85, 0.5, 0.9], [1, 1, 1], [0.6, 0.85, 1]];
+        for (let k = 0; k < 26; k++) {
+          const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 4.2, fx = Math.cos(a) * r, fz = Math.sin(a) * r;
+          const f = new THREE.Mesh(CRYSTAL_GEO, new THREE.MeshStandardMaterial({ color: srgb(cols[k % 4]), roughness: 0.8, flatShading: true }));
+          f.scale.set(0.16, 0.1, 0.16);
+          f.position.set(fx, world.groundY(s.pos[0] + fx, s.pos[2] + fz) - y + 0.22, fz);
+          g.add(f);
+        }
+      }
+      g.userData = { state, rift, mat };
+      scene.add(g);
+      return g;
+    }
+    function dropScarLook(id) {
+      const L = scarLooks.get(id);
+      if (!L) return;
+      scene.remove(L);
+      const geos = new Set(), mats = new Set();
+      L.traverse((o) => { if (o.geometry && o.geometry !== CRYSTAL_GEO) geos.add(o.geometry); if (o.material) mats.add(o.material); });
+      geos.forEach((x) => x.dispose()); mats.forEach((x) => x.dispose());
+      scarLooks.delete(id);
+    }
+    let scarClock = 0;
+    function updateScars(dt) {
+      if (!SC || !frontier || den.active || trial) return;
+      const p = player.position;
+      for (const L of scarLooks.values()) if (L.userData.rift && L.visible) L.userData.rift.userData.tick(dt);
+      if ((scarClock -= dt) > 0) return;
+      scarClock = 0.5;
+      for (const s of SCARS) {
+        const st = scarState(s), d = Math.hypot(s.pos[0] - p.x, s.pos[2] - p.z);
+        if (st === 'open' && !story.flags.has('scar_seen:' + s.id)) {
+          story.flags.add('scar_seen:' + s.id);
+          const a = WD.AREAS.find((x) => x.id === s.area);
+          toast(SC.say.open.replace('{area}', a ? a.name : 'the land'));
+          sound.tremor();
+          logEvent('scar', `${s.id} open`);
+        }
+        const L = scarLooks.get(s.id);
+        if (st === 'dormant' || d > 260) { if (L) dropScarLook(s.id); continue; }
+        if (!L || L.userData.state !== st) { dropScarLook(s.id); scarLooks.set(s.id, buildScar(s, st)); }
+        if (st !== 'open') continue;
+        // its guards come out as you come near; when the last falls, it folds shut
+        let gs = scarGuards.get(s.id);
+        if (!gs && d < SC.near) {
+          const set = SC.guards[s.level > 30 ? 1 : 0];
+          gs = set.map((id, k) => {
+            const a = k / set.length * Math.PI * 2 + 0.4, x = s.pos[0] + Math.cos(a) * 3.5, z = s.pos[2] + Math.sin(a) * 3.5;
+            const c = cw.spawn(id, [x, world.groundY(x, z) + 0.05, z], { yaw: Math.atan2(p.x - x, p.z - z), leash: 40, despawn: true, level: s.level });
+            c.scar = s.id;
+            return c;
+          });
+          if (gs[0]) C.makeElite(gs[0]);
+          scarGuards.set(s.id, gs);
+          toast(SC.say.near);
+          handleCombatEvents();
+        }
+        if (gs && gs.every((c) => c.dead || cw.combatants.indexOf(c) < 0)) {
+          scarGuards.delete(s.id);
+          if (gs.some((c) => c.dead) && d < 45) closeScar(s);
+        }
+      }
+    }
+    function closeScar(s) {
+      story.flags.add('scar:' + s.id);
+      const L = scarLooks.get(s.id), at = { x: s.pos[0], y: world.groundY(s.pos[0], s.pos[2]) + 2.4, z: s.pos[2] };
+      puff(at, 'shadow', 16, 2.2); puff(at, 'blast', 8, 1.4);
+      sound.tremor(); sound.quest(true);
+      const coins = SC.reward.coins[0] + SC.reward.coins[1] * s.level;
+      inventory.coins += coins;
+      const xp = Math.round(SC.reward.xp * (PR.Progress.xpFor({ id: 'riftsworn_brute', level: s.level, profile: CD.enemies.riftsworn_brute }) || 0));
+      if (xp && !progress.atCap()) { progress.gain(xp); afterProgress(); }
+      afterInventory();
+      toast(`${SC.say.closed} (+${coins} coins${xp ? `, +${xp} XP` : ''})`);
+      logEvent('scar', `${s.id} closed`);
+      if (L) dropScarLook(s.id);
+      saveGame();
+    }
+
+    // ---------------------------------------------------------------- towns: barricades while it is bad, banners after
+    const TOWNS40 = WD.PLACES.filter((p) => p.kind === 'town');
+    const townLooks = new Map();          // town id -> group
+    const townSaid = new Set();
+    const BANNER = { dig_country: [0.72, 0.52, 0.22], hollow_vale: [0.3, 0.6, 0.4], reedmere: [0.28, 0.52, 0.6], drowned_coast: [0.2, 0.36, 0.7],
+      thornwood: [0.4, 0.5, 0.25], bellkite_crags: [0.55, 0.6, 0.75], greyspine: [0.5, 0.5, 0.55], ochre_wastes: [0.8, 0.45, 0.2],
+      the_greening: [0.35, 0.7, 0.35], sunken_sands: [0.85, 0.7, 0.35], ashen_marches: [0.6, 0.25, 0.2], shattered_reach: [0.45, 0.35, 0.65] };
+    function townState(t) {
+      if (story.flags.has('chapter:' + t.area)) return 'saved';
+      return moodShown.dread > 0.22 || mainCount() >= 6 ? 'threat' : 'plain';
+    }
+    const POLE_GEO = new THREE.CylinderGeometry(0.06, 0.08, 4.2, 6), LOG_GEO = new THREE.CylinderGeometry(0.13, 0.15, 2.6, 6);
+    function buildTown(t, state) {
+      const g = new THREE.Group();
+      const ring = (k, n, r) => { const a = k / n * Math.PI * 2 + 0.3, x = t.pos[0] + Math.cos(a) * r, z = t.pos[1] + Math.sin(a) * r; return [x, world.groundY(x, z), z, a]; };
+      const okAt = (x, z) => frontier.waterAt(x, z) === null && !world.nearbyBlocks(x, z, 1.2).some((b) => b.sphereHit(V.make(x, world.groundY(x, z) + 1, z), 0.6));
+      if (state === 'saved') {
+        const col = srgb(BANNER[t.area] || [0.7, 0.5, 0.3]);
+        const wood = new THREE.MeshStandardMaterial({ color: srgb([0.42, 0.3, 0.18]), roughness: 0.8 });
+        const cloth = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, side: THREE.DoubleSide });
+        const tops = [];
+        const n = 8;
+        for (let k = 0; k < n; k++) {
+          const [x, y, z, a] = ring(k, n, (t.r || 18) + 1.5);
+          if (!okAt(x, z)) continue;
+          const pole = new THREE.Mesh(POLE_GEO, wood); pole.position.set(x, y + 2.1, z); pole.castShadow = true; g.add(pole);
+          const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.7), cloth); flag.position.set(x + Math.cos(a + Math.PI / 2) * 0.5, y + 3.1, z + Math.sin(a + Math.PI / 2) * 0.5);
+          flag.rotation.y = -a; g.add(flag);
+          tops.push(new THREE.Vector3(x, y + 4.1, z));
+        }
+        // lanterns strung between the poles
+        const lamp = new THREE.SpriteMaterial({ map: puffTexture(), color: srgb([1.0, 0.78, 0.42]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+        for (let k = 0; k + 1 < tops.length; k++) {
+          const a = tops[k], b = tops[k + 1];
+          if (a.distanceTo(b) > 22) continue;
+          const pts = [];
+          for (let j = 0; j <= 8; j++) { const f = j / 8; pts.push(new THREE.Vector3(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - Math.sin(f * Math.PI) * 0.9, a.z + (b.z - a.z) * f)); }
+          g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: srgb([0.25, 0.2, 0.14]) })));
+          for (let j = 1; j < 8; j += 2) { const sp = new THREE.Sprite(lamp); sp.position.copy(pts[j]); sp.scale.setScalar(0.55); g.add(sp); }
+        }
+      } else if (state === 'threat') {
+        const wood = new THREE.MeshStandardMaterial({ color: srgb([0.36, 0.26, 0.17]), roughness: 0.9, flatShading: true });
+        for (let k = 0; k < 6; k++) {
+          const [x, y, z, a] = ring(k, 6, (t.r || 18) + 3.5);
+          if (!okAt(x, z)) continue;
+          // a barricade: crossed stakes
+          for (const tilt of [0.75, -0.75]) {
+            const m = new THREE.Mesh(LOG_GEO, wood);
+            m.position.set(x, y + 0.75, z);
+            m.rotation.set(0, -a + Math.PI / 2, tilt);
+            m.castShadow = true;
+            g.add(m);
+          }
+          const bar = new THREE.Mesh(LOG_GEO, wood); bar.position.set(x, y + 0.7, z); bar.rotation.set(0, -a, Math.PI / 2); g.add(bar);
+        }
+        // smoke rising from somewhere in the town
+        const smoke = new THREE.SpriteMaterial({ map: puffTexture(), color: srgb([0.3, 0.29, 0.3]), transparent: true, opacity: 0.5, depthWrite: false });
+        for (let k = 0; k < 2; k++) {
+          const [x, y, z] = ring(k * 3 + 1, 6, (t.r || 18) * 0.5);
+          for (let j = 0; j < 6; j++) { const sp = new THREE.Sprite(smoke.clone()); sp.position.set(x, y + 3 + j * 2.4, z); sp.scale.setScalar(2.4 + j * 0.9); sp.userData.smoke = { x, y, j }; g.add(sp); }
+        }
+      }
+      g.userData = { state };
+      scene.add(g);
+      return g;
+    }
+    function dropTown(id) {
+      const g = townLooks.get(id);
+      if (!g) return;
+      scene.remove(g);
+      const geos = new Set(), mats = new Set();
+      g.traverse((o) => { if (o.geometry && o.geometry !== POLE_GEO && o.geometry !== LOG_GEO) geos.add(o.geometry); if (o.material) mats.add(o.material); });
+      geos.forEach((x) => x.dispose()); mats.forEach((x) => { if (x.map !== puffTex || x.isSpriteMaterial) x.dispose(); });
+      townLooks.delete(id);
+    }
+    let townClock = 0;
+    function updateTowns(dt) {
+      if (!frontier || den.active || trial) return;
+      const p = player.position, t0 = cw.time;
+      for (const g of townLooks.values()) {
+        if (g.userData.state !== 'threat') continue;
+        for (const sp of g.children) { const S2 = sp.userData.smoke; if (!S2) continue; const f = ((t0 * 0.25 + S2.j / 6) % 1); sp.position.y = S2.y + 3 + f * 14; sp.material.opacity = 0.45 * (1 - f); sp.scale.setScalar(2.2 + f * 6); }
+      }
+      if ((townClock -= dt) > 0) return;
+      townClock = 1;
+      for (const t of TOWNS40) {
+        const d = Math.hypot(t.pos[0] - p.x, t.pos[1] - p.z), st = townState(t), g = townLooks.get(t.id);
+        if (d > 230 || st === 'plain') { if (g) dropTown(t.id); continue; }
+        if (!g || g.userData.state !== st) {
+          dropTown(t.id); townLooks.set(t.id, buildTown(t, st));
+          if (st === 'saved' && g && !townSaid.has(t.id)) { townSaid.add(t.id); toast(`${t.name} celebrates: banners go up for what you did here.`); }
+        }
+      }
+    }
+
+    // ---------------------------------------------------------------- the disaster: a new game on the beacon's shoulder
+    // (CD.opening.disaster; content/r40.js). calm: the wagon, Oswin and Lissa, the quiet; quake: the ground heaves, rocks
+    // come down (rings to get out of), the wagon goes over the edge; tear: the rift opens; hounds: rift-touched
+    // thornhounds; boss: the Riftborn (a world boss of its own); closed: the rift folds shut, the beacon is the first quest.
+    var disasterOn = !LAB;                  // (the Lab's checks start as before, unless `disaster40` turns it on)
+    let dis = null;
+    const DIS = CD.opening && CD.opening.disaster;
+    function startDisaster() {
+      const O = DIS;
+      dis = { stage: 'card', t: 0, rocks: [], hounds: [], props: [], people: [], rift: null, nextRock: 0, said: new Set(), wagon: null };
+      teleport(O.start, O.yaw);
+      cw.respawnPoint = V.make(...O.start);
+      const wagon = new THREE.Mesh(roadGeo('wagon'), envMaterial);
+      wagon.position.set(O.wagon.at[0], O.wagon.at[1], O.wagon.at[2]); wagon.rotation.y = O.wagon.yaw; wagon.castShadow = true;
+      scene.add(wagon); dis.props.push(wagon); dis.wagon = wagon;
+      dis.people.push(eventPerson('o40_oswin', 'human_male', O.oswin, O.wagon.yaw, { chest: 'leather', boots: 'leather' }));
+      dis.people.push(eventPerson('o40_lissa', 'human_female', O.lissa, O.wagon.yaw + 2.4, { chest: 'cloth', boots: 'leather' }));
+      showOpening(O, () => { dis.stage = 'calm'; dis.t = 0; });
+    }
+    const disSay = (k, line) => { if (dis.said.has(k)) return; dis.said.add(k); toast(line || DIS.say[k]); };
+    function updateDisaster(dt) {
+      if (!dis || dis.stage === 'card' || dis.stage === 'done') return;
+      const O = DIS, p = player.position;
+      dis.t += dt;
+      if (dis.rift) dis.rift.userData.tick(dt);
+      if (dis.stage === 'calm' && dis.t > O.calm) { dis.stage = 'quake'; dis.t = 0; tremorAmp = 0.42; tremorLeft = O.quake.time + 1; sound.tremor(); disSay('quake'); }
+      if (dis.stage === 'quake') {
+        tremorLeft = Math.max(tremorLeft, 0.6);
+        const Q = O.quake;
+        if (dis.t >= dis.nextRock && dis.rocks.length < Q.rocks * 2) {
+          dis.nextRock = dis.t + Q.every;
+          const a = Math.random() * Math.PI * 2, r = dis.rocks.length % 3 === 0 ? 0.3 : 1.5 + Math.random() * 3;
+          const at = V.make(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r);
+          at.y = world.groundY(at.x, at.z);
+          dis.rocks.push({ at, due: dis.t + Q.windup });
+          cw.events.push({ type: 'telegraph', shape: 'ring', at: V.copy(at), radius: Q.radius, time: Q.windup, who: null });
+          cw.events.push({ type: 'fx', fx: 'fall', at: V.copy(at), color: 'rocks', time: Q.windup });
+          handleCombatEvents();
+        }
+        for (const r of dis.rocks) {
+          if (r.done || dis.t < r.due) continue;
+          r.done = true;
+          spawnFx({ type: 'fx', fx: 'ring', at: r.at, radius: Q.radius, color: 'stone' });
+          puff({ x: r.at.x, y: r.at.y, z: r.at.z }, 'stone', 5, 1.2);
+          sound.thump(r.at);
+          if (Math.hypot(p.x - r.at.x, p.z - r.at.z) < Q.radius + 0.3) { cw.hurt(playerCombat, playerCombat.maxHealth * Q.hurt, 'rock'); floatText(p, 'Rockfall', 'note', 2.4); handleCombatEvents(); }
+        }
+        // the wagon goes over the edge, with Oswin; Lissa runs after it
+        if (dis.t > 4.5 && !dis.said.has('wagon')) {
+          disSay('wagon'); sound.bellow(dis.wagon.position);
+          for (const id of dis.people) removePerson(id);
+          dis.people = [];
+          dis.wagonFrom = dis.wagon.position.clone(); dis.wagonT = 0;
+        }
+        if (dis.wagonFrom && dis.wagon.parent) {
+          dis.wagonT += dt;
+          const f = Math.min(1, dis.wagonT / 2.2), e = O.wagon.edge;
+          dis.wagon.position.set(dis.wagonFrom.x + (e[0] - dis.wagonFrom.x) * f, dis.wagonFrom.y + (e[1] - 3 - dis.wagonFrom.y) * f * f, dis.wagonFrom.z + (e[2] - dis.wagonFrom.z) * f);
+          dis.wagon.rotation.z = f * 1.8; dis.wagon.rotation.x = f * 0.6;
+          if (f >= 1) { scene.remove(dis.wagon); puff({ x: e[0], y: e[1], z: e[2] }, 'sand', 10, 2.4); }
+        }
+        if (dis.t > O.quake.time) { dis.stage = 'tear'; dis.t = 0; }
+      }
+      if (dis.stage === 'tear') {
+        if (!dis.rift) {
+          const r = O.rift;
+          dis.rift = makeRiftProp();
+          dis.rift.position.set(r[0], r[1] + 3.0, r[2]); dis.rift.scale.setScalar(0.05);
+          scene.add(dis.rift); dis.props.push(dis.rift);
+          moodBoost = MOOD ? MOOD.rift : 0;
+          sound.tremor(); sound.whoosh({ x: r[0], z: r[2] });
+          puff({ x: r[0], y: r[1] + 2, z: r[2] }, 'shadow', 18, 2.6);
+          disSay('tear');
+        }
+        dis.rift.scale.setScalar(Math.min(1.8, 0.05 + dis.t * 1.2));
+        if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnRiftHounds(); disSay('hounds'); }
+      }
+      if (dis.stage === 'hounds') {
+        if (!dis.said.has('parry') && (cueStars.size || dis.t > 2.5)) disSay('parry', touchMode ? DIS.say.parry_touch : DIS.say.parry);
+        if (dis.hounds.every((c) => c.dead || cw.combatants.indexOf(c) < 0)) { dis.stage = 'boss'; dis.t = 0; disSay('boss'); }
+      }
+      // ('boss': the world boss is out (worldBosses.allow) until it falls: disasterBossDown)
+      if (dis.stage === 'closed') {
+        if (dis.rift) {
+          const k = Math.max(0, 1 - dis.t / 1.4);
+          dis.rift.scale.setScalar(1.8 * k);
+          if (k <= 0) { scene.remove(dis.rift); dis.rift = null; puff({ x: O.rift[0], y: O.rift[1] + 2.5, z: O.rift[2] }, 'blast', 12, 1.8); }
+        }
+        if (dis.t > 3.2) {
+          disSay('beacon');
+          if (questLog.stage('o25_1') === 'offered') { questLog.accept('o25_1'); afterQuest(); }
+          dis.stage = 'done';
+          story.flags.add('disaster:done');
+          for (const o of dis.props) scene.remove(o);
+          saveGame();
+        }
+      }
+    }
+    function spawnRiftHounds() {
+      const O = DIS, H = O.hounds, r = O.rift;
+      const pocket = { level: H.level, members: [], species: H.species, pos: [r[0], r[1], r[2]], r: 10, packState: { alert: true, dart: null, dartUntil: 0 } };
+      for (let k = 0; k < H.count; k++) {
+        const a = k / H.count * Math.PI * 2, x = r[0] + Math.cos(a) * 2.2, z = r[2] + Math.sin(a) * 2.2;
+        const c = wilds.summon(pocket, H.species, [x, 0, z], playerCombat);
+        c.struck = true; c.riftTouched = true; c.name = H.name; c.task = true;
+        dis.hounds.push(c);
+      }
+      handleCombatEvents();
+    }
+    function disasterBossDown() {
+      if (!dis || dis.stage === 'done') return;
+      dis.stage = 'closed'; dis.t = 0;
+      moodBoost = 0;
+      disSay('closed');
+      story.flags.add('scar:o40_opening');
+    }
+    // rift-touched creatures: a violet glow on them
+    const auras = new Map();
+    function updateAuras() {
+      for (const [c, sp] of auras) if (c.dead || cw.combatants.indexOf(c) < 0) { scene.remove(sp); sp.material.dispose(); auras.delete(c); }
+      if (!dis || !dis.hounds.length) return;
+      for (const c of dis.hounds) {
+        if (c.dead) continue;
+        let sp = auras.get(c);
+        if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), color: srgb([0.7, 0.35, 1.0]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(sp); auras.set(c, sp); }
+        sp.position.set(c.ch.position.x, c.ch.position.y + c.ch.def.capsule_height * 0.55, c.ch.position.z);
+        sp.scale.setScalar(c.ch.def.capsule_height * 1.6 * (0.85 + 0.15 * Math.sin(cw.time * 6)));
+        sp.material.opacity = 0.55;
+      }
+    }
+
     // A boss's bar at the top of the screen while you fight it (Old Greyhorn, Vesh Sandscar).
     // Events may carry their own line to show (dungeon.js).
     let bossActive = null;
@@ -6100,6 +6492,7 @@ varying vec3 vDetailPos;
     // Where you get up again after a fall out in the land: the start in the home land, an area's
     // way in (the pass) out in the areas.
     function landRespawn(pos) {
+      if (dis && dis.stage !== 'done' && DIS) return V.make(...DIS.start);   // (round 40: up again on the shoulder, in the disaster)
       const o = openingRespawn(pos);                               // (round 25: on the hill, by the wagon, while the opening is under way)
       if (o) return o;
       const a = pos && WD.areaAt(pos.x, pos.z);
@@ -6228,6 +6621,7 @@ varying vec3 vDetailPos;
       // round 13: a world boss falls (its drop lies where it fell; it comes back in a while)
       for (const ev of worldBosses.events) {
         if (ev.what === 'down') {
+          if (DIS && ev.id === DIS.boss) disasterBossDown();      // (round 40: the rift folds shut)
           story.flags.add('wboss:' + ev.id);                     // (round 14: the fisher by Mirefang's reeds knows)
           toast(ev.line || 'The world boss falls.');
           sound.quest(true);
@@ -6851,6 +7245,15 @@ varying vec3 vDetailPos;
       }
       // round 30: the fog over land you have not seen, then the regions' names and levels (coloured by how they fit you)
       if (onFrontier) { drawFog(ctx, at); drawRegionNames(ctx, at, fs); }
+      // (round 40) the rifts: open ones a violet diamond, closed ones a pale ring
+      for (const sc of onFrontier ? SCARS : []) {
+        const st = scarState(sc);
+        if (st === 'dormant' || !onMap(sc.pos[0], sc.pos[2])) continue;
+        const [u, v] = at(sc.pos[0], sc.pos[2]), R = 7 * fs;
+        ctx.beginPath();
+        if (st === 'open') { ctx.moveTo(u, v - R); ctx.lineTo(u + R * 0.75, v); ctx.lineTo(u, v + R); ctx.lineTo(u - R * 0.75, v); ctx.closePath(); ctx.fillStyle = '#b47cff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#1a0f26'; ctx.stroke(); }
+        else { ctx.arc(u, v, R * 0.6, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(214, 196, 240, 0.85)'; ctx.stroke(); }
+      }
       ctx.font = `600 ${Math.round(14 * fs)}px "Barlow Semi Condensed", Arial, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       for (const pl of WD.PLACES) {
         if (!onMap(pl.pos[0], pl.pos[1])) continue;
@@ -8102,6 +8505,7 @@ varying vec3 vDetailPos;
       for (const ev of atlas.events) {
         if (ev.what === 'found') {
           const pl = ev.place;
+          if (dis && dis.stage !== 'done') continue;                       // (round 40: not over the disaster's lines)
           if (pl.territory) toast(`${pl.name}: ${pl.blurb}`);                // (round 19: whose ground you walked onto)
           else if (pl.capital) zoneBanner(pl.name, pl.title || 'A capital', 'It is on your map (M).');       // (round 27)
           else toast(`Found: ${pl.name}${pl.levels ? ` (levels ${pl.levels.join('-')})` : ''}. It is on your map (M).`);
@@ -8215,7 +8619,7 @@ varying vec3 vDetailPos;
     function updateClouds(t) {
       const c = 0.5 + 0.5 * Math.sin(t * 0.045) * Math.sin(t * 0.071 + 1.3);
       const shade = 1 - 0.28 * Math.pow(c, 3);
-      sun.intensity = inDenLook ? 0 : SUN_BASE * shade;           // no sun in the cave
+      sun.intensity = inDenLook ? 0 : SUN_BASE * shade * (typeof sunMood === 'number' ? sunMood : 1);           // no sun in the cave (round 40: the world's mood)
       wind.strength.value = 0.85 + 0.6 * Math.max(0, Math.sin(t * 0.13) * Math.sin(t * 0.051 + 2));
     }
 
@@ -8724,7 +9128,7 @@ varying vec3 vDetailPos;
         tremorLeft -= dt;
         shake = Math.max(shake, tremorAmp * Math.min(1, tremorLeft / 0.9) * (0.55 + 0.45 * Math.abs(Math.sin(cw.time * 7))));
       }
-      if (den.active || !done.has(T.after) || (T.until && done.has(T.until)) || dialogGiver || !$('opening').hidden) return;
+      if (den.active || !done.has(T.after) || (T.until && done.has(T.until)) || dialogGiver || !$('opening').hidden || (dis && dis.stage !== 'done')) return;
       if (!tremorAt) { const s0 = (CD.quests[T.after] || { step: 0 }).step; tremorAt = cw.time + T.every[0] * (done.size > s0 ? 0.5 : 0.25); return; }
       if (cw.time >= tremorAt) tremorNow(done);
     }
@@ -9887,6 +10291,17 @@ varying vec3 vDetailPos;
       played = 0;
       // (round 25: a new game opens on the hill by the wagon on its side, CD.opening; else at the dig camp as before)
       const O = CD.opening;
+      // (round 40, owner: "start in the middle of a disaster": up on the beacon's shoulder as the ground breaks)
+      if (O && O.disaster && disasterOn) {
+        openingNext = true;                   // (no Controls page over the opening's words)
+        closeMenu();
+        openingNext = false;
+        startDisaster();
+        saves.write(activeSlot, gameSnapshot());
+        saves.setLast(activeSlot);
+        toast(`${name} the ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+        return;
+      }
       teleport(O ? O.start : S.PLAYER_START, O ? O.yaw : Math.PI);
       if (O) cw.respawnPoint = V.make(...O.respawn);
       openingNext = !!O;
@@ -12092,6 +12507,23 @@ varying vec3 vDetailPos;
             d: +Math.hypot(g.ch.position.x - player.position.x, g.ch.position.z - player.position.z).toFixed(1) };
         },
         puffs38: () => puffs.length,
+        // round 40: the disaster (on for a new game: `disaster40`), the world's mood, the rifts, the towns
+        disaster40: (on) => { disasterOn = !!on; return disasterOn; },
+        dis40: () => dis ? { stage: dis.stage, t: +dis.t.toFixed(1), rocks: dis.rocks.length, hounds: dis.hounds.filter((c) => !c.dead).length, houndsAll: dis.hounds.length,
+          rift: !!dis.rift, wagon: !!(dis.wagon && dis.wagon.parent), people: dis.people.length, boss: (() => { const sp = worldBosses.at(DIS.boss); return sp && sp.fight ? { state: sp.fight.boss.state, dead: sp.fight.boss.dead, phase: sp.fight.phase } : null; })(),
+          shake: +tremorLeft.toFixed(1), beacon: questLog.stage('o25_1'), flag: story.flags.has('disaster:done'), auras: auras.size,
+          up: (() => { const r = landRespawn(player.position); return [Math.round(r.x), Math.round(r.z)]; })() } : null,
+        killDis40: () => { if (!dis) return 0; let n = 0; for (const c of dis.hounds) if (!c.dead) { cw.kill(c, playerCombat); n++; } const sp = worldBosses.at(DIS.boss); if (dis.stage === 'boss' && sp && sp.fight && !sp.fight.boss.dead) { cw.kill(sp.fight.boss, playerCombat); n++; } handleCombatEvents(); return n; },
+        mood40: (dread, hope) => { if (typeof dread === 'number') { moodOverride = { dread, hope: hope || 0 }; moodClock = 0; } else if (dread === null) { moodOverride = null; moodClock = 0; }
+          return { dread: +moodShown.dread.toFixed(2), hope: +moodShown.hope.toFixed(2), target: moodNow, ash: ash.visible, fogFar: Math.round(scene.fog.far), sun: +sunMood.toFixed(2),
+            fog: scene.fog.color.toArray().map((v) => +v.toFixed(2)), sky: sky.material.color.toArray().map((v) => +v.toFixed(2)) }; },
+        scars40: () => SCARS.map((s) => ({ id: s.id, area: s.area, state: scarState(s), opens: s.opens_at, d: Math.round(Math.hypot(s.pos[0] - player.position.x, s.pos[2] - player.position.z)),
+          look: scarLooks.has(s.id) ? scarLooks.get(s.id).userData.state : null, guards: (scarGuards.get(s.id) || []).filter((c) => !c.dead).length, x: s.pos[0], z: s.pos[2] })),
+        scarOpen40: (id) => { scarForce.add(id); scarClock = 0; return true; },
+        scarGuardsKill40: (id) => { const gs = scarGuards.get(id) || []; for (const c of gs) if (!c.dead) cw.kill(c, playerCombat); handleCombatEvents(); scarClock = 0; return gs.length; },
+        towns40: () => TOWNS40.map((t) => ({ id: t.id, area: t.area, state: townState(t), look: townLooks.has(t.id) ? townLooks.get(t.id).userData.state : null, parts: townLooks.has(t.id) ? townLooks.get(t.id).children.length : 0,
+          d: Math.round(Math.hypot(t.pos[0] - player.position.x, t.pos[1] - player.position.z)), x: t.pos[0], z: t.pos[1] })).sort((a, b) => a.d - b.d).slice(0, 4),
+        chapter40: (area, on = true) => { if (on) story.flags.add('chapter:' + area); else story.flags.delete('chapter:' + area); townClock = 0; return true; },
         // round 39: the parry (press it; what it has done; the stars over foes about to hit you), falls, the unlocks,
         // whether the Lab's tools show
         parry39: () => doParry(),
@@ -12271,6 +12703,11 @@ varying vec3 vDetailPos;
       guard('shots', updateProjectiles);
       guard('effects', () => updateEffects(dt));
       guard('warnings', () => updateTelegraphs(dt));
+      guard('mood', () => updateMood(dt));                  // (round 40: the world's look, the rifts, the towns, the disaster)
+      guard('scars', () => updateScars(dt));
+      guard('towns', () => updateTowns(dt));
+      guard('disaster', () => updateDisaster(dt));
+      guard('auras', () => updateAuras());
       guard('boss moves', () => updateLooks38(dt));
       guard('parry', () => updateParry38(dt));
       guard('falls', () => updateFall());

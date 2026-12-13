@@ -6,6 +6,25 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-13 — The game starts in a disaster; rifts open across the land; the light and the towns follow the story (round 40)
+- **Why:** owner (2026-12-13): "Add a world that chamges visibly ... Lets makr it start in the middle of a disaster like
+  you mentioned".
+- **Decided:**
+  - A new game opens on the beacon's shoulder as the ground breaks: falling rocks, the wagon lost over the edge (Oswin
+    lives: he calls from below), a rift, rift-touched thornhounds (the parry taught there), and a first boss, the
+    Riftborn. The beacon quest (round 25) follows it. Round 25's quiet opening card is replaced for new games; its
+    quests and people are kept.
+  - One rift a region opens as the main story goes on (sooner when morale is low); its riftsworn guards beaten, it
+    closes for good and the ground heals.
+  - The sky, fog and sun darken with the story's progress and low morale and brighten with high morale; ash past
+    halfway. Towns put up barricades and smoke while things are bad, banners and lanterns once their region's chapter is
+    done.
+  - Proposed lore (not canon until the owner says so): nobody on the frontier knows what the rifts are; something
+    without a shape looks through them.
+- **Alternatives considered:** a cutscene instead of a playable disaster (nothing to do; the owner wants it entertaining);
+  rifts at fixed times instead of by story steps (would open before a player could reach them); changing the ground's
+  colours (the land is one big mesh: the light and fog do it more cheaply on a phone).
+
 ## 2026-12-13 — A parry; falls that hurt; things open over time; the Lab out of players' sight (round 39)
 - **Why:** owner (2026-12-13): the game is "kind of 8gnorable"; then "i never use the lab, you can take it out ... add
   fall damagr ... unlock things over time too. add the parry too".

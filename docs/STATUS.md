@@ -469,6 +469,34 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 40 (2026-12-13): the game starts in a disaster; a world that changes as you play
+Owner (2026-12-13): "Add a world that chamges visibly ... Lets makr it start in the middle of a disaster like you
+mentioned" (the second half of round 39's request).
+- **A new game starts in a disaster** (combat_data.json `opening.disaster`, `content/r40.js`): a card ("The High Road":
+  three days up from the river towns with Oswin Tarry the carter and his niece Lissa; "Then the hill begins to hum
+  back."). "Stand up": you are on the shoulder by the carters' beacon, by the wagon, Oswin and Lissa with you. Four quiet
+  seconds; then the ground heaves (the view shakes for 10 s) and rocks come down in rings you must get out of (each hit
+  takes 8% of your health); the wagon goes over the edge with Oswin, Lissa runs after it; the air tears open (a rift; the
+  sky turns violet, ash falls); three Rift-touched Thornhounds (a violet glow) come through, and a line says how to parry
+  (press E, or PARRY on a phone, as the gold star shows). Then the first boss, **the Riftborn** (level 2, about 950 health; a
+  cleave to parry, a charge and a pulse to dodge; at half health it steps through the rift behind you and cleaves
+  twice). When it falls the rift folds shut, the sky clears, Oswin calls up from below: light the beacon; the beacon
+  quest is yours. A knock-out on the way: up again on the shoulder. The older Lab checks start as before (`disaster40`).
+- **Rifts across the land** (`world.scars`): one in each of the 12 regions, closed at first. Each tears open as the main
+  story goes on (the Dig Country's after step 1, Hollow Vale's after 3, Reedmere's after 6, ... the Shattered Reach's
+  after 28; three steps sooner when morale is below -30): "Far off, the sky tears: a rift has opened in ...". An open
+  rift: a ring of dark crystals, the tear hanging over them; 3 or 4 riftsworn guards come out as you come within 55 m
+  (the first one an elite). Beat them all and it folds shut: coins (20 + 6 a level), XP (five of its level's kills), and
+  the ground round it heals (pale crystals, flowers). The world map shows them (violet open, pale closed).
+- **The sky and the light follow the story** (`mood`): the further the main story goes and the lower morale falls, the
+  darker the land (the fog closer and violet, the sun dimmer and redder, the sky tinted); past halfway, ash falls round
+  you. High morale (over 30) brightens it (the fog further, the light warmer). Dungeons and Rift Trials keep their own
+  light.
+- **Towns show it too**: while things are bad (the land darker than a little, or six main steps done) towns put up
+  barricades (crossed stakes) and smoke rises; once a region's chapter is done (round 33's chapters) its towns hang
+  banners and strings of lanterns, and a line says so ("Millford celebrates: banners go up for what you did here.").
+- Tests `tests/round40.js`, `check_round40.py`. The app is version 45.
+
 ## Round 39 (2026-12-13): the parry, falls that hurt, things that open over time, the Lab out of sight
 Owner (2026-12-13): "at the moment its kind of 8gnorable. how do we make ot more entertaining" ("the game it self"); then
 "i never use the lab, you can take it out. Add a world that chamges visibly. add fall damagr, Lets makr it start in the
@@ -544,7 +572,8 @@ the same time".
   draw calls. Run both before publishing.
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
-  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks); then
+  `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
+  `round23.js`, `castles24.js`, `r36.js`); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -554,9 +583,12 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 40: start a new character: the disaster on the mountain (get out of the rock rings, parry the
+   hounds and the Riftborn's cleave). Play on: after the first story step a rift opens in the Dig Country (the map shows
+   it): close it. Watch the sky darken as the story goes on, and a region's towns put banners up when its chapter is done.
 0. Owner playtest of round 39: a new character (no tools in the bag; Gathering opens at level 2, Building at 6, each with
    a "New" card). Fight anything: when a gold star flashes over a foe, press E (or right-click; PARRY on the phone).
-   Jump off something high (a keep's top is 8 m: a little hurt). Round 40 next: the disaster start, a world that changes.
+   Jump off something high (a keep's top is 8 m: a little hurt).
 0. Owner playtest of round 38: walk up to a rift gate (Lab → Travel → Rift Trials → Go to Millford's rift gate) and round
    it. Lab → Travel → Bosses' new abilities: pick a boss, Fight it, pick its moves one by one (Next phase for the rest);
    try Captain Roak (get behind his shield), Mother Grieve (run from her grip), Merek in phase 3 (break his mending).

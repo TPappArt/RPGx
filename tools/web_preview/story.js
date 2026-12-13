@@ -288,7 +288,18 @@
     }
   }
 
-  const api = { Barks, Story, stageOf, spotOf, holds, lineTime, STORY: ST };
+  // Round 40 (owner, 2026-12-13: "Add a world that chamges visibly"): how dark the world looks. `steps`: main story steps
+  // done, of `total`; `meter`: morale (-100..100); `M`: combat_data.json "mood". dread 0..1 (the story x M.story, low
+  // morale x M.fall, less high morale x M.rise); hope 0..1 (morale above M.hope_from), less the dread.
+  function mood(steps, total, meter, M) {
+    if (!M) return { dread: 0, hope: 0 };
+    const f = Math.max(0, Math.min(1, steps / Math.max(1, total)));
+    const low = Math.max(0, -meter) / 100, high = Math.max(0, meter) / 100;
+    const dread = Math.max(0, Math.min(1, f * M.story + low * M.fall - high * M.rise));
+    const hope = Math.max(0, Math.min(1, (meter - (M.hope_from || 30)) / (100 - (M.hope_from || 30)))) * (1 - dread);
+    return { dread, hope };
+  }
+  const api = { Barks, Story, stageOf, spotOf, holds, lineTime, mood, STORY: ST };
   if (typeof module !== 'undefined') module.exports = api;
   root.RPGxStory = api;
 })(typeof window !== 'undefined' ? window : globalThis);
