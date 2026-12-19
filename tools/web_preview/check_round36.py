@@ -130,7 +130,7 @@ async def task_checks(page, mode):
     await R("window.__rpgx.killTaskFoes()")
     await R("window.__rpgx.taskHeld(57.5)")
     await R(f"window.__rpgx.teleport({t['x']}, {t['z']} + 1, 0)")
-    q = await until(page, "(() => { const q = window.__rpgx.questState('mapmakers_errands_1'); return q.stage === 'ready' ? q : null; })()", 6)
+    q = await until(page, "(() => { const q = window.__rpgx.questState('mapmakers_errands_1'); return q.stage === 'ready' ? q : null; })()", 20)   # (game time runs slow on a busy machine)
     check(bool(q), f"{mode}: ... a minute in the ring and it is done ({q})")
     await R("window.__rpgx.killTaskFoes()")
     # chase

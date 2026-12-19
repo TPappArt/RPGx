@@ -27,7 +27,7 @@ D.intro = {
   title: 'Wakelands',
   skip: 'Skip',
   lines: {
-    i1: 'They say the frontier was empty, when the first carts came up the high road.',
+    i1: 'They say the frontier was empty when the first carts came up the high road.',
     i2: 'Green hills. Clean water. Land for anyone with an axe, and the nerve to use it.',
     i3: 'So we came. We built our towns, and we dug our wells.',
     i4: 'And when the wells came up full of carved stone... we kept digging.',
@@ -38,26 +38,27 @@ D.intro = {
     i9: 'You came up the high road with a carter, his niece, and a load of lamp oil. You thought you were looking for work.',
     i10: 'The frontier... was looking for you.',
   },
+  // (round 41b, owner: "Use mostly closeups of the scenes": close and low, a slow push or slide; heights over the ground)
   beats: [
-    { line: 'i1', look: 'dawn', lead: 1.6, pad: 1.2, shot: { from: [330, 48, -20, 210, 4, -100], to: [305, 42, -35, 200, 2, -108] } },
-    { line: 'i2', look: 'day', shot: { from: [188, 3.2, -104, 168, 1, -20], to: [198, 2.6, -99, 178, 0.6, -12] } },
-    { line: 'i3', look: 'day', shot: { from: [-186, 8, 188, -154, 2.5, 212], to: [-175, 6.2, 195, -152, 2.5, 214] } },
-    { line: 'i4', look: 'dusk', shot: { from: [96, 4.5, -168, 111, 1.8, -190], to: [102, 3.4, -174, 111, 1.4, -191] } },
-    { line: 'i5', look: 'dusk', shot: { from: [110, 40, 340, 156, 0, 392], to: [128, 30, 356, 158, 0, 394] } },
-    { line: 'i6', look: 'night', pad: 1.4, shot: { from: [659, 2.4, 485, 672, 2.2, 498], to: [665, 1.8, 491, 672, 1.6, 498] } },
-    { line: 'i7', look: 'night', shot: { from: [240, 26, -60, 203, 0, -115], to: [232, 22, -72, 203, 0, -116] } },
-    { line: 'i8', look: 'rift', boom: 1, lead: 0.9, pad: 1.6, shot: { from: [492, 1.8, -42, 506, 4.2, -52], to: [496, 1.6, -45, 506, 4.6, -52] },
+    { line: 'i1', look: 'dawn', lead: 1.3, pad: 1.2, shot: { from: [40, 0.7, -158, 46, 1.1, -168], to: [43, 0.65, -160, 49, 1.1, -170] } },
+    { line: 'i2', look: 'day', shot: { from: [216, 0.7, -87, 219, 0.2, -77], to: [219.5, 0.65, -87, 222.5, 0.2, -77] } },
+    { line: 'i3', look: 'day', shot: { from: [-148.5, 1.7, 216.5, -154.5, 0.8, 212.2], to: [-149.8, 1.5, 215.2, -154.8, 0.7, 211.8] } },
+    { line: 'i4', look: 'dusk', shot: { from: [106.3, 0.6, -186, 110.7, 2.6, -190.2], to: [107.3, 0.5, -187, 110.7, 2.9, -190.2] } },
+    { line: 'i5', look: 'dusk', shot: { from: [121.8, 1.7, 373, 121.8, 1.5, 383], to: [121.8, 1.6, 379, 121.8, 1.4, 389] } },
+    { line: 'i6', look: 'night', pad: 1.4, shot: { from: [666.4, 1.7, 503.2, 673.4, 1.4, 495.9], to: [668.4, 1.6, 501.1, 673.4, 1.3, 495.9] } },
+    { line: 'i7', look: 'night', shot: { from: [192.6, 1.75, -110.6, 191, 1.65, -110], to: [192.2, 1.75, -110.45, 191, 1.65, -110] } },
+    { line: 'i8', look: 'rift', boom: 1, lead: 1.2, pad: 1.6, shot: { from: [502.3, 2, -49.2, 506.27, 3, -51.71], to: [503.6, 2.2, -50, 506.27, 3.1, -51.71] },
       props: [{ kind: 'rift', at: [506.27, 0, -51.71], lift: 3, scale: 1.8 }] },
-    { line: 'i9', look: 'dawn', shot: { from: [491.5, 2.7, -39.5, 499.5, 1.3, -46.5], to: [494, 2.3, -41.5, 499.5, 1.2, -46.5] },
+    { line: 'i9', look: 'dawn', shot: { from: [493.6, 1.7, -46.6, 498, 1.3, -45.8], to: [494.6, 1.6, -46.3, 498, 1.3, -45.8] },
       props: [{ kind: 'wagon', at: [499.12, 0, -45.61], yaw: 0.27 }] },
     { line: 'i10', lead: 0.8, pad: 1.4 },
   ],
 };
-// Oswin and Lissa by the wagon in the last shot (where the disaster puts them)
+// Oswin and Lissa by the wagon in the last shot (where the disaster puts them), half turned to the camera
 {
   const Z = D.opening && D.opening.disaster, b = D.intro.beats[8];
-  if (Z) b.props.push({ kind: 'person', id: 'event_o41_oswin', base: 'human_male', at: Z.oswin, yaw: Z.wagon.yaw, wear: { chest: 'leather', boots: 'leather' } },
-    { kind: 'person', id: 'event_o41_lissa', base: 'human_female', at: Z.lissa, yaw: Z.wagon.yaw + 2.4, wear: { chest: 'cloth', boots: 'leather' } });
+  if (Z) b.props.push({ kind: 'person', id: 'event_o41_oswin', base: 'human_male', at: Z.oswin, yaw: -1.0, wear: { chest: 'leather', boots: 'leather' } },
+    { kind: 'person', id: 'event_o41_lissa', base: 'human_female', at: Z.lissa, yaw: -2.0, wear: { chest: 'cloth', boots: 'leather' } });
 }
 
 // ------------------------------------------------------------------ time stops to teach
@@ -89,7 +90,7 @@ D.narrator = {
     first_parry:  { once: true, lines: { n_parry: 'Steel meets steel, and the blow is turned aside. Remember that.' } },
     riftborn:     { once: true, lines: { n_riftborn: 'It comes apart like smoke. And whoever sent it, will send more.' } },
     knocked_out:  { chance: 0.8, lines: { n_down1: 'Down, but not done. The frontier is patient. Be more patient.', n_down2: 'Get up. The dead dig no more.' } },
-    low_health:   { chance: 0.35, lines: { n_low1: 'Careful. One more blow, and the frontier keeps you.', n_low2: 'Bleeding... Mind the next swing.' } },
+    low_health:   { chance: 0.35, lines: { n_low1: 'Careful. One more blow, and the frontier keeps you.', n_low2: 'You are bleeding. Mind the next swing.' } },
     level_up:     { chance: 0.4, lines: { n_level1: 'Stronger. Not yet strong enough.', n_level2: 'Every scar a lesson. Every lesson, a little more time.' } },
     rift_open:    { chance: 1, lines: { n_rift_open: 'Another wound in the world. Someone will have to close it.' } },
     rift_closed:  { chance: 1, lines: { n_rift_closed: 'The wound closes. In time, the grass will forget.' } },

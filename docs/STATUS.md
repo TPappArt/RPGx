@@ -469,6 +469,22 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 41b (2026-12-19): the intro: nothing loading in sight, a calmer voice, close-ups
+Owner (2026-12-19): "the trailer, load the assets faster and and fade from black slower so the loading is not visible. also
+the voice is a biy forced. Use mostly closeups of the scenes".
+- **Nothing loading in sight**: before the first shot, under black (the drone already playing), the intro visits every
+  shot for a third of a second (its ground, town, people and props are built, their shaders made). Each shot is then set
+  up under black and waits until nothing more appears in it (the picture's parts stop changing for 0.4 s; at most 3 s);
+  only then does it fade in, over 2.2 s (out over 1 s). The narrator starts as the picture comes up.
+- **A calmer voice**: no more deepening (the pitch shift made it sound put on). A voice that is low by nature (two of the
+  speech model's British men mixed), at an easy pace; each sentence spoken on its own with a real pause after it (longer
+  after "..."); a gentle compressor and a small room. All 26 lines made again; "Bleeding..." became "You are bleeding."
+- **Close-ups**: the shots are close and low, a slow push or slide: grass at dawn with the trees beyond, the lake's edge,
+  the well in Hollins with its people, a carved pillar from below, a street of the buried city, the Buried Stair's
+  door, the watchman's face at night, the rift up close, Oswin and Lissa by the wagon.
+- Tests: `tests/round41.js` and `check_round41.py` check the visit, the wait, the slow fades, the voice's settings and
+  the close-ups. The app is version 47.
+
 ## Round 41 (2026-12-14): a narrated intro; time stops to teach; Execute; sound everywhere
 Owner (2026-12-14): "I want to make a video intro similar to darkest dungeon. also the starting event boss is hard to beat
 for a complete new player without a tutorial. so first attack from the boss, freeze time and tel user to use parry because
@@ -622,6 +638,8 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 41b: start a new character and watch the intro: no loading should show; does the narrator
+   sound natural now? (Settings → Sound → Voices is his volume.)
 0. Owner playtest of round 41: start a new character: watch the intro (or Skip), then in the disaster time stops for the
    falling rocks and for the Riftborn's first blow: do what the card says. Level up to 2 (and later 6): time stops for the
    new thing. Listen: steps, swings, the narrator now and then. A reeling foe: the new Execute button.

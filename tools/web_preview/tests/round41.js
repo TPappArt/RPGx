@@ -28,9 +28,12 @@ const I = D.intro;
   const shots = I.beats.filter((b) => b.shot);
   // (over the frontier: the camera may hang over the lake by Millford; above the ground or the water it is over)
   const inLand = (x, z) => land.inside(x, z);
-  const above = (s) => { const w = land.waterAt(s[0], s[2]); return land.groundY(s[0], s[2]) + s[1] > Math.max(land.groundY(s[0], s[2]), w === null ? -1e9 : w) + 1; };
-  check(shots.length >= 8 && shots.every((b) => [b.shot.from, b.shot.to].every((s) => inLand(s[0], s[2]) && inLand(s[3], s[5]) && s[1] > 1 && above(s))),
+  const above = (s) => { const g = land.groundY(s[0], s[2]), w = land.waterAt(s[0], s[2]); return s[1] >= 0.4 && g + s[1] > (w === null ? -1e9 : w) + 0.3; };
+  check(shots.length >= 8 && shots.every((b) => [b.shot.from, b.shot.to].every((s) => inLand(s[0], s[2]) && inLand(s[3], s[5]) && above(s))),
     'every shot over the frontier (the camera and what it looks at), the camera above the ground or the water');
+  // (round 41b, owner: "Use mostly closeups of the scenes")
+  const close = shots.filter((b) => Math.hypot(b.shot.to[0] - b.shot.to[3], b.shot.to[2] - b.shot.to[5]) < 12 && b.shot.to[1] < 2.5);
+  check(close.length >= shots.length - 2, `mostly close-ups: ${close.length} of ${shots.length} shots within 12 m of what they show, at eye height or lower`);
   check(shots.every((b) => Math.hypot(b.shot.from[0] - b.shot.to[0], b.shot.from[2] - b.shot.to[2]) < 40), 'each shot a slow move (under 40 m)');
   const looks = new Set(I.beats.map((b) => b.look).filter(Boolean));
   check(['dawn', 'day', 'dusk', 'night', 'rift'].every((l) => looks.has(l)), `the light goes from dawn to night and the rift (${[...looks].join(', ')})`);
@@ -44,14 +47,22 @@ const I = D.intro;
   check(!/formless|ancient|worldbound|protector|caretaker|restoration/.test(all), 'the narrator tells nothing a new player has not found (no Formless, no Ancients by name)');
 }
 
+{
+  // (round 41b: "load the assets faster and fade from black slower so the loading is not visible")
+  const fin = APP.match(/const INTRO_FADE_IN = ([\d.]+), INTRO_FADE_OUT = ([\d.]+);/);
+  check(fin && +fin[1] >= 2 && +fin[2] >= 0.9, `the shots fade in slowly (${fin && fin[1]} s) and out (${fin && fin[2]} s)`);
+  check(/intro\.warm = \{/.test(APP) && /renderer\.compile\(scene, camera\)/.test(APP) && /S\.still > 0\.4/.test(APP), 'every shot visited under black first; each shown once nothing more appears in it');
+}
+
 // ------------------------------------------------------------------ the narrator's voice
 {
-  const py = fs.readFileSync(path.join(HERE, 'art/make_voice41.py'), 'utf8');
-  const VOICE_ID = py.match(/VOICE, SPEED = '([^']+)', ([\d.]+)/), CHAIN = py.match(/CHAIN = \(([\s\S]*?)\)\n/);
-  const chain = CHAIN[1].split('\n').map((l) => l.trim().replace(/^'|'$/g, '')).join('');
+  // (round 41b: the voice's settings travel with it, `_meta`; they are the generator's)
+  const py = fs.readFileSync(path.join(HERE, 'art/make_voice41.py'), 'utf8'), M = VOICE._meta || {};
+  check(py.includes(`VOICE = '${M.voice}'`) && py.includes(`SPEED = ${M.speed}`) && py.includes(`PAUSES = '${M.pauses}'`), `the voice as art/make_voice41.py makes it (${M.voice}, speed ${M.speed})`);
+  check(!/rubberband|pitch=/.test(M.chain || 'x') && M.speed >= 0.93, 'not deepened, at an easy pace (round 41b: "the voice is a bit forced")');
   const lines = Object.assign({}, I.lines, ...Object.values(D.narrator.keys).map((k) => k.lines));
   const ids = Object.keys(lines);
-  const key = (text) => crypto.createHash('sha1').update(`${VOICE_ID[1]}|${VOICE_ID[2]}|${chain}|${text}`).digest('hex').slice(0, 12);
+  const key = (text) => crypto.createHash('sha1').update(`${M.voice}|${M.speed}|${M.pauses}|${M.chain}|${text}`).digest('hex').slice(0, 12);
   check(ids.every((id) => VOICE[id] && VOICE[id].length > 2000), `a voice for each of the ${ids.length} lines`);
   const stale = ids.filter((id) => VOICE._[id] !== key(lines[id]));
   check(!stale.length, `each voice says the words as they are now (made again by art/make_voice41.py if not)${stale.length ? ': ' + stale.join(', ') : ''}`);

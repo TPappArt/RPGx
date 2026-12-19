@@ -6,6 +6,17 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-19 — The intro waits under black for its shots, the narrator speaks plainly, the shots are close (round 41b)
+- **Why:** owner (2026-12-19): "the trailer, load the assets faster and and fade from black slower so the loading is not
+  visible. also the voice is a biy forced. Use mostly closeups of the scenes".
+- **Decided:** every shot visited once under black before the intro starts; each shot shown only when nothing more appears
+  in it, with a 2.2 s fade; the narrator's voice not pitch-shifted (a naturally low mix of two voices, normal pace,
+  pauses between sentences); close, low shots of the places (round 41's wide views were mostly too far to read and
+  showed things loading at the edges).
+- **Alternatives considered:** a longer fixed black between shots (wastes time on a fast phone, not enough on a slow
+  one); keeping the deep voice and only slowing it (slowing stretches the words: more forced, not less); another speech
+  service (not open; a cost; the lines could not be made again by any AI working on the game).
+
 ## 2026-12-14 — A narrated intro; time stops to teach; Execute; a sound pass (round 41)
 - **Why:** owner (2026-12-14): "I want to make a video intro similar to darkest dungeon. also the starting event boss is
   hard to beat for a complete new player without a tutorial. so first attack from the boss, freeze time and tel user to use

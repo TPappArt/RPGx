@@ -39,7 +39,7 @@ async def new_player(b, args):
     click = page.tap if touch else page.click
     # the title menu's Watch the intro, and back to the menu
     await click('#menu-intro')
-    st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.mode === 'intro' && s.ready ? s : null; })()", 20, 200)
+    st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.mode === 'intro' && s.ready ? s : null; })()", 40, 200)
     check(bool(st) and await page.evaluate("document.getElementById('menu').hidden"), f"{mode}: the title menu's Watch the intro plays it")
     if touch: await page.tap('#intro-skip')
     else: await page.keyboard.press('Escape')
@@ -56,9 +56,13 @@ FROZEN = "(() => { const t = window.__rpgx.teachNow41(); return t ? t : null; })
 
 async def opening(page, mode, touch):
     R = lambda js: page.evaluate(js)
-    st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.ready && s.line ? s : null; })()", 30, 200)
+    st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.ready && s.line ? s : null; })()", 60, 200)
     check(bool(st) and st['mode'] == 'intro' and st['clips'] == st['beats'] and 'frontier was empty' in st['line'] and 'sepia' in st['filter'],
           f"{mode}: a new game opens with the narrated intro: his voice for every line, the first line, the inked look ({st and st['clips']} voices)")
+    # (round 41b, owner: "load the assets faster and and fade from black slower so the loading is not visible")
+    w, se = (st or {}).get('warm') or {}, (st or {}).get('settled') or {}
+    check(w.get('done') and w.get('of') == 9 and w.get('at') == 9, f"{mode}: first, under black, a visit to every shot ({w})")
+    check(bool(se) and (se['still'] >= 0.4 or se['t'] >= 3) and '2.2s' in st['fade'], f"{mode}: the shot fades in (slowly, 2.2 s) only once nothing more appears in it ({se}, {st and st['fade']})")
     bars = await R("(() => { const b = document.querySelector('.intro-bars i'); const r = b.getBoundingClientRect(); return [r.height, getComputedStyle(b).backgroundColor, !document.getElementById('intro-skip').hidden]; })()")
     hud = await R("getComputedStyle(document.getElementById('vitals')).visibility")
     check(bars[0] > 20 and bars[1] == 'rgb(0, 0, 0)' and bars[2] and hud == 'hidden', f"{mode}: black bars, a Skip button, nothing of the game's screen over it ({bars}, {hud})")

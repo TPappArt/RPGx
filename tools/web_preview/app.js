@@ -6098,13 +6098,13 @@ varying vec3 vDetailPos;
     function playIntro(done, fromMenu = false) {
       if (!INTRO || !INTRO.beats || !INTRO.beats.length) { done(); return; }
       const was = { pos: [player.position.x, player.position.y, player.position.z], yaw: player.facingYaw, mode, menu: !menuEl.hidden };
-      intro = { i: -1, t: 0, dur: 1, done, fromMenu, was, props: [], people: [], clips: {}, ready: false, spoke: false, title: false, ending: false };
+      intro = { i: -1, t: 0, dur: 1, done, fromMenu, was, props: [], people: [], clips: {}, ready: false, voices: false, spoke: false, title: false, ending: false };
       mode = 'intro';
       menuEl.hidden = true; app.classList.remove('in-menu');
       openPanel(null);
       app.classList.add('in-intro');
       introEl.hidden = false;
-      $('intro-black').style.opacity = '1';
+      introBlack(1, 0.01);
       $('intro-line').classList.remove('on');
       $('intro-title').classList.remove('on');
       if (!$('intro-logo').src) $('intro-logo').src = document.querySelector('.ld-logo').src;
@@ -6115,9 +6115,14 @@ varying vec3 vDetailPos;
       try { if (sound.ctx && sound.ctx.state === 'suspended') sound.ctx.resume(); } catch (e) { /* no sound */ }
       sound.hush(true);
       sound.drone(true);
+      // (round 41b, owner: "load the assets faster and fade from black slower so the loading is not visible"): first,
+      // under black, a quick visit to every shot (its ground, its town, its people, its props are built and their
+      // shaders made) while the voices are decoded; then each shot waits under black until nothing more appears, and
+      // only then fades in, slowly
+      intro.warm = { list: INTRO.beats.filter((b) => b.shot), i: -1, t: 1, done: false };
       const ids = [...new Set(INTRO.beats.map((b) => b.line).filter(Boolean))];
-      Promise.all(ids.map((id) => sound.clip(id).then((b) => { if (intro) intro.clips[id] = b; }))).then(() => { if (intro && !intro.ready) { intro.ready = true; introBeat(0); } });
-      setTimeout(() => { if (intro && !intro.ready) { intro.ready = true; introBeat(0); } }, 3000);       // never waits long
+      Promise.all(ids.map((id) => sound.clip(id).then((b) => { if (intro) intro.clips[id] = b; }))).then(() => { if (intro) intro.voices = true; });
+      setTimeout(() => { if (intro) intro.voices = true; }, 4000);       // never waits long for the sound
       logEvent('intro', fromMenu ? 'from the menu' : 'a new game');
     }
     function introProps(list) {
@@ -6139,11 +6144,11 @@ varying vec3 vDetailPos;
       if (!intro) return;
       const b = INTRO.beats[i];
       if (!b) { introTitle(); return; }
-      intro.i = i; intro.t = 0; intro.spoke = false;
+      intro.i = i; intro.t = 0; intro.spoke = false; intro.fading = false;
       const clip = b.line ? intro.clips[b.line] : null;
       const speak = b.line ? (clip ? clip.duration : 1 + introText(b).length * 0.062) : 0;
-      intro.lead = b.lead !== undefined ? b.lead : 0.7;
-      intro.dur = intro.lead + speak + (b.pad !== undefined ? b.pad : 1.1);
+      intro.lead = b.lead !== undefined ? b.lead : 1.1;                    // (the voice once the picture is half up)
+      intro.dur = intro.lead + speak + (b.pad !== undefined ? b.pad : 0.7) + (b.shot ? INTRO_FADE_OUT : 0);
       const L = INTRO_LOOK[b.look] || INTRO_LOOK.day;
       canvas.style.filter = L.f;
       intro.look = L;
@@ -6154,14 +6159,53 @@ varying vec3 vDetailPos;
         playerActor.prev = V.copy(player.position);
       }
       introProps(b.props);
-      $('intro-black').style.opacity = b.shot ? '0' : '1';
+      intro.settle = b.shot ? { t: 0, still: 0, calls: -1, tris: -1 } : null;          // (round 41b: shown once it is all there)
+      introBlack(1, 0.9);
       $('intro-line').classList.remove('on');
       if (b.boom) sound.boom(b.boom);
+    }
+    // the black over the picture: 1 hides it, 0 shows it; the fade takes `secs`
+    function introBlack(on, secs) {
+      const el = $('intro-black');
+      el.style.transition = `opacity ${secs}s ${on ? 'ease-in' : 'ease-out'}`;
+      el.style.opacity = String(on);
+    }
+    const INTRO_FADE_IN = 2.2, INTRO_FADE_OUT = 1.0;
+    // a shot's camera at k (0..1 of its move)
+    function introCamera(b, k) {
+      const f = b.shot.from, to = b.shot.to, e = ease(k), mix = (a, c) => a + (c - a) * e;
+      const x = mix(f[0], to[0]), z = mix(f[2], to[2]), lx = mix(f[3], to[3]), lz = mix(f[5], to[5]);
+      camera.position.set(x, world.groundY(x, z) + mix(f[1], to[1]), z);
+      camera.lookAt(lx, world.groundY(lx, lz) + mix(f[4], to[4]), lz);
     }
     const ease = (k) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, k)));
     function updateIntro(dt) {
       if (!intro) return;
-      if (!intro.ready) { camera.position.set(0, 400, 0); return; }
+      const W = intro.warm;
+      if (W && !W.done) {                     // the visit under black: a third of a second at each shot
+        W.t += dt;
+        if (W.t > 0.35) {
+          W.t = 0; W.i++;
+          const b = W.list[W.i];
+          if (b) {
+            const s = b.shot.to;
+            teleport([s[3], world.groundY(s[3], s[5]) + 0.2, s[5]]);
+            playerActor.prev = V.copy(player.position);
+            introProps(b.props);
+            intro.warmBeat = b;
+          } else {
+            W.done = true;
+            introProps([]);
+            try { renderer.compile(scene, camera); } catch (e) { /* only a head start */ }
+          }
+        }
+        if (intro.warmBeat) introCamera(intro.warmBeat, 0.5);
+        return;
+      }
+      if (!intro.ready) {
+        if (intro.voices) { intro.ready = true; introBeat(0); }
+        else { camera.position.set(0, 400, 0); return; }
+      }
       if (intro.title) {                       // the title: the logo on black, then the game
         intro.t += dt;
         if (intro.t > 4.6 && !intro.ending) { intro.ending = true; endIntro(); }
@@ -6169,14 +6213,20 @@ varying vec3 vDetailPos;
       }
       const b = INTRO.beats[intro.i];
       if (!b) return;
+      // under black until what the shot shows has all appeared (the draw calls and triangles stop changing), then in
+      const S = intro.settle;
+      if (S) {
+        S.t += dt;
+        const info = renderer.info.render, calls = info.calls, tris = info.triangles;
+        if (Math.abs(calls - S.calls) <= 1 && Math.abs(tris - S.tris) <= Math.max(200, S.tris * 0.01)) S.still += dt; else S.still = 0;
+        S.calls = calls; S.tris = tris;
+        if (b.shot) introCamera(b, 0);
+        if ((S.t > 0.5 && S.still > 0.4) || S.t > 3) { intro.settled = S; intro.settle = null; introBlack(0, INTRO_FADE_IN); }
+        return;
+      }
       if (!intro.hold) intro.t += dt;
       const k = intro.t / intro.dur;
-      if (b.shot) {
-        const f = b.shot.from, to = b.shot.to, e = ease(k), mix = (a, c) => a + (c - a) * e;
-        const x = mix(f[0], to[0]), z = mix(f[2], to[2]), lx = mix(f[3], to[3]), lz = mix(f[5], to[5]);
-        camera.position.set(x, world.groundY(x, z) + mix(f[1], to[1]), z);
-        camera.lookAt(lx, world.groundY(lx, lz) + mix(f[4], to[4]), lz);
-      }
+      if (b.shot) introCamera(b, k);
       for (const o of intro.props) if (o.userData.tick) o.userData.tick(dt);
       const L = intro.look;
       if (L) { scene.fog.color.setRGB(...L.fog); scene.fog.far = L.far; sky.material.color.setRGB(...L.sky); sunMood = L.sun; }
@@ -6188,13 +6238,14 @@ varying vec3 vDetailPos;
         const clip = intro.clips[b.line];
         if (clip) intro.src = sound.speakClip(clip, null);
       }
-      // the line goes a moment before the cut; the picture goes to black at the end of a beat
-      if (intro.t > intro.dur - 0.55) { $('intro-line').classList.remove('on'); if (INTRO.beats[intro.i + 1] && !INTRO.beats[intro.i + 1].hold) $('intro-black').style.opacity = '1'; }
-      if (intro.t >= intro.dur) introBeat(intro.i + 1);
+      // the line goes a moment before the picture; the picture fades to black at the end of a beat
+      if (intro.t > intro.dur - INTRO_FADE_OUT - 0.2) $('intro-line').classList.remove('on');
+      if (intro.t > intro.dur - INTRO_FADE_OUT && !intro.fading && !intro.hold) { intro.fading = true; introBlack(1, INTRO_FADE_OUT); }
+      if (intro.t >= intro.dur) { intro.fading = false; introBeat(intro.i + 1); }
     }
     function introTitle() {
       intro.title = true; intro.t = 0;
-      $('intro-black').style.opacity = '1';
+      introBlack(1, 0.9);
       $('intro-line').classList.remove('on');
       setTimeout(() => { if (intro) { $('intro-title').classList.add('on'); sound.boom(1.2); } }, 350);
       sound.drone(false);
@@ -13234,10 +13285,13 @@ varying vec3 vDetailPos;
         introPlay41: () => { playIntro(() => {}, true); return true; },
         introNow41: () => intro ? { i: intro.i, t: +intro.t.toFixed(2), dur: +intro.dur.toFixed(2), ready: intro.ready, title: intro.title, beats: INTRO.beats.length,
           line: $('intro-line').classList.contains('on') ? $('intro-line').textContent : '', black: +getComputedStyle($('intro-black')).opacity, filter: canvas.style.filter,
-          clips: Object.values(intro.clips).filter(Boolean).length, logo: $('intro-title').classList.contains('on'), mode } : { mode, on: introOn },
-        introAt41: (i, k = 0.5, hold = true) => { if (!intro) return false; intro.ready = true; introBeat(i); intro.t = k * intro.dur; intro.spoke = true; intro.hold = hold;
-          $('intro-black').style.opacity = '0'; const b = INTRO.beats[i]; $('intro-line').textContent = b ? introText(b) : ''; $('intro-line').classList.add('on'); return true; },
+          clips: Object.values(intro.clips).filter(Boolean).length, logo: $('intro-title').classList.contains('on'), mode,
+          warm: intro.warm ? { done: intro.warm.done, at: intro.warm.i, of: intro.warm.list.length } : null, settling: !!intro.settle,
+          settled: intro.settled ? { t: +intro.settled.t.toFixed(2), still: +intro.settled.still.toFixed(2) } : null, fade: $('intro-black').style.transition } : { mode, on: introOn },
+        introAt41: (i, k = 0.5, hold = true) => { if (!intro) return false; if (intro.warm) intro.warm.done = true; intro.ready = true; introBeat(i); intro.settle = null; intro.t = k * intro.dur; intro.spoke = true; intro.hold = hold;
+          introBlack(0, 0.01); const b = INTRO.beats[i]; $('intro-line').textContent = b ? introText(b) : ''; $('intro-line').classList.add('on'); return true; },
         introSkip41: () => { skipIntro(); return mode; },
+        blocksNear41: (x, z, r = 20) => world.nearbyBlocks(x, z, r).filter((b) => Math.hypot(b.center.x - x, b.center.z - z) < r).map((b) => ({ at: [b.center.x, b.center.y, b.center.z].map((v) => +v.toFixed(1)), size: b.spec.size.map((v) => +v.toFixed(1)), yaw: +((b.spec.rot || [0, 0, 0])[1]).toFixed(0), tag: b.spec.tag || b.spec.kind || b.spec.id || '' })),
         bossDbg41: () => { const sp = worldBosses.at(DIS.boss); if (!sp || !sp.fight) return null; const f = sp.fight, c = f.boss; return { mood: f.mood, move: f.move && f.move.kind, d: +Math.hypot(c.ch.position.x - player.position.x, c.ch.position.z - player.position.z).toFixed(1), state: c.state, target: c.target === playerCombat, incoming: incoming().length, bf: !!c.bossFight, same: f.boss === c }; },
         introPeople41: () => [...areaPeople].filter(([k]) => k.startsWith('event_o41_')).map(([k, a]) => ({ id: k, at: [a.ch.position.x, a.ch.position.y, a.ch.position.z].map((v) => +v.toFixed(1)), vis: !!a.vis, shown: !!(a.vis && a.vis.root.visible), root: a.vis ? [a.vis.root.position.x, a.vis.root.position.y, a.vis.root.position.z].map((v) => +v.toFixed(1)) : null })),
         narr41: (on) => { narrOn = !!on; return narrOn; },
