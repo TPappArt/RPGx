@@ -6,6 +6,26 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-14 — A narrated intro; time stops to teach; Execute; a sound pass (round 41)
+- **Why:** owner (2026-12-14): "I want to make a video intro similar to darkest dungeon. also the starting event boss is
+  hard to beat for a complete new player without a tutorial. so first attack from the boss, freeze time and tel user to use
+  parry because damage. same way when a new thing unlocks freze time and show that. would be good everything to be
+  grayscale except wht you need to do. the finisher button looks a bit crap. write execute instead and use a nice icon. add
+  some more sound design throughout".
+- **Decided:**
+  - The intro is played in the game (shots of our own world, graded to an inked look), not a video file: it costs
+    almost nothing in the download (the voice is 0.6 MB) and stays in step with the world. Its narrator's voice is made
+    with Kokoro (an open text-to-speech model, Apache 2.0), deepened; the words are new, and nothing in them goes past the
+    canon's first stages (wonder, unease): what is under the hills "is sleeping"; no Formless, no Ancients by name.
+    Proposed: the narrator is an old frontier voice, nobody in particular.
+  - Teach moments stop time completely (not slow motion) and wait for the action they teach; each once a save. The
+    grey is a dim grey glass over the whole screen with spotlights cut in it (the world and the screen's buttons alike).
+  - "Finish" becomes "Execute" everywhere a player sees it.
+  - The same narrator speaks a line now and then in play (Darkest Dungeon's way), at least 25 s apart.
+- **Alternatives considered:** a pre-rendered video (big for the phone app, out of step when the world changes); a
+  system voice (robotic, different on every device); slow motion for the teach moments (a new player still misses the
+  moment); per-object grey in the 3D view (would leave the buttons in colour and costs a second render).
+
 ## 2026-12-13 — The game starts in a disaster; rifts open across the land; the light and the towns follow the story (round 40)
 - **Why:** owner (2026-12-13): "Add a world that chamges visibly ... Lets makr it start in the middle of a disaster like
   you mentioned".

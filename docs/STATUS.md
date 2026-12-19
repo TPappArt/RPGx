@@ -469,6 +469,44 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 41 (2026-12-14): a narrated intro; time stops to teach; Execute; sound everywhere
+Owner (2026-12-14): "I want to make a video intro similar to darkest dungeon. also the starting event boss is hard to beat
+for a complete new player without a tutorial. so first attack from the boss, freeze time and tel user to use parry because
+damage. same way when a new thing unlocks freze time and show that. would be good everything to be grayscale except wht you
+need to do. the finisher button looks a bit crap. write execute instead and use a nice icon. add some more sound design
+throughout".
+- **The intro** (combat_data.json `intro`, `content/r41.js`; the voice in `data/voice41.json`, made by
+  `art/make_voice41.py`): before a new game, about 70 seconds: a deep, slow narrator (an open speech model's voice,
+  deepened, with a little echo; his words as subtitles) over ten shots of our own world in an inked look (sepia, hard
+  contrast, a vignette, grain, black bars): the dig country at dawn, the lake by Millford, Hollins, the carved stones,
+  the buried city in Hollow Vale, a buried stair at night, Millford at night, the rift ("They are wrong."), the wagon with
+  Oswin and Lissa; "The frontier... was looking for you."; the Wakelands title on black, a drone and deep booms under
+  it all. Then the disaster. Skip (the button, Esc, Enter, Space). The title menu has **Watch the intro**.
+- **Time stops to teach**: the world stops, everything goes grey and dim but round spotlights (with a gilt ring) on what
+  you need, and a card says what to do ("Time stands still"):
+  - the first rocks in the quake: the ring on the ground (and the stick and DASH on a phone): move or dash to go on;
+  - a boss's first blow you can parry (the Riftborn's, in a new game): the boss (and PARRY on a phone): "The Riftborn is
+    about to strike: 34 damage, of your 500 health." Press E (right-click, PARRY, RB): time goes on and that blow is
+    parried for you; "Parried! It reels: hit back now";
+  - a boss's first ring (can't be parried): the ring: get out;
+  - a new thing opening (round 39's unlocks): the card and where you will use it (Building: the hammer button;
+    Dungeons: the map; Gathering and Cooking: your bag) until Got it.
+  Each once a save. The Riftborn now comes out for you anywhere on the shoulder (it stood still if you were 11 m off).
+- **Execute**: the finisher's button is a blade-shaped plate in gilt and dark red with a headsman's axe in a seal, the
+  word Execute and the foe's name (F on a keyboard); the marker over a reeling foe shows the axe; "Executed" when it lands.
+- **The narrator in play** (`narrator`): now and then at big moments, his line under the top of the screen: the quake,
+  your first parry, the Riftborn falling, knocked out, low on health, a level, a rift opening or closing, a dungeon, a
+  boss, a town celebrating, your first execution (at least 25 s apart; some once, the rest by chance). The Voices volume
+  is his.
+- **Sound**: footsteps by the ground (grass, stone, wood, sand, water; hooves when riding), a jump, a landing, sword
+  swings (foes' too), a bowstring, spells, a crunch under each hit, creatures yelping when hurt and crying out when they
+  die, roars when a beast charges or a boss wakes, the menus (open, close, tabs, a "not yet"), rare loot (an epic or a
+  legendary drops), time stopping and going again, a heavy blow for Execute; beds under it all: water near you, a town's
+  murmur with a smith at work, an open rift's hum. The music hushes under the intro and dips while the narrator speaks or
+  time stands still.
+- Fixed from round 40: Oswin and Lissa vanished half a second after a new game (the people list took them away).
+- Tests `tests/round41.js`, `check_round41.py`. The app is version 46.
+
 ## Round 40 (2026-12-13): the game starts in a disaster; a world that changes as you play
 Owner (2026-12-13): "Add a world that chamges visibly ... Lets makr it start in the middle of a disaster like you
 mentioned" (the second half of round 39's request).
@@ -573,7 +611,8 @@ the same time".
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
   `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
-  `round23.js`, `castles24.js`, `r36.js`); then
+  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`; then
+  `art/make_voice41.py` for the narrator's voice); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
   `tools/web_preview/tests/` (`node tools/web_preview/tests/keep_walk.js`, and the others there).
@@ -583,6 +622,9 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 41: start a new character: watch the intro (or Skip), then in the disaster time stops for the
+   falling rocks and for the Riftborn's first blow: do what the card says. Level up to 2 (and later 6): time stops for the
+   new thing. Listen: steps, swings, the narrator now and then. A reeling foe: the new Execute button.
 0. Owner playtest of round 40: start a new character: the disaster on the mountain (get out of the rock rings, parry the
    hounds and the Riftborn's cleave). Play on: after the first story step a rift opens in the Dig Country (the map shows
    it): close it. Watch the sky darken as the story goes on, and a region's towns put banners up when its chapter is done.

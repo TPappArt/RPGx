@@ -2,6 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wakelands Lab</title>
+<meta name="claude:search" content="Wakelands, a low-poly 3D action role-playing game played in the browser. A narrated intro, then a disaster on a mountain pass; fights with parries and executions, quests across a frontier of towns, rifts and buried ruins. A stylised fantasy RPG in the spirit of World of Warcraft, with a Darkest Dungeon style narrator.">
 <!-- round 27: the fonts are inside the page (fonts/*.woff, put in by build.py): no font server, so it looks the same offline and in the Android app -->
 <style data-fonts></style>
 <style>
@@ -407,6 +408,67 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .unlock i:empty { display: none; }
 @keyframes unlockin { 0% { opacity: 0; transform: translate(-50%, 14px); } 6% { opacity: 1; transform: translate(-50%, 0); } 88% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes levelup { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.96); } 10% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -14px); } }
+/* round 41 (owner: "when a new thing unlocks freze time and show that ... everything to be grayscale except wht you need
+   to do"): while time stands still the world and the screen go grey and dim (a grey glass over all of it) but for round
+   holes over what you need (a foe, a ring on the ground, a button), each with a gilt ring; the card says what to do */
+.teach-wrap { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.teach-grey { position: absolute; inset: 0; background: rgba(6, 8, 10, 0.12);
+  -webkit-backdrop-filter: grayscale(1) brightness(0.5) contrast(1.08); backdrop-filter: grayscale(1) brightness(0.5) contrast(1.08);
+  -webkit-mask-composite: source-in; mask-composite: intersect; animation: teachin 0.4s ease-out; }
+@keyframes teachin { from { opacity: 0; } to { opacity: 1; } }
+.teach-ring { position: absolute; border-radius: 50%; border: 2px solid rgba(255, 214, 130, 0.95);
+  box-shadow: 0 0 18px rgba(255, 190, 90, 0.55), inset 0 0 16px rgba(255, 190, 90, 0.3); animation: teachring 0.85s ease-in-out infinite alternate; }
+.teach-ring.ui { border-radius: 18px; }
+@keyframes teachring { from { transform: scale(1); opacity: 1; } to { transform: scale(1.07); opacity: 0.65; } }
+.teach-card { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); pointer-events: auto;
+  display: grid; justify-items: center; gap: 6px; text-align: center; padding: 13px 20px 16px; border: 1px solid rgba(217, 162, 78, 0.85); border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(82, 58, 22, 0.97), rgba(12, 14, 16, 0.97)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 226, 184, 0.08);
+  animation: teachcard 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@keyframes teachcard { from { opacity: 0; transform: translate(-50%, -10px) scale(0.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+.teach-stop { display: inline-flex; align-items: center; gap: 5px; font: 600 11px/1 var(--ui); letter-spacing: 0.08em; color: var(--brass); }
+.teach-stop svg { width: 14px; height: 14px; }
+.teach-card b { font: 400 clamp(22px, 4.4vmin, 30px)/1.05 var(--display); color: #ffe2b8; letter-spacing: 0.05em; }
+.teach-card p { margin: 0; font: 500 14.5px/1.4 var(--ui); color: #efe4cf; }
+.teach-card .teach-how { font-weight: 700; color: #ffd27a; }
+.teach-how kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 4px;
+  font: 700 13px/1 var(--ui); color: #2a1804; background: linear-gradient(#ffe8b4, #e0a04a); box-shadow: 0 2px 0 #7a4a18; vertical-align: 1px; }
+.teach-card .btn { margin-top: 4px; }
+@media (max-height: 520px) { .teach-card { top: 6px; padding: 9px 14px 11px; gap: 4px; } .teach-card p { font-size: 13px; } }
+.unlock #unlock-ok { display: none; margin-top: 8px; pointer-events: auto; }
+#app.teaching .unlock.held { z-index: 13; pointer-events: auto; top: 26%; animation: unlockhold 0.4s ease-out forwards; }
+#app.teaching .unlock.held #unlock-ok { display: inline-flex; }
+@keyframes unlockhold { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* round 41: the narrator's line: under the top of the screen, a serif italic, fading in and out */
+.narr { position: absolute; left: 50%; top: 11%; transform: translateX(-50%); z-index: 6; width: min(640px, calc(100% - 40px)); margin: 0; pointer-events: none;
+  text-align: center; font: italic 400 clamp(15px, 2.3vmin, 19px)/1.4 Georgia, "Noto Serif", "Times New Roman", serif; color: #f1e3c6;
+  text-shadow: 0 1px 2px #000, 0 0 14px rgba(0, 0, 0, 0.9); opacity: 0; transition: opacity 0.6s ease; }
+.narr.on { opacity: 1; }
+#app.in-menu .narr { display: none; }
+/* round 41 (owner: "a video intro similar to darkest dungeon"): black bars, a vignette and grain over an inked world,
+   the narrator's line in a serif italic, the title on black; Skip at the bottom right */
+.intro { position: absolute; inset: 0; z-index: 35; overflow: hidden; }
+.intro-vig { position: absolute; inset: 0; background: radial-gradient(ellipse 78% 72% at 50% 50%, transparent 42%, rgba(8, 4, 2, 0.82) 100%); }
+.intro-grain { position: absolute; inset: -40%; opacity: 0.18; mix-blend-mode: overlay; animation: grain 0.42s steps(3) infinite;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+@keyframes grain { 0% { transform: translate(0, 0); } 33% { transform: translate(-6%, 4%); } 66% { transform: translate(5%, -3%); } 100% { transform: translate(-2%, 6%); } }
+.intro-bars i { position: absolute; left: 0; right: 0; height: 11%; background: #000; }
+.intro-bars i:first-child { top: 0; }
+.intro-bars i:last-child { bottom: 0; }
+.intro-black { position: absolute; inset: 0; background: #000; opacity: 1; transition: opacity 0.65s ease; }
+.intro-line { position: absolute; left: 50%; bottom: 13.5%; transform: translateX(-50%); width: min(880px, calc(100% - 56px)); margin: 0; text-align: center;
+  font: italic 400 clamp(17px, 2.9vmin, 25px)/1.45 Georgia, "Noto Serif", "Times New Roman", serif; color: #efe2c8; letter-spacing: 0.01em;
+  text-shadow: 0 2px 3px #000, 0 0 18px rgba(0, 0, 0, 0.95); opacity: 0; transition: opacity 0.6s ease; }
+.intro-line.on { opacity: 1; }
+.intro-title { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transform: scale(0.97); transition: opacity 1.6s ease, transform 4.5s ease-out; pointer-events: none; }
+.intro-title.on { opacity: 1; transform: scale(1); }
+.intro-title img { width: min(620px, 72vw); height: auto; filter: drop-shadow(0 0 30px rgba(0, 0, 0, 0.9)); }
+.intro-skip { position: absolute; right: 18px; bottom: calc(11% + 12px); display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px 6px 12px;
+  border: 1px solid rgba(239, 226, 200, 0.35); border-radius: 999px; background: rgba(0, 0, 0, 0.45); color: rgba(239, 226, 200, 0.8);
+  font: 600 13px/1 var(--ui); letter-spacing: 0.04em; cursor: pointer; }
+.intro-skip svg { width: 14px; height: 14px; }
+.intro-skip:hover, .intro-skip:focus-visible { color: #fff4dc; border-color: rgba(255, 210, 122, 0.8); }
+#app.in-intro > :not(#view):not(#intro) { visibility: hidden !important; }
+@media (prefers-reduced-motion: reduce) { .intro-grain { animation: none; } .teach-ring { animation: none; } }
 /* going into the cave (or out of it): a loading screen */
 .travel { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
   background: radial-gradient(ellipse 70% 60% at 50% 45%, #1c1611, #050403 75%); transition: opacity 0.35s; }
@@ -989,23 +1051,45 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   min-height: 36px; background: linear-gradient(180deg, #3a1414, #1c0a0a); border: 1px solid #d0573f; border-radius: 999px; padding: 5px 12px 5px 6px;
   font: 600 13px/1 var(--ui); letter-spacing: 0.04em; color: #ffd9c9; cursor: pointer; white-space: nowrap; box-shadow: 0 0 14px rgba(208, 87, 63, 0.3); }
 #interact-heroic .key { color: #ff9a7a; }
-/* (round 29: a staggered foe can be finished: F, or tap this) */
-#finish-btn { position: absolute; left: 50%; top: 47%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 9px;
-  min-height: 46px; padding: 6px 18px 6px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap;
-  background: radial-gradient(120% 140% at 50% 0%, #6a2410, #2a0c06 70%); border: 2px solid #ffb04a; color: #ffe7c4;
-  font: 700 17px/1 var(--display); letter-spacing: 0.12em; box-shadow: 0 0 22px rgba(255, 140, 50, 0.55), inset 0 1px 0 rgba(255, 220, 160, 0.4);
-  animation: finish-pulse 0.7s ease-in-out infinite alternate; }
-#finish-btn .key { color: #ffb04a; font-family: var(--ui); }
-#finish-btn small { font: 600 12px/1 var(--ui); letter-spacing: 0.02em; color: #ffc98a; }
-@keyframes finish-pulse { to { box-shadow: 0 0 34px rgba(255, 150, 60, 0.85), inset 0 1px 0 rgba(255, 220, 160, 0.4); transform: translateX(-50%) scale(1.04); } }
-@media (prefers-reduced-motion: reduce) { #finish-btn { animation: none; } }
+/* (round 29: a staggered foe can be finished: F, or tap this)
+   (round 41, owner: "the finisher button looks a bit crap. write execute instead and use a nice icon"): Execute, a
+   blade-shaped plate (pointed at both ends) in gilt and dark blood, the headsman's axe in a seal on its left, the foe's
+   name under the word; a glint runs along it while it waits. The glow is on the button, the plate is clipped inside. */
+#finish-btn { position: absolute; left: 50%; top: 47%; transform: translateX(-50%); z-index: 5; padding: 0; border: 0; background: none;
+  cursor: pointer; white-space: nowrap; color: #ffe9c8; filter: drop-shadow(0 0 10px rgba(255, 96, 40, 0.55)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8));
+  animation: finish-pulse 0.75s ease-in-out infinite alternate; }
+#finish-btn .ex-plate { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px 0 8px;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  background: linear-gradient(180deg, #ffd27a, #b8742a 55%, #6e3a12); }
+#finish-btn .ex-plate::before { content: ""; position: absolute; inset: 2px; z-index: 0;
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 50%, calc(100% - 13px) 100%, 13px 100%, 0 50%);
+  background: radial-gradient(110% 160% at 30% 0%, #8c1f12, #3a0806 62%, #1c0303); }
+#finish-btn .ex-plate::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 200, 0.42) 48%, transparent 58%); background-size: 260% 100%;
+  background-position: 130% 0; animation: finish-glint 1.6s ease-in-out infinite; }
+#finish-btn .ex-ico, #finish-btn .ex-words, #finish-btn .key { position: relative; z-index: 1; }
+#finish-btn .ex-ico { width: 34px; height: 34px; margin-left: 6px; border-radius: 50%; display: grid; place-items: center; color: #ffbf5a;
+  background: radial-gradient(circle at 50% 35%, #4a0f08, #160202 75%); box-shadow: 0 0 0 1.5px #e9a04a, inset 0 0 6px rgba(0, 0, 0, 0.8); }
+#finish-btn .ex-ico svg { width: 26px; height: 26px; display: block; filter: drop-shadow(0 0 3px rgba(255, 120, 40, 0.7)); }
+#finish-btn .ex-words { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+#finish-btn b { font: 700 18px/1 var(--display); letter-spacing: 0.17em; text-transform: uppercase; color: #fff0d6;
+  text-shadow: 0 0 8px rgba(255, 110, 50, 0.65), 0 1px 0 #2a0402; }
+#finish-btn small { font: 600 11.5px/1 var(--ui); letter-spacing: 0.03em; color: #ffb98a; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+#finish-btn small:empty { display: none; }
+#finish-btn .key { margin-left: 4px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 4px; display: grid; place-items: center;
+  font: 700 13px/1 var(--ui); color: #2a0804; background: linear-gradient(#ffe2a6, #e0a04a); box-shadow: 0 2px 0 #6e3a12; }
+@keyframes finish-pulse { to { filter: drop-shadow(0 0 18px rgba(255, 110, 50, 0.9)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8)); transform: translateX(-50%) scale(1.04); } }
+@keyframes finish-glint { 0% { background-position: 130% 0; } 55%, 100% { background-position: -30% 0; } }
+#finish-btn:active .ex-plate { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) { #finish-btn, #finish-btn .ex-plate::after { animation: none; } }
 /* on a touch screen: above the ability buttons, left of Target / Dash / Jump, under the target's frame; the message
    ribbon steps aside while it shows */
-#app.touch #finish-btn { top: auto; bottom: calc(var(--r) * 2.5); left: auto; right: calc(var(--r) * 2.4); transform: none; min-height: 54px; font-size: 18px; }
+#app.touch #finish-btn { top: auto; bottom: calc(var(--r) * 2.5); left: auto; right: calc(var(--r) * 2.4); transform: none; }
+#app.touch #finish-btn .ex-plate { min-height: 54px; padding-right: 24px; }
+#app.touch #finish-btn b { font-size: 19px; }
 #app.can-finish #toast { visibility: hidden; }
 #app.touch #finish-btn .key { display: none; }
-#app.touch #finish-btn { padding-left: 18px; }
-@keyframes finish-pulse-t { to { box-shadow: 0 0 34px rgba(255, 150, 60, 0.85); } }
+@keyframes finish-pulse-t { to { filter: drop-shadow(0 0 18px rgba(255, 110, 50, 0.9)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8)); } }
 #app.touch #finish-btn { animation-name: finish-pulse-t; }
 #app.in-menu #finish-btn { display: none !important; }
 /* an ability's cost in your bar (round 29) */
@@ -1880,6 +1964,13 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
         </select>
         <button class="pick" type="button" id="lab-wear" title="Put the whole set on that body (a look only: nothing in your bag changes, and your save keeps your own body)">Try it on</button>
       </div>
+      <h3>The intro, time stopping to teach, the narrator, sound (round 41)</h3>
+      <div class="chips">
+        <button class="pick" type="button" id="lab41-intro" title="The narrated intro a new game opens with (Esc skips it)">Play the intro</button>
+        <button class="pick" type="button" id="lab41-teach" title="The teach moments (time stops, the world grey but for what you need): on or off for this tab; they are on for players">Teach moments: off</button>
+        <button class="pick" type="button" id="lab41-narr" title="A line from the narrator now (the Voices volume is his)">A narrator line</button>
+        <button class="pick" type="button" id="lab41-unlock" title="The Building card as a new character sees it at level 6: time stops, the hammer button shows">Show an unlock</button>
+      </div>
       <h3>Bosses' new abilities, Old Greyhorn, meals (round 38)</h3>
       <div class="chips">
         <select id="lab38-boss" aria-label="A boss with a kit of its own" title="The sixteen bosses that used to fight alike, each with its own kit now (a quest's boss is let out for the Lab)"></select>
@@ -2184,7 +2275,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   <div id="loot-pop" aria-live="polite"></div>
   <button id="interact" type="button" hidden><span class="key">G</span><span id="interact-text"></span></button>
   <button id="interact-heroic" type="button" hidden><span class="key">Y</span><span id="heroic-text"></span></button>
-  <button id="finish-btn" type="button" hidden><span class="key">F</span><b>Finish</b><small id="finish-text"></small></button>
+  <button id="finish-btn" type="button" hidden aria-label="Execute"><span class="ex-plate"><span class="ex-ico"><svg viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(32 16 16)"><rect x="15" y="4" width="2.2" height="26" rx="1.1" fill="currentColor" opacity="0.85"/><path d="M17.2 7.2 C20 7.4 23 5.6 25.2 2.4 C29.6 6.8 30.6 15.6 27.4 22.2 C25.6 19.2 22.2 17.4 17.2 17.2 Z" fill="currentColor"/><path d="M25.2 2.4 C29.6 6.8 30.6 15.6 27.4 22.2 C28.4 15.2 27.8 8.6 25.2 2.4 Z" fill="#fff4dc"/><path d="M15 6 L12.6 7.6 L12.6 11.4 L15 12.4 Z" fill="currentColor"/></g></svg></span><span class="ex-words"><b>Execute</b><small id="finish-text"></small></span><span class="key">F</span></span></button>
   <div id="crosshair" hidden></div>
 
   <section class="boss-bar" id="boss-bar" hidden aria-live="off">
@@ -2330,6 +2421,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <div class="slot-list" id="slot-list" role="list"></div>
       <div class="menu-foot">
         <button class="btn primary" id="menu-back" type="button" hidden>Back to the game</button>
+        <button class="btn" id="menu-intro" type="button">Watch the intro</button>
         <p class="menu-note">Three save slots, kept in this browser. The game saves itself as you play.</p>
       </div>
     </div>
@@ -2337,7 +2429,29 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 
   <div class="levelup" id="levelup" hidden aria-live="polite"><b id="levelup-text">Level 2</b><span id="levelup-sub"></span></div>
   <!-- round 39: something new opens (unlocks over time) -->
-  <div class="unlock" id="unlock" hidden aria-live="polite"><small>New</small><b id="unlock-title"></b><p id="unlock-text"></p><i id="unlock-next"></i></div>
+  <div class="unlock" id="unlock" hidden aria-live="polite"><small>New</small><b id="unlock-title"></b><p id="unlock-text"></p><i id="unlock-next"></i><button class="btn primary" id="unlock-ok" type="button">Got it</button></div>
+  <!-- round 41: time stops to teach: the world grey but for what you need, and what to do -->
+  <div class="teach-wrap" id="teach-wrap" hidden>
+    <div class="teach-grey" id="teach"></div>
+    <div class="teach-rings" id="teach-rings"></div>
+    <div class="teach-card" id="teach-card" hidden role="dialog" aria-live="assertive">
+      <span class="teach-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Time stands still</span>
+      <b id="teach-title"></b><p id="teach-text"></p><p class="teach-how" id="teach-how"></p>
+      <button class="btn primary" id="teach-ok" type="button" hidden>Got it</button>
+    </div>
+  </div>
+  <!-- round 41: the narrator's line, under the top of the screen -->
+  <p class="narr" id="narr" hidden aria-live="polite"></p>
+  <!-- round 41 (owner: "a video intro similar to darkest dungeon"): the narrated intro before a new game -->
+  <div class="intro" id="intro" hidden>
+    <div class="intro-vig"></div>
+    <div class="intro-grain"></div>
+    <div class="intro-bars"><i></i><i></i></div>
+    <div class="intro-black" id="intro-black"></div>
+    <p class="intro-line" id="intro-line"></p>
+    <div class="intro-title" id="intro-title"><img id="intro-logo" alt="Wakelands: The Returning Kingdom" width="1000" height="346"></div>
+    <button class="intro-skip" id="intro-skip" type="button">Skip<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  </div>
   <!-- round 27: big titles: the region or capital you come into; a quest finished -->
   <div class="zone-banner" id="zone-banner" hidden aria-live="polite"><div class="zb-plate"><b id="zone-name"></b><i class="zb-rule" aria-hidden="true"></i><span id="zone-sub"></span><small id="zone-line"></small></div></div>
   <div class="quest-banner" id="quest-banner" hidden aria-live="polite"><span class="qb-kicker">Quest complete</span><b id="qb-name"></b><i class="zb-rule" aria-hidden="true"></i></div>
@@ -2393,6 +2507,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 <script data-json="data/world.json" data-name="const WORLD"></script>
 <script data-json="data/creatures.json" data-name="const CREATURES"></script>
 <script data-json="data/detail.json" data-name="const DETAIL"></script>
+<script data-json="data/voice41.json" data-name="window.VOICE41"></script>
 <script src="app.js"></script>
 
 </body></html>

@@ -30,6 +30,8 @@ async def new_player(b, args):
     errs = []
     page.on('pageerror', lambda e: errs.append(str(e)))
     await page.goto('file://' + str(PAGE) + '#test&nolab'); await page.wait_for_timeout(3200)
+    # (round 41: the intro, the teach moments and the narrator are check_round41.py's: off here, as before them)
+    await page.evaluate("window.__rpgx.teach41(false); window.__rpgx.intro41(false); window.__rpgx.narr41(false)")
     click = page.tap if args.get('has_touch') else page.click
     await click('#slot-list .slot .btn.primary'); await page.wait_for_timeout(800)
     if await page.is_visible('#name-input'):

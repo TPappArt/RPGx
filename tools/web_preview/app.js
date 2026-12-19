@@ -2378,6 +2378,7 @@ varying vec3 vDetailPos;
         playerCombat.health = playerCombat.maxHealth;          // a new level: back to full health
         floatText(player.position, 'Level up!', 'crit', 2.6);
         sound.levelUp();
+        setTimeout(() => narrate('level_up'), 1600);          // (round 41)
       }
       syncProgress();
       saveGame();
@@ -2404,6 +2405,7 @@ varying vec3 vDetailPos;
       PANELS[name].tab = tab;
     }
     function openPanel(name, tab) {
+      if (name !== openName) uiSound(name ? 'open' : 'close');          // (round 41)
       for (const [k, p] of Object.entries(PANELS)) {
         p.el.hidden = k !== name;
         p.btn.setAttribute('aria-pressed', String(k === name));
@@ -4656,7 +4658,7 @@ varying vec3 vDetailPos;
     function updateTraderBadges() {
       for (const [a, T] of traderOf) {
         let b = badges.get(a);
-        const near = a.vis && a.vis.root.visible && Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z) < BADGE_NEAR;
+        const near = a.vis && a.vis.root.visible && !intro && Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z) < BADGE_NEAR;   // (round 41: none in the intro)
         if (!near) { if (b) b.visible = false; continue; }
         if (!b) {
           b = new THREE.Sprite(badgeMaterial(ROLE(T)));
@@ -5064,6 +5066,7 @@ varying vec3 vDetailPos;
       else shapeRing(area, g.at, e.radius);
       telegraphs.push(g);
       sound.warn();
+      if (e.who && e.who.bossFight && e.shape === 'ring' && e.who.state === 'hostile') setTimeout(() => teachDodge(e), 0);   // (round 41: get out of it)
     }
     function updateTelegraphs(dt) {
       for (const g of telegraphs.slice()) {
@@ -5311,6 +5314,7 @@ varying vec3 vDetailPos;
     function notYet(id) {
       const u = unlockOf(id);
       if (u) toast(`${u.title} opens at level ${u.level} (you are ${progress.level}).`);
+      uiSound('deny');                                 // (round 41)
     }
     const unlockQueue = [];
     let unlockTimer = 0;
@@ -5338,7 +5342,11 @@ varying vec3 vDetailPos;
       el.hidden = false;
       el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
       sound.bell(player.position);
-      unlockTimer = setTimeout(() => { el.hidden = true; unlockTimer = unlockQueue.length ? setTimeout(showUnlock, 400) : 0; }, 7000);
+      // (round 41, owner: "when a new thing unlocks freze time and show that"): time stops, everything grey but the
+      // card and what it opens (`spot`: the build button, the map...), until Got it
+      const nextOne = () => { unlockTimer = unlockQueue.length ? setTimeout(showUnlock, 400) : 0; };
+      if (startTeach({ id: 'unlock_' + u.id, wait: 'ok', card: el, holes: (u.spot || []).map((sel) => ({ el: sel })), after: nextOne })) { unlockTimer = 0; return; }
+      unlockTimer = setTimeout(() => { el.hidden = true; nextOne(); }, 7000);
     }
 
     // ---------------------------------------------------------------- round 39: falls hurt; being knocked out costs
@@ -5357,6 +5365,7 @@ varying vec3 vDetailPos;
       if (fallTop === null) return;
       const drop = fallTop - y, F = CD.fall || {};
       fallTop = null;
+      if (drop > 1.2) sound.land(drop);                  // (round 41)
       const over = drop - (F.safe || 6);
       if (over <= 0) return;
       const n = cw.hurt(playerCombat, playerCombat.maxHealth * (F.per_m || 0.07) * over, 'fall');
@@ -5384,6 +5393,16 @@ varying vec3 vDetailPos;
     let parryShow = -9;
     function doParry() {
       if (mode !== 'play' || playerCombat.dead || building || travelling) return false;
+      // (round 41: the parry the card asks for: time goes on and the blow it was holding is parried)
+      if (teach) {
+        if (teach.wait !== 'parry') return false;
+        const left = teach.left || 0.3;
+        endTeach();
+        playerCombat.parryReadyAt = 0; playerCombat.stunLeft = 0;
+        const ok = cw.parry(playerCombat);
+        playerCombat.parryUntil = Math.max(playerCombat.parryUntil || 0, cw.time + left + 0.2);
+        return ok;
+      }
       return cw.parry(playerCombat);
     }
     let starTex = null;
@@ -5457,6 +5476,7 @@ varying vec3 vDetailPos;
         sp.material.rotation = cw.time * 3;
         sp.material.opacity = 0.55 + 0.45 * k;
         if (w.swing && !cued.has(w.swing)) { cued.add(w.swing); sound.cue(); }
+        if (w.swing && w.at && w.at.bossFight && !teach) teachParry(w);           // (round 41: time stops: parry it)
       }
       for (const [key, sp] of cueStars) if (!sp.userData.seen) { scene.remove(sp); sp.material.dispose(); cueStars.delete(key); }
       // your shield, while you parry (and a flash when one lands)
@@ -5615,6 +5635,7 @@ varying vec3 vDetailPos;
           story.flags.add('scar_seen:' + s.id);
           const a = WD.AREAS.find((x) => x.id === s.area);
           toast(SC.say.open.replace('{area}', a ? a.name : 'the land'));
+          narrate('rift_open');                                // (round 41)
           sound.tremor();
           logEvent('scar', `${s.id} open`);
         }
@@ -5654,6 +5675,7 @@ varying vec3 vDetailPos;
       if (xp && !progress.atCap()) { progress.gain(xp); afterProgress(); }
       afterInventory();
       toast(`${SC.say.closed} (+${coins} coins${xp ? `, +${xp} XP` : ''})`);
+      narrate('rift_closed');                                  // (round 41)
       logEvent('scar', `${s.id} closed`);
       if (L) dropScarLook(s.id);
       saveGame();
@@ -5749,7 +5771,7 @@ varying vec3 vDetailPos;
         if (d > 230 || st === 'plain') { if (g) dropTown(t.id); continue; }
         if (!g || g.userData.state !== st) {
           dropTown(t.id); townLooks.set(t.id, buildTown(t, st));
-          if (st === 'saved' && g && !townSaid.has(t.id)) { townSaid.add(t.id); toast(`${t.name} celebrates: banners go up for what you did here.`); }
+          if (st === 'saved' && g && !townSaid.has(t.id)) { townSaid.add(t.id); toast(`${t.name} celebrates: banners go up for what you did here.`); narrate('town_saved'); }
         }
       }
     }
@@ -5769,8 +5791,8 @@ varying vec3 vDetailPos;
       const wagon = new THREE.Mesh(roadGeo('wagon'), envMaterial);
       wagon.position.set(O.wagon.at[0], O.wagon.at[1], O.wagon.at[2]); wagon.rotation.y = O.wagon.yaw; wagon.castShadow = true;
       scene.add(wagon); dis.props.push(wagon); dis.wagon = wagon;
-      dis.people.push(eventPerson('o40_oswin', 'human_male', O.oswin, O.wagon.yaw, { chest: 'leather', boots: 'leather' }));
-      dis.people.push(eventPerson('o40_lissa', 'human_female', O.lissa, O.wagon.yaw + 2.4, { chest: 'cloth', boots: 'leather' }));
+      dis.people.push(eventPerson('event_o40_oswin', 'human_male', O.oswin, O.wagon.yaw, { chest: 'leather', boots: 'leather' }));
+      dis.people.push(eventPerson('event_o40_lissa', 'human_female', O.lissa, O.wagon.yaw + 2.4, { chest: 'cloth', boots: 'leather' }));
       showOpening(O, () => { dis.stage = 'calm'; dis.t = 0; });
     }
     const disSay = (k, line) => { if (dis.said.has(k)) return; dis.said.add(k); toast(line || DIS.say[k]); };
@@ -5779,7 +5801,7 @@ varying vec3 vDetailPos;
       const O = DIS, p = player.position;
       dis.t += dt;
       if (dis.rift) dis.rift.userData.tick(dt);
-      if (dis.stage === 'calm' && dis.t > O.calm) { dis.stage = 'quake'; dis.t = 0; tremorAmp = 0.42; tremorLeft = O.quake.time + 1; sound.tremor(); disSay('quake'); }
+      if (dis.stage === 'calm' && dis.t > O.calm) { dis.stage = 'quake'; dis.t = 0; tremorAmp = 0.42; tremorLeft = O.quake.time + 1; sound.tremor(); disSay('quake'); narrate('quake'); }
       if (dis.stage === 'quake') {
         tremorLeft = Math.max(tremorLeft, 0.6);
         const Q = O.quake;
@@ -5792,6 +5814,7 @@ varying vec3 vDetailPos;
           cw.events.push({ type: 'telegraph', shape: 'ring', at: V.copy(at), radius: Q.radius, time: Q.windup, who: null });
           cw.events.push({ type: 'fx', fx: 'fall', at: V.copy(at), color: 'rocks', time: Q.windup });
           handleCombatEvents();
+          if (dis.rocks.length === 1) teachDodge({ at, radius: Q.radius });       // (round 41: time stops: get out of the ring)
         }
         for (const r of dis.rocks) {
           if (r.done || dis.t < r.due) continue;
@@ -5836,6 +5859,11 @@ varying vec3 vDetailPos;
         if (dis.hounds.every((c) => c.dead || cw.combatants.indexOf(c) < 0)) { dis.stage = 'boss'; dis.t = 0; disSay('boss'); }
       }
       // ('boss': the world boss is out (worldBosses.allow) until it falls: disasterBossDown)
+      // (round 41: it comes for you wherever you stand on the shoulder, not only inside its ring)
+      if (dis.stage === 'boss') {
+        const sp = worldBosses.at(DIS.boss), c = sp && sp.fight && sp.fight.boss;
+        if (c && !c.dead && c.state !== 'hostile' && Math.hypot(c.ch.position.x - p.x, c.ch.position.z - p.z) < 30 && !playerCombat.dead) c.engage(playerCombat);
+      }
       if (dis.stage === 'closed') {
         if (dis.rift) {
           const k = Math.max(0, 1 - dis.t / 1.4);
@@ -5868,6 +5896,7 @@ varying vec3 vDetailPos;
       dis.stage = 'closed'; dis.t = 0;
       moodBoost = 0;
       disSay('closed');
+      narrate('riftborn');                           // (round 41)
       story.flags.add('scar:o40_opening');
     }
     // rift-touched creatures: a violet glow on them
@@ -5882,6 +5911,423 @@ varying vec3 vDetailPos;
         sp.position.set(c.ch.position.x, c.ch.position.y + c.ch.def.capsule_height * 0.55, c.ch.position.z);
         sp.scale.setScalar(c.ch.def.capsule_height * 1.6 * (0.85 + 0.15 * Math.sin(cw.time * 6)));
         sp.material.opacity = 0.55;
+      }
+    }
+
+    // ================================================================ round 41: time stops to teach; the intro; the
+    // narrator; more sound (owner, 2026-12-14: "I want to make a video intro similar to darkest dungeon. also the
+    // starting event boss is hard to beat for a complete new player without a tutorial. so first attack from the boss,
+    // freeze time and tel user to use parry because damage. same way when a new thing unlocks freze time and show that.
+    // would be good everything to be grayscale except wht you need to do. ... add some more sound design throughout")
+
+    // ---- teach moments. The world stops (frameBody takes no steps), everything goes grey but the holes (spotlights on
+    // what you need: a foe, a ring on the ground, a button), a card says what to do; it goes on when you do it (parry;
+    // move or dash) or press Got it. Each once a save (flag teach:<id>). The Lab's checks have them off (`teach41`).
+    var teachOn = !LAB;
+    let teach = null;
+    const teachQueue = [];
+    const TEACH = CD.teach || {};
+    const teachWrap = $('teach-wrap'), teachGrey = $('teach'), teachRingsEl = $('teach-rings'), teachCard = $('teach-card');
+    const teachRings = [];
+    const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'Space']);
+    const teachSeen = (id) => story.flags.has('teach:' + id);
+    const fillIn = (str, vars) => String(str || '').replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m));
+    const escHtml = (str) => String(str).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const kbdHtml = (str) => escHtml(str).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
+    function startTeach(t) {
+      if (!t.force && (!teachOn || mode !== 'play' || playerCombat.dead || travelling)) return false;
+      if (t.id && teachSeen(t.id) && !t.force) return false;
+      if (teach) { if (!teachQueue.some((q) => q.id === t.id)) teachQueue.push(t); return true; }
+      if (t.id) story.flags.add('teach:' + t.id);
+      teach = Object.assign({ t: 0, keys0: new Set([...input.keys].filter((k) => MOVE_KEYS.has(k))), maskKey: '' }, t);
+      input.dashQueued = false; input.jumpQueued = false;
+      const spec = TEACH[t.kind || t.id] || {};
+      if (t.card) {
+        teachCard.hidden = true;
+        t.card.hidden = false; t.card.classList.add('held');
+      } else {
+        $('teach-title').textContent = fillIn(t.title || spec.title, t.vars);
+        $('teach-text').textContent = fillIn(t.text || spec.text, t.vars);
+        $('teach-how').innerHTML = kbdHtml(fillIn(t.how || (touchMode ? spec.touch : spec.desk) || '', t.vars));
+        $('teach-ok').hidden = teach.wait !== 'ok';
+        teachCard.hidden = false;
+        teachCard.style.animation = 'none'; void teachCard.offsetWidth; teachCard.style.animation = '';
+      }
+      teachWrap.hidden = false;
+      app.classList.add('teaching');
+      if (teach.wait === 'ok') freeMouse();
+      sound.freeze();
+      logEvent('teach', `${t.id || 'moment'} (${teach.wait})`);
+      updateTeach(0);
+      return true;
+    }
+    function endTeach() {
+      if (!teach) return;
+      const t = teach;
+      teach = null;
+      teachWrap.hidden = true; teachCard.hidden = true;
+      for (const r of teachRings) r.hidden = true;
+      app.classList.remove('teaching');
+      if (t.card) { t.card.classList.remove('held'); t.card.hidden = true; }
+      sound.unfreeze();
+      const spec = TEACH[t.kind || t.id] || {};
+      if (spec.after && !t.card) toast(fillIn(spec.after, t.vars));
+      if (t.after) t.after();
+      if (teachQueue.length) { const n = teachQueue.shift(); setTimeout(() => { if (!startTeach(n) && n.after) n.after(); }, 300); }
+    }
+    $('teach-ok').addEventListener('click', (e) => { e.currentTarget.blur(); if (teach && teach.wait === 'ok') endTeach(); });
+    $('unlock-ok').addEventListener('click', (e) => { e.currentTarget.blur(); if (teach && teach.wait === 'ok') endTeach(); });
+    // (a tap on the card does what it asks, for anyone who cannot find the button)
+    teachCard.addEventListener('pointerdown', (e) => {
+      if (!teach || e.target.closest('button')) return;
+      if (teach.wait === 'parry') doParry(); else if (teach.wait === 'move') endTeach();
+    });
+    // where a hole is on the screen: a thing on the screen (a selector), a point with a size (a foe), a ring on the ground
+    const _tv = new THREE.Vector3(), _tq = new THREE.Vector3();
+    function teachScreen(x, y, z) { _tv.set(x, y, z).project(camera); return _tv.z < 1 ? { x: (_tv.x + 1) / 2 * app.clientWidth, y: (1 - _tv.y) / 2 * app.clientHeight } : null; }
+    function teachHoles() {
+      const holes = [], A = app.getBoundingClientRect();
+      for (const h of teach.holes || []) {
+        if (h.el) {
+          for (const el of document.querySelectorAll(h.el)) {
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            holes.push({ x: r.left - A.left + r.width / 2, y: r.top - A.top + r.height / 2, rx: r.width / 2 + 16, ry: r.height / 2 + 16, ui: true });
+          }
+          continue;
+        }
+        const p = typeof h.at === 'function' ? h.at() : h.at;
+        if (!p) continue;
+        if (h.ground) {           // a ring on the ground: the box round four points on its edge
+          const pts = [[h.r, 0], [-h.r, 0], [0, h.r], [0, -h.r]].map(([dx, dz]) => teachScreen(p.x + dx, p.y + 0.1, p.z + dz)).filter(Boolean);
+          if (pts.length < 4) continue;
+          const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+          holes.push({ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, rx: Math.max(46, (Math.max(...xs) - Math.min(...xs)) / 2 + 18), ry: Math.max(34, (Math.max(...ys) - Math.min(...ys)) / 2 + 18) });
+        } else {
+          const c = teachScreen(p.x, p.y, p.z);
+          if (!c) continue;
+          _tq.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(h.r);
+          const e = teachScreen(p.x + _tq.x, p.y + _tq.y, p.z + _tq.z);
+          const r = e ? Math.max(50, Math.hypot(e.x - c.x, e.y - c.y)) : 60;
+          holes.push({ x: c.x, y: c.y, rx: r, ry: r * 1.15 });
+        }
+      }
+      return holes;
+    }
+    function updateTeach(dt) {
+      if (!teach) return;
+      teach.t += dt;
+      const holes = teachHoles();
+      const key = holes.map((h) => `${h.x | 0},${h.y | 0},${h.rx | 0},${h.ry | 0}`).join(';');
+      if (key !== teach.maskKey) {
+        teach.maskKey = key;
+        const m = holes.length ? holes.map((h) => `radial-gradient(${h.rx.toFixed(0)}px ${h.ry.toFixed(0)}px at ${h.x.toFixed(0)}px ${h.y.toFixed(0)}px, transparent 80%, #000 100%)`).join(', ') : 'linear-gradient(#000, #000)';
+        teachGrey.style.webkitMaskImage = m; teachGrey.style.maskImage = m;
+        holes.forEach((h, i) => {
+          let r = teachRings[i];
+          if (!r) { r = document.createElement('div'); r.className = 'teach-ring'; teachRingsEl.appendChild(r); teachRings.push(r); }
+          r.hidden = false;
+          Object.assign(r.style, { left: (h.x - h.rx * 0.86) + 'px', top: (h.y - h.ry * 0.86) + 'px', width: (h.rx * 1.72) + 'px', height: (h.ry * 1.72) + 'px' });
+          r.classList.toggle('ui', !!h.ui);
+        });
+        for (let i = holes.length; i < teachRings.length; i++) teachRings[i].hidden = true;
+      }
+      // move: a fresh press of a way to go (or dash, or jump), the stick, the pad
+      if (teach.wait === 'move' && teach.t > 0.3) {
+        for (const k of [...teach.keys0]) if (!input.keys.has(k)) teach.keys0.delete(k);
+        const fresh = [...input.keys].some((k) => MOVE_KEYS.has(k) && !teach.keys0.has(k));
+        const tm = input.touchMove || { x: 0, y: 0 }, pm = input.padMove || { x: 0, y: 0 };
+        if (fresh || Math.hypot(tm.x, tm.y) > 0.35 || Math.hypot(pm.x, pm.y) > 0.35 || input.dashQueued || input.jumpQueued) endTeach();
+      }
+    }
+    // the keyboard while time stands still: only what the card asks for
+    function teachKey(e) {
+      if (GAME_KEYS.has(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      if (teach.wait === 'ok' && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape' || e.code === 'NumpadEnter')) { endTeach(); return; }
+      if (teach.wait === 'parry' && e.code === 'KeyE') { doParry(); return; }
+      if (teach.wait === 'move' && MOVE_KEYS.has(e.code)) {
+        input.keys.add(e.code);
+        if (e.code === 'KeyQ') input.dashQueued = true;
+        if (e.code === 'Space') input.jumpQueued = true;
+      }
+    }
+    // the first blow of a boss that can be parried: parry it (the blow is held until you do)
+    function teachParry(w) {
+      if (teach || !teachOn || teachSeen('parry')) return;
+      const c = w.at, m = w.swing || {}, cue = (CD.parry || {}).cue || 0.35;
+      // (its own blow: the swing's numbers; a move of its kit: the move's)
+      const dmg = Math.round(m.atk ? m.atk.damage : (m.damage || 30) * (c.power || 1) * (cw.diff().enemy_damage || 1));
+      startTeach({ id: 'parry', wait: 'parry', left: Math.max(0.05, (1 - w.k) * cue),
+        vars: { name: c.name, move: m.atk ? 'its blow' : (m.name || 'its blow'), damage: dmg, health: Math.round(playerCombat.maxHealth) },
+        holes: [{ at: () => ({ x: c.ch.position.x, y: c.ch.position.y + c.ch.def.capsule_height * 0.6, z: c.ch.position.z }), r: c.ch.def.capsule_height * 0.75 + 0.5 },
+          ...(touchMode ? [{ el: '#touch .tbtn.parry' }] : [])] });
+    }
+    // a ring of a boss's that cannot be parried, or the first rocks coming down: get out
+    function teachDodge(e) {
+      if (teach || !teachOn || mode !== 'play') return;
+      if (Math.hypot(e.at.x - player.position.x, e.at.z - player.position.z) > (e.radius || 2) + 6) return;
+      const boss = e.who && e.who.bossFight ? e.who : null;
+      const id = boss ? 'dodge' : 'rocks';
+      if (teachSeen(id)) return;
+      const m = boss ? (boss.bossFight.move || {}) : {};
+      const dmg = boss ? Math.round((m.damage || 30) * (boss.power || 1) * (cw.diff().enemy_damage || 1)) : Math.round(playerCombat.maxHealth * ((DIS && DIS.quake.hurt) || 0.08));
+      const at = V.copy(e.at);
+      startTeach({ id, wait: 'move', vars: { name: boss ? boss.name : '', move: m.name || 'its blow', damage: dmg, health: Math.round(playerCombat.maxHealth) },
+        holes: [{ at: () => ({ x: at.x, y: world.groundY(at.x, at.z), z: at.z }), r: e.radius || 2, ground: true },
+          ...(touchMode ? [{ el: '#stick-base' }, { el: '#touch .tbtn.dash' }] : [])] });
+    }
+
+    // ---- the intro (owner: "a video intro similar to darkest dungeon"): before a new game, a narrated run of shots of
+    // the world in an inked look, between black bars (CD.intro; the voice in data/voice41.json), the title, then the
+    // disaster. Skip: the button, Esc, Enter or Space. The Lab's checks skip it (`intro41`).
+    var introOn = !LAB;
+    let intro = null;
+    const INTRO = CD.intro;
+    const introEl = $('intro');
+    // each shot's light: the picture's grade (a CSS filter on the view), the fog's colour and reach, the sky's tint, the
+    // sun's strength: a warm ink for the day, a cold blue-black for the night, violet for the rift
+    const INTRO_LOOK = {
+      dawn: { f: 'sepia(0.55) saturate(0.7) contrast(1.42) brightness(0.8)', fog: [0.62, 0.52, 0.42], far: 190, sky: [0.92, 0.74, 0.58], sun: 0.85 },
+      day: { f: 'sepia(0.5) saturate(0.66) contrast(1.42) brightness(0.8)', fog: [0.66, 0.6, 0.5], far: 200, sky: [0.95, 0.88, 0.76], sun: 0.95 },
+      dusk: { f: 'sepia(0.6) saturate(0.62) contrast(1.48) brightness(0.72)', fog: [0.46, 0.34, 0.28], far: 160, sky: [0.72, 0.5, 0.4], sun: 0.62 },
+      night: { f: 'saturate(0.45) contrast(1.5) brightness(0.62) hue-rotate(-6deg)', fog: [0.1, 0.11, 0.17], far: 135, sky: [0.16, 0.18, 0.3], sun: 0.32 },
+      rift: { f: 'saturate(1.05) contrast(1.45) brightness(0.72)', fog: [0.18, 0.08, 0.24], far: 120, sky: [0.3, 0.16, 0.42], sun: 0.4 },
+    };
+    const introText = (b) => (INTRO.lines || {})[b.line] || '';
+    function playIntro(done, fromMenu = false) {
+      if (!INTRO || !INTRO.beats || !INTRO.beats.length) { done(); return; }
+      const was = { pos: [player.position.x, player.position.y, player.position.z], yaw: player.facingYaw, mode, menu: !menuEl.hidden };
+      intro = { i: -1, t: 0, dur: 1, done, fromMenu, was, props: [], people: [], clips: {}, ready: false, spoke: false, title: false, ending: false };
+      mode = 'intro';
+      menuEl.hidden = true; app.classList.remove('in-menu');
+      openPanel(null);
+      app.classList.add('in-intro');
+      introEl.hidden = false;
+      $('intro-black').style.opacity = '1';
+      $('intro-line').classList.remove('on');
+      $('intro-title').classList.remove('on');
+      if (!$('intro-logo').src) $('intro-logo').src = document.querySelector('.ld-logo').src;
+      playerActor.vis.root.visible = false;
+      freeMouse();
+      input.keys.clear();
+      sound.start();
+      try { if (sound.ctx && sound.ctx.state === 'suspended') sound.ctx.resume(); } catch (e) { /* no sound */ }
+      sound.hush(true);
+      sound.drone(true);
+      const ids = [...new Set(INTRO.beats.map((b) => b.line).filter(Boolean))];
+      Promise.all(ids.map((id) => sound.clip(id).then((b) => { if (intro) intro.clips[id] = b; }))).then(() => { if (intro && !intro.ready) { intro.ready = true; introBeat(0); } });
+      setTimeout(() => { if (intro && !intro.ready) { intro.ready = true; introBeat(0); } }, 3000);       // never waits long
+      logEvent('intro', fromMenu ? 'from the menu' : 'a new game');
+    }
+    function introProps(list) {
+      for (const o of intro.props) scene.remove(o);
+      for (const id of intro.people) removePerson(id);
+      intro.props = []; intro.people = [];
+      for (const pr of list || []) {
+        let o = null;
+        if (pr.kind === 'rift') { o = makeRiftProp(); o.scale.setScalar(pr.scale || 1.6); }
+        else if (pr.kind === 'wagon') { o = new THREE.Mesh(roadGeo('wagon'), envMaterial); o.castShadow = true; }
+        else if (pr.kind === 'person') { intro.people.push(eventPerson(pr.id, pr.base, [pr.at[0], world.groundY(pr.at[0], pr.at[2]), pr.at[2]], pr.yaw || 0, pr.wear || {})); continue; }
+        if (!o) continue;
+        o.position.set(pr.at[0], world.groundY(pr.at[0], pr.at[2]) + (pr.lift || 0), pr.at[2]);
+        o.rotation.y = pr.yaw || 0;
+        scene.add(o); intro.props.push(o);
+      }
+    }
+    function introBeat(i) {
+      if (!intro) return;
+      const b = INTRO.beats[i];
+      if (!b) { introTitle(); return; }
+      intro.i = i; intro.t = 0; intro.spoke = false;
+      const clip = b.line ? intro.clips[b.line] : null;
+      const speak = b.line ? (clip ? clip.duration : 1 + introText(b).length * 0.062) : 0;
+      intro.lead = b.lead !== undefined ? b.lead : 0.7;
+      intro.dur = intro.lead + speak + (b.pad !== undefined ? b.pad : 1.1);
+      const L = INTRO_LOOK[b.look] || INTRO_LOOK.day;
+      canvas.style.filter = L.f;
+      intro.look = L;
+      moodOverride = { dread: 0, hope: 0 }; moodShown.dread = 0; moodShown.hope = 0; moodClock = 0;
+      if (b.shot) {
+        const s = b.shot.to;
+        teleport([s[3], world.groundY(s[3], s[5]) + 0.2, s[5]]);
+        playerActor.prev = V.copy(player.position);
+      }
+      introProps(b.props);
+      $('intro-black').style.opacity = b.shot ? '0' : '1';
+      $('intro-line').classList.remove('on');
+      if (b.boom) sound.boom(b.boom);
+    }
+    const ease = (k) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, k)));
+    function updateIntro(dt) {
+      if (!intro) return;
+      if (!intro.ready) { camera.position.set(0, 400, 0); return; }
+      if (intro.title) {                       // the title: the logo on black, then the game
+        intro.t += dt;
+        if (intro.t > 4.6 && !intro.ending) { intro.ending = true; endIntro(); }
+        return;
+      }
+      const b = INTRO.beats[intro.i];
+      if (!b) return;
+      if (!intro.hold) intro.t += dt;
+      const k = intro.t / intro.dur;
+      if (b.shot) {
+        const f = b.shot.from, to = b.shot.to, e = ease(k), mix = (a, c) => a + (c - a) * e;
+        const x = mix(f[0], to[0]), z = mix(f[2], to[2]), lx = mix(f[3], to[3]), lz = mix(f[5], to[5]);
+        camera.position.set(x, world.groundY(x, z) + mix(f[1], to[1]), z);
+        camera.lookAt(lx, world.groundY(lx, lz) + mix(f[4], to[4]), lz);
+      }
+      for (const o of intro.props) if (o.userData.tick) o.userData.tick(dt);
+      const L = intro.look;
+      if (L) { scene.fog.color.setRGB(...L.fog); scene.fog.far = L.far; sky.material.color.setRGB(...L.sky); sunMood = L.sun; }
+      if (!intro.spoke && intro.t >= intro.lead && b.line) {
+        intro.spoke = true;
+        const line = $('intro-line');
+        line.textContent = introText(b);
+        line.classList.add('on');
+        const clip = intro.clips[b.line];
+        if (clip) intro.src = sound.speakClip(clip, null);
+      }
+      // the line goes a moment before the cut; the picture goes to black at the end of a beat
+      if (intro.t > intro.dur - 0.55) { $('intro-line').classList.remove('on'); if (INTRO.beats[intro.i + 1] && !INTRO.beats[intro.i + 1].hold) $('intro-black').style.opacity = '1'; }
+      if (intro.t >= intro.dur) introBeat(intro.i + 1);
+    }
+    function introTitle() {
+      intro.title = true; intro.t = 0;
+      $('intro-black').style.opacity = '1';
+      $('intro-line').classList.remove('on');
+      setTimeout(() => { if (intro) { $('intro-title').classList.add('on'); sound.boom(1.2); } }, 350);
+      sound.drone(false);
+    }
+    function endIntro() {
+      if (!intro) return;
+      const it = intro;
+      intro = null;
+      try { if (it.src) it.src.stop(); } catch (e) { /* done */ }
+      for (const o of it.props) scene.remove(o);
+      for (const id of it.people) removePerson(id);
+      canvas.style.filter = '';
+      moodOverride = null; moodClock = 0;
+      introEl.hidden = true;
+      $('intro-title').classList.remove('on');
+      app.classList.remove('in-intro');
+      sound.drone(false);
+      sound.hush(false);
+      playerActor.vis.root.visible = true;
+      if (it.fromMenu) {
+        teleport(it.was.pos, it.was.yaw);
+        mode = it.was.mode === 'intro' ? 'title' : it.was.mode;
+        if (it.was.menu) { mode = 'title'; app.classList.add('in-menu'); menuEl.hidden = false; renderMenu(); }
+      } else mode = 'play';
+      it.done();
+    }
+    function skipIntro() { if (intro && !intro.ending) { intro.ending = true; endIntro(); } }
+    $('intro-skip').addEventListener('click', (e) => { e.currentTarget.blur(); skipIntro(); });
+    $('menu-intro').addEventListener('click', (e) => { e.currentTarget.blur(); playIntro(() => {}, true); });
+
+    // ---- the narrator in play (CD.narrator): at big moments, now and then, his line under the top of the screen
+    var narrOn = !LAB;
+    let narrAt = -1e9, narrBusy = false, narrTimer = 0, lowSaid = false;
+    const narrEl = $('narr');
+    function narrate(key) {
+      const N = CD.narrator, K = N && N.keys[key];
+      if (!K || !narrOn || intro) return false;
+      if (K.once && story.flags.has('narr:' + key)) return false;
+      const now = performance.now() / 1000;
+      if (narrBusy || now - narrAt < (N.gap || 40)) return false;
+      if (!K.once && Math.random() > (K.chance === undefined ? 1 : K.chance)) return false;
+      const ids = Object.keys(K.lines), id = ids[Math.floor(Math.random() * ids.length)], text = K.lines[id];
+      if (K.once) story.flags.add('narr:' + key);
+      narrAt = now; narrBusy = true;
+      narrEl.textContent = text; narrEl.hidden = false;
+      narrEl.classList.remove('on'); void narrEl.offsetWidth; narrEl.classList.add('on');
+      const done = () => { narrBusy = false; narrEl.classList.remove('on'); clearTimeout(narrTimer); narrTimer = setTimeout(() => { narrEl.hidden = true; }, 600); };
+      sound.clip(id).then((buf) => {
+        const secs = buf ? buf.duration : 1.2 + text.length * 0.06;
+        clearTimeout(narrTimer);
+        narrTimer = setTimeout(done, (secs + 0.6) * 1000);
+        if (buf) sound.speakClip(buf, null);
+      });
+      logEvent('narrator', `${key}: ${id}`);
+      return true;
+    }
+
+    // ---- sound: steps by the ground under you, a jump, the beds (water, a town, a rift) by where you are
+    let stepDist = 0, wasOnFloor = true, bedClock = 0;
+    function surfaceUnder() {
+      const p = player.position;
+      if (den.active) return 'stone';
+      if (frontier && frontier.inside(p.x, p.z)) {
+        const wl = frontier.waterAt(p.x, p.z);
+        if (wl !== null && wl > p.y - 0.05) return 'water';
+        if (p.y > world.groundY(p.x, p.z) + 0.25) return 'wood';            // on something built
+        const a = WD.areaAt(p.x, p.z), id = a ? a.id : '';
+        if (id === 'sunken_sands' || id === 'ochre_wastes') return 'sand';
+        if (id === 'greyspine' || id === 'bellkite_crags' || id === 'shattered_reach' || id === 'ashen_marches') return 'stone';
+        const town = TOWNS40.find((t) => Math.hypot(t.pos[0] - p.x, t.pos[1] - p.z) < (t.r || 30) * 0.8);
+        if (town) return 'dirt';
+      }
+      return 'grass';
+    }
+    function updateSound41(dt) {
+      if (mode !== 'play' || travelling || teach) return;
+      const v = player.velocity || { x: 0, z: 0 }, speed = Math.hypot(v.x, v.z);
+      if (player.onFloor && speed > 0.8) {
+        stepDist += speed * dt;
+        const stride = ride.on ? 2.6 : speed > 6.5 ? 1.55 : 1.15;
+        if (stepDist > stride) { stepDist = 0; const s = ride.on ? 'hoof' : surfaceUnder(); sound.step(s === 'dirt' ? 'grass' : s, ride.on ? 1 : Math.min(1, 0.55 + speed * 0.06)); }
+      } else if (!player.onFloor) stepDist = 0.9;
+      if (wasOnFloor && !player.onFloor && (v.y || 0) > 2) sound.jump();
+      wasOnFloor = !!player.onFloor;
+      // low on health in a fight: the narrator, once in a while
+      if (playerCombat.health < playerCombat.maxHealth * 0.25 && !playerCombat.dead) { if (!lowSaid) { lowSaid = true; narrate('low_health'); } }
+      else if (playerCombat.health > playerCombat.maxHealth * 0.5) lowSaid = false;
+      if ((bedClock -= dt) > 0) return;
+      bedClock = 0.5;
+      const p = player.position;
+      let water = 0, town = 0, rift = 0;
+      if (!den.active && frontier && frontier.inside(p.x, p.z)) {
+        let wet = 0, n = 0;
+        for (const r of [7, 18, 32]) for (let a = 0; a < 8; a++) { n++; const x = p.x + Math.cos(a * Math.PI / 4) * r, z = p.z + Math.sin(a * Math.PI / 4) * r; if (frontier.waterAt(x, z) !== null) wet += r === 7 ? 1.6 : r === 18 ? 1 : 0.5; }
+        water = Math.min(1, wet / (n * 0.45));
+        for (const t of TOWNS40) { const d = Math.hypot(t.pos[0] - p.x, t.pos[1] - p.z), R = (t.r || 30) + 25; if (d < R) town = Math.max(town, 1 - d / R); }
+        for (const s of SCARS) if (scarState(s) === 'open') { const d = Math.hypot(s.pos[0] - p.x, s.pos[2] - p.z); if (d < 70) rift = Math.max(rift, 1 - d / 70); }
+      }
+      if (dis && dis.rift) { const r = DIS.rift, d = Math.hypot(r[0] - p.x, r[2] - p.z); rift = Math.max(rift, Math.max(0, 1 - d / 60)); }
+      sound.setBeds({ water, town, rift });
+    }
+    // what happens in a fight, heard: swings, a bow, a spell, a hit's crunch, the hurt, the dying, a roar
+    const BOW_STYLES = new Set(['bow', 'aim']), CAST_STYLES = new Set(['cast', 'staff']);
+    function sound41Event(e) {
+      switch (e.type) {
+        case 'attack': {
+          const c = e.who, a = c.action || {}, st = a.style || '', at = c === playerCombat ? null : c.ch.position;
+          if (BOW_STYLES.has(st) || CAST_STYLES.has(st)) break;                    // (heard when it flies: 'shot')
+          if (c.wild) sound.yelp(at, true, (c.ch.def.capsule_height || 1.2) / 1.2);
+          else sound.swing(at, st === 'overhead', c === playerCombat ? 1 : 0.7);
+          break;
+        }
+        case 'shot': {
+          const p = e.projectile, o = p && p.owner, at = o && o !== playerCombat ? o.ch.position : null;
+          if (!p) break;
+          if (p.kind === 'arrow' || p.kind === 'bolt' || (o && o.action && BOW_STYLES.has(o.action.style))) sound.bowstring(at); else sound.cast(at, false);
+          break;
+        }
+        case 'special': if (e.who === playerCombat) { const st = playerCombat.attack().style; if (CAST_STYLES.has(st)) sound.cast(null, true); else if (!BOW_STYLES.has(st)) sound.swing(null, true); } break;
+        case 'damage':
+          if (e.kind === 'bleed' || e.kind === 'burn') break;
+          if (e.target === playerCombat || e.source === playerCombat) sound.crunch(e.source === playerCombat, e.crit, e.target === playerCombat ? null : e.target.ch.position);
+          if (e.target !== playerCombat && !e.target.dead && Math.random() < 0.35) sound.yelp(e.target.ch.position, !!e.target.wild, (e.target.ch.def.capsule_height || 1.6) / 1.6);
+          break;
+        case 'death':
+          if (e.who === playerCombat) { sound.die(null, false, 1); narrate('knocked_out'); }
+          else sound.die(e.who.ch.position, !!e.who.wild, (e.who.ch.def.capsule_height || 1.6) / 1.6);
+          break;
+        case 'finisher': sound.execute(e.at); narrate('execute'); break;
+        case 'parry': if (e.who === playerCombat) narrate('first_parry'); break;
+        case 'wild': if (e.what === 'charge' || e.what === 'wake') sound.roar(e.who.ch.position, 0.75); break;
+        case 'boss': if (e.what === 'start') { sound.roar(e.who.ch.position, e.who.wild ? 1.3 : 1); if (!(dis && dis.stage === 'boss')) narrate('boss'); } break;
+        default: break;
       }
     }
 
@@ -6027,6 +6473,7 @@ varying vec3 vDetailPos;
       for (const e of cw.events) {
         if (e.type === 'problem') { noteProblem(e.part, e.msg, e.stack); continue; }                 // (round 34b: a creature that broke)
         try { handleCombatEvent(e); } catch (err) { console.error('combat event', e.type, err); }    // one bad event never stops the game
+        try { sound41Event(e); } catch (err) { console.error('combat sound', e.type, err); }          // (round 41)
       }
       cw.events.length = 0;
     }
@@ -6084,7 +6531,7 @@ varying vec3 vDetailPos;
             sound.thump(at); sound.hit(true, true);
             spawnFx({ fx: 'ring', at, radius: 3.2, color: e.kind === 'magic' ? 'chain' : e.kind === 'ranged' ? 'steel' : 'fire' });
             if (e.kind === 'magic') spawnFx({ fx: 'ring', at, radius: 1.6, color: 'chain' });
-            floatText(at, e.kind === 'magic' ? 'Shattered' : e.kind === 'ranged' ? 'Deadeye' : 'Finished', 'crit', e.target.ch.def.capsule_height + 0.9);
+            floatText(at, e.kind === 'magic' ? 'Shattered' : e.kind === 'ranged' ? 'Deadeye' : 'Executed', 'crit', e.target.ch.def.capsule_height + 0.9);
             break;
           }
           case 'immune':      // a beast roaring between its phases, or under the ground
@@ -6117,7 +6564,11 @@ varying vec3 vDetailPos;
               if (e.who.chief) { const t = (e.who.wild && e.who.wild.pocket && (e.who.wild.pocket.hq || e.who.wild.pocket.territory)) || (e.who.camp && e.who.camp.spec.territory); if (t) story.flags.add('chief:' + t); }
               if (questLog.events.length) afterQuest();
               const loot = INV.lootFor(e.who, cw.random, { cls: inventory.cls, heroic: !!(den.active && den.heroic) });   // (round 13: an elite's drop is better; 14d: for your path; 28: at its level)
-              if (loot) pickups.drop(e.who.ch.position, loot, cw.time);
+              if (loot) {
+                pickups.drop(e.who.ch.position, loot, cw.time);
+                const tier = Math.max(0, ...(loot.items || []).map((x) => ['grey', 'green', 'blue', 'purple', 'orange'].indexOf(INV.rarityOf(x))));
+                if (tier >= 3) sound.loot(tier);           // (round 41: an epic or a legendary drops)
+              }
             }
             break;
           case 'revive': fallTop = null; playerActor.prev = V.copy(player.position); if (trial) leaveTrial(); break;     // (round 36: a fall in the trial ends it)
@@ -6518,6 +6969,7 @@ varying vec3 vDetailPos;
         teleport([a.x, a.y, a.z], D.arrive.yaw);
         bossActive = null;
         atlas.found.add(id);
+        setTimeout(() => narrate('dungeon'), 2600);          // (round 41)
         saveGame();
         const n = D.rooms.filter((r) => r.kind === 'pack').length;
         // round 14d: the castle's side rooms each have a chest (filled afresh every visit, for your path);
@@ -8630,6 +9082,8 @@ varying vec3 vDetailPos;
     // (round 14: Music, and Voices: the lines read aloud, which don't go through these groups)
     const SOUND_GROUPS = [['master', 'Master'], ['world', 'Wind and birds'], ['creatures', 'Creatures'], ['effects', 'Hits and items'],
       ['music', 'Music'], ['voice', 'Voices']];
+    var sound41 = null;                          // (round 41: the menus' sounds; openPanel runs before the sound is made)
+    function uiSound(kind) { if (sound41) sound41.ui(kind); }
     const sound = (function () {
       const cfg = loadSound();
       let ctx = null, birdsAt = 0, hitAt = 0, dripAt = 0;
@@ -8666,6 +9120,7 @@ varying vec3 vDetailPos;
         src.connect(band); band.connect(bus.wind);
         src.start();
         try { music = new MU.Player(ctx, bus.music, { light: phone }); } catch (e) { music = null; }
+        try { makeBeds(); } catch (e) { amb = null; }             // (round 41)
       }
       // volume curve: the slider is linear, ears are not
       function applyVolumes() {
@@ -8688,6 +9143,51 @@ varying vec3 vDetailPos;
       }
       const near = (at) => Math.hypot(at.x - player.position.x, at.z - player.position.z);
       const ready = () => ctx && cfg.on;
+      // ---- round 41 (owner: "add some more sound design throughout"): noise shaped by a filter, for the sounds that
+      // are not notes (steps, swings, cloth, water, crowds); a few beds that play on under everything (water near you,
+      // a town's murmur, a rift's hum), turned up and down as you go; the narrator's voice (data/voice41.json), and the
+      // music hushed while he speaks or while the intro plays.
+      let noiseBuf = null, amb = null, hushed = false, duck = 1, freezeGain = 1;
+      function noise() {
+        if (noiseBuf) return noiseBuf;
+        const len = ctx.sampleRate * 2;
+        noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        return noiseBuf;
+      }
+      // o: { type (a filter: lowpass, bandpass, highpass), f0, f1 (its frequency, sliding), q, dur, vol, attack, delay }
+      function burst(group, o) {
+        if (!ctx || !cfg.on || !(o.vol > 0.0002)) return;
+        const t0 = ctx.currentTime + (o.delay || 0), dur = o.dur || 0.1, a = Math.min(o.attack || 0.004, dur * 0.8);
+        const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = noise(); src.playbackRate.value = o.rate || 1;
+        f.type = o.type || 'bandpass'; f.Q.value = o.q || 1;
+        f.frequency.setValueAtTime(o.f0 || 1000, t0);
+        if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t0 + dur);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(o.vol, t0 + a); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(f); f.connect(g); g.connect(bus[group] || bus.effects);
+        src.start(t0, Math.random() * 1.6); src.stop(t0 + dur + 0.05);
+      }
+      const farK = (at, range) => (at ? Math.max(0, 1 - near(at) / range) : 1);
+      function tonesAt(group, list, k = 1) { const t0 = ctx.currentTime; for (const [f, d, v, type, slide, dl] of list) tone(group, f, t0 + (dl || 0), d, v * k, type, slide); }
+      // the beds: water (a low rush), a town (voices too far off to make out), a rift (a deep beating hum)
+      function makeBeds() {
+        const loop = (fType, f, q) => {
+          const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+          src.buffer = noise(); src.loop = true; fl.type = fType; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0;
+          src.connect(fl); fl.connect(g); g.connect(bus.world); src.start();
+          return { g, fl };
+        };
+        amb = { water: loop('lowpass', 620, 0.6), town: loop('bandpass', 520, 0.9), rift: null, levels: { water: 0, town: 0, rift: 0 } };
+        const rg = ctx.createGain(); rg.gain.value = 0; rg.connect(bus.world);
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.connect(rg);
+        for (const [f, type, v] of [[55, 'sawtooth', 0.5], [55.6, 'sawtooth', 0.5], [82.4, 'triangle', 0.6], [164.8, 'sine', 0.25]]) {
+          const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = f; og.gain.value = v; o.connect(og); og.connect(lp); o.start();
+        }
+        const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.7; lg.gain.value = 140; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+        amb.rift = { g: rg, fl: lp };
+      }
       return {
         start,
         cfg,
@@ -8708,9 +9208,22 @@ varying vec3 vDetailPos;
           // round 14: the music for where you are (a fight, a boss, the raid, a dungeon, a town, the area)
           if (music) {
             const where = director.update(musicState(), t);
-            const id = cfg.music > 0 ? musicForced || where : null;
+            const id = cfg.music > 0 && !hushed ? musicForced || where : null;     // (round 41: hushed for the intro)
             if (id !== musicId) { music.play(id); musicId = id; }
             music.update();
+          }
+          // (round 41) the music lower while the narrator speaks or time stands still; the beds follow where you are
+          bus.music.gain.setTargetAtTime(Math.pow(cfg.music, 2) * 1.25 * duck * freezeGain, ctx.currentTime, 0.25);
+          if (amb) {
+            const L = amb.levels, w = inDenLook ? 0 : 1;
+            amb.water.g.gain.setTargetAtTime(0.11 * L.water * w, ctx.currentTime, 0.6);
+            amb.town.g.gain.setTargetAtTime(0.05 * L.town * w * (0.75 + 0.25 * Math.sin(t * 0.9) * Math.sin(t * 2.3)), ctx.currentTime, 0.3);
+            amb.rift.g.gain.setTargetAtTime(0.07 * L.rift, ctx.currentTime, 0.5);
+            if (L.town > 0.3 && t > (amb.clinkAt || 0)) {                 // a smith at work somewhere in town
+              amb.clinkAt = t + 2.5 + Math.random() * 5;
+              const v = 0.018 * L.town, t0 = ctx.currentTime;
+              for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) { tone('world', 1900 + Math.random() * 300, t0 + k * 0.42, 0.25, v, 'triangle', 0.98); tone('world', 2900, t0 + k * 0.42, 0.12, v * 0.4, 'sine'); }
+            }
           }
           if (inDenLook) {                     // in the cave: hardly any wind, water dripping now and then
             bus.wind.gain.setTargetAtTime(0.01, ctx.currentTime, 0.8);
@@ -8856,8 +9369,167 @@ varying vec3 vDetailPos;
           const t0 = ctx.currentTime, notes = done ? [523, 659, 784, 1047] : [587, 784];
           notes.forEach((f, k) => { tone('effects', f, t0 + k * 0.11, 0.5, 0.05, 'triangle'); tone('effects', f * 2, t0 + k * 0.11, 0.3, 0.012, 'sine'); });
         },
+        // ---- round 41: steps by the ground under you, a landing, a jump, swings, a bowstring, a spell, a hit's crunch,
+        // creatures hurt and dying, a roar, the menus, rare loot, time stopping and going again, the intro's drone
+        step(surface, v = 1) {
+          if (!ready()) return;
+          const r = 0.85 + Math.random() * 0.3;
+          if (surface === 'water') { burst('effects', { type: 'bandpass', f0: 1500 * r, f1: 420, q: 1.1, dur: 0.24, vol: 0.05 * v, attack: 0.012 }); burst('effects', { type: 'lowpass', f0: 520, dur: 0.3, vol: 0.03 * v }); }
+          else if (surface === 'sand') burst('effects', { type: 'highpass', f0: 2600 * r, q: 0.5, dur: 0.13, vol: 0.028 * v, attack: 0.025 });
+          else if (surface === 'snow') burst('effects', { type: 'bandpass', f0: 1700 * r, f1: 900, q: 0.8, dur: 0.13, vol: 0.04 * v, attack: 0.015 });
+          else if (surface === 'stone') { burst('effects', { type: 'bandpass', f0: 2500 * r, q: 2.2, dur: 0.045, vol: 0.03 * v }); tonesAt('effects', [[165 * r, 0.05, 0.028, 'triangle', 0.7]], v); }
+          else if (surface === 'wood') { tonesAt('effects', [[135 * r, 0.09, 0.05, 'triangle', 0.7]], v); burst('effects', { type: 'bandpass', f0: 650, q: 1.5, dur: 0.05, vol: 0.022 * v }); }
+          else if (surface === 'hoof') { tonesAt('effects', [[118 * r, 0.1, 0.06, 'sine', 0.6], [118 * r, 0.1, 0.05, 'sine', 0.6, 0.11]], v); burst('effects', { type: 'bandpass', f0: 1900, q: 3, dur: 0.035, vol: 0.03 * v }); burst('effects', { type: 'bandpass', f0: 1900, q: 3, dur: 0.035, vol: 0.025 * v, delay: 0.11 }); }
+          else { burst('effects', { type: 'lowpass', f0: 760 * r, f1: 300, q: 0.7, dur: 0.09, vol: 0.035 * v }); tonesAt('effects', [[92, 0.06, 0.018, 'sine', 0.8]], v); }
+        },
+        land(drop = 2) {
+          if (!ready()) return;
+          const v = Math.min(1, 0.35 + drop * 0.12);
+          tonesAt('effects', [[72, 0.22, 0.09, 'sine', 0.6]], v);
+          burst('effects', { type: 'lowpass', f0: 520, f1: 160, dur: 0.18, vol: 0.06 * v });
+        },
+        jump() { if (ready()) burst('effects', { type: 'bandpass', f0: 700, f1: 1500, q: 0.8, dur: 0.13, vol: 0.022, attack: 0.04 }); },
+        swing(at, heavy, v = 1) {
+          if (!ready() || (at && ctx.currentTime < (amb && amb.swingAt || 0))) return;          // (foes' swings: at most ~14 a second)
+          const k = farK(at, 26) * v;
+          if (k < 0.04) return;
+          if (at && amb) amb.swingAt = ctx.currentTime + 0.07;
+          burst('effects', { type: 'bandpass', f0: heavy ? 2600 : 3400, f1: heavy ? 420 : 700, q: 1.5, dur: heavy ? 0.28 : 0.17, vol: (heavy ? 0.07 : 0.05) * k, attack: heavy ? 0.06 : 0.03 });
+        },
+        bowstring(at) {
+          if (!ready()) return;
+          const k = farK(at, 30);
+          tonesAt('effects', [[196, 0.28, 0.05, 'triangle', 0.97], [392, 0.16, 0.018, 'sine', 0.98]], k);
+          burst('effects', { type: 'highpass', f0: 4200, dur: 0.035, vol: 0.022 * k });
+          burst('effects', { type: 'bandpass', f0: 3200, f1: 1400, q: 5, dur: 0.26, vol: 0.02 * k, delay: 0.04, attack: 0.05 });
+        },
+        cast(at, big) {
+          if (!ready()) return;
+          const k = farK(at, 30);
+          tonesAt('effects', [[620, 0.38, 0.03, 'sine', 1.7], [930, 0.32, 0.018, 'sine', 1.6, 0.03]], k * (big ? 1.3 : 1));
+          burst('effects', { type: 'highpass', f0: 5200, dur: 0.34, vol: 0.016 * k, attack: 0.12 });
+        },
+        crunch(mine, crit, at) {
+          if (!ready()) return;
+          const k = farK(at, 30);
+          burst('effects', { type: 'lowpass', f0: crit ? 1600 : 1200, f1: 260, dur: crit ? 0.14 : 0.09, vol: (mine ? 0.05 : 0.04) * k });
+          if (crit) { tonesAt('effects', [[54, 0.3, 0.09, 'sine', 0.7]], k); burst('effects', { type: 'bandpass', f0: 3200, q: 2, dur: 0.05, vol: 0.035 * k }); }
+        },
+        yelp(at, beast, size = 1) {
+          if (!ready() || ctx.currentTime < (amb && amb.yelpAt || 0)) return;
+          const k = farK(at, 30);
+          if (k < 0.05) return;
+          if (amb) amb.yelpAt = ctx.currentTime + 0.12;
+          const f = (beast ? 560 : 165) / Math.sqrt(Math.max(0.4, size)) * (0.9 + Math.random() * 0.2);
+          if (beast) tonesAt('creatures', [[f, 0.16, 0.035, 'sawtooth', 0.55], [f * 1.5, 0.12, 0.012, 'sine', 0.6]], k);
+          else { tonesAt('creatures', [[f, 0.13, 0.035, 'sawtooth', 0.8]], k); burst('creatures', { type: 'bandpass', f0: 760, q: 3, dur: 0.1, vol: 0.016 * k }); }
+        },
+        die(at, beast, size = 1) {
+          if (!ready()) return;
+          const k = farK(at, 40);
+          if (k < 0.05) return;
+          const f = (beast ? 320 : 175) / Math.sqrt(Math.max(0.4, size));
+          tonesAt('creatures', beast ? [[f, 0.75, 0.05, 'sawtooth', 0.35], [f * 0.66, 0.65, 0.03, 'sawtooth', 0.4, 0.05]] : [[f, 0.5, 0.045, 'sawtooth', 0.6]], k);
+          if (!beast) burst('creatures', { type: 'lowpass', f0: 650, f1: 250, dur: 0.45, vol: 0.03 * k, attack: 0.05 });
+          tonesAt('effects', [[62, 0.26, 0.06, 'sine', 0.6, 0.38]], k);
+          burst('effects', { type: 'lowpass', f0: 420, dur: 0.2, vol: 0.04 * k, delay: 0.38 });
+        },
+        roar(at, size = 1) {
+          if (!ready()) return;
+          const k = farK(at, 60);
+          burst('creatures', { type: 'bandpass', f0: 420 / size, f1: 260 / size, q: 0.8, dur: 1.1, vol: 0.09 * k, attack: 0.12 });
+          tonesAt('creatures', [[82 / size, 1.1, 0.07, 'sawtooth', 0.72], [124 / size, 0.95, 0.04, 'sawtooth', 0.7, 0.04]], k);
+        },
+        ui(kind) {
+          if (!ready()) return;
+          if (kind === 'open') { burst('effects', { type: 'bandpass', f0: 1700, f1: 850, q: 0.7, dur: 0.13, vol: 0.026, attack: 0.03 }); tonesAt('effects', [[560, 0.07, 0.012, 'sine']]); }
+          else if (kind === 'close') burst('effects', { type: 'bandpass', f0: 850, f1: 1700, q: 0.7, dur: 0.1, vol: 0.022, attack: 0.02 });
+          else if (kind === 'tab') { tonesAt('effects', [[1150, 0.035, 0.018, 'triangle']]); burst('effects', { type: 'highpass', f0: 4200, dur: 0.02, vol: 0.01 }); }
+          else if (kind === 'tick') tonesAt('effects', [[1650, 0.03, 0.011, 'sine']]);
+          else if (kind === 'deny') tonesAt('effects', [[230, 0.09, 0.025, 'square', 0.9], [185, 0.13, 0.025, 'square', 0.9, 0.1]]);
+          else if (kind === 'pick') { burst('effects', { type: 'lowpass', f0: 950, dur: 0.1, vol: 0.03 }); tonesAt('effects', [[720, 0.06, 0.022, 'triangle', 1.2]]); }
+        },
+        loot(tier) {
+          if (!ready() || tier < 3) return;
+          const notes = tier >= 4 ? [784, 988, 1175, 1568, 1976, 2349] : [880, 1109, 1319, 1760], t0 = ctx.currentTime;
+          notes.forEach((f, k) => { tone('effects', f, t0 + k * 0.07, 0.55, 0.026, 'sine'); tone('effects', f * 2, t0 + k * 0.07, 0.25, 0.008, 'sine'); });
+          burst('effects', { type: 'highpass', f0: 6000, dur: 0.6, vol: 0.012, attack: 0.2 });
+          if (tier >= 4) tonesAt('effects', [[196, 1.6, 0.05, 'triangle'], [294, 1.4, 0.03, 'sine', 1, 0.05]]);
+        },
+        // time stops: a low thud, the air sucked out, a high ring that hangs; and goes again: a rush back in
+        freeze() {
+          if (!ready()) return;
+          tonesAt('effects', [[58, 1.2, 0.13, 'sine', 0.75], [1760, 1.8, 0.016, 'sine', 1, 0.05], [2637, 1.2, 0.009, 'sine', 1, 0.07]]);
+          burst('effects', { type: 'lowpass', f0: 2400, f1: 180, dur: 0.6, vol: 0.06, attack: 0.01 });
+          freezeGain = 0.3;
+        },
+        unfreeze() {
+          freezeGain = 1;
+          if (!ready()) return;
+          burst('effects', { type: 'bandpass', f0: 260, f1: 2600, q: 1, dur: 0.32, vol: 0.05, attack: 0.26 });
+        },
+        execute(at) {
+          if (!ready()) return;
+          tonesAt('effects', [[46, 0.6, 0.13, 'sine', 0.6], [1250, 0.4, 0.03, 'square', 0.9, 0.02]]);
+          burst('effects', { type: 'lowpass', f0: 2200, f1: 200, dur: 0.32, vol: 0.08 });
+        },
+        boom(v = 1) {
+          if (!ready()) return;
+          tonesAt('music', [[48, 1.8, 0.16, 'sine', 0.7], [96, 0.6, 0.04, 'triangle', 0.6]], v);
+          burst('music', { type: 'lowpass', f0: 700, f1: 110, dur: 1.4, vol: 0.1 * v, attack: 0.01 });
+        },
+        // the intro's drone: low strings, a slow pulse in their colour
+        drone(on) {
+          if (!ready()) return;
+          if (on && !amb.drone) {
+            const g = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 340; lp.Q.value = 0.8;
+            g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.07, ctx.currentTime + 4);
+            lp.connect(g); g.connect(bus.music);
+            const os = [];
+            for (const [f, type, v] of [[41.2, 'sawtooth', 0.6], [41.5, 'sawtooth', 0.6], [61.7, 'sawtooth', 0.35], [82.4, 'triangle', 0.3], [98, 'sine', 0.12]]) {
+              const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = f; og.gain.value = v; o.connect(og); og.connect(lp); o.start(); os.push(o);
+            }
+            const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.12; lg.gain.value = 160; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(); os.push(lfo);
+            amb.drone = { g, os };
+          } else if (!on && amb.drone) {
+            const d = amb.drone; amb.drone = null;
+            d.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.8);
+            setTimeout(() => { for (const o of d.os) try { o.stop(); } catch (e) { /* stopped */ } }, 4000);
+          }
+        },
+        hush(on) { hushed = !!on; },
+        setBeds(levels) { if (amb) Object.assign(amb.levels, levels); },
+        bedLevels() { return amb ? Object.assign({}, amb.levels) : null; },
+        // the narrator: a clip (base64 Ogg Opus) decoded once and kept; the music lower while he speaks
+        clips: new Map(),
+        async clip(id) {
+          if (!ctx || !window.VOICE41 || !VOICE41[id]) return null;
+          if (this.clips.has(id)) return this.clips.get(id);
+          const bin = atob(VOICE41[id]), bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const buf = await new Promise((res, rej) => ctx.decodeAudioData(bytes.buffer, res, rej)).catch(() => null);
+          this.clips.set(id, buf);
+          return buf;
+        },
+        speakClip(buf, onEnd) {
+          if (!ready() || !buf) { if (onEnd) onEnd(); return null; }
+          const src = ctx.createBufferSource(), g = ctx.createGain();
+          src.buffer = buf; g.gain.value = 1.1; src.connect(g); g.connect(bus.voice);
+          duck = 0.45;
+          src.onended = () => { duck = 1; if (onEnd) onEnd(); };
+          src.start();
+          return src;
+        },
+        get ctx() { return ctx; },
       };
     })();
+    sound41 = sound;
+    // (round 41) a page's tab, a button in a card: a soft tick
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button');
+      if (!b || b.closest('#touch') || b.classList.contains('rail-btn') || b.id === 'finish-btn') return;
+      uiSound(b.closest('.tabs') ? 'tab' : 'tick');
+    }, true);
     // Settings → Sound: the on switch and a slider per group.
     const sndOn = $('snd-on');
     const volumeInputs = {};
@@ -9616,7 +10288,7 @@ varying vec3 vDetailPos;
     ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
     $('pp-back').addEventListener('click', () => { closePathPick(); if (!pathLook) openPanel('wardrobe'); });
     // (round 29) foes to fight, a full bar, a staggered target
-    $('lab29-foes').addEventListener('click', (e) => { e.currentTarget.blur(); const n = spawnFoes(3); if (narrow()) openPanel(null); toast(n.length ? `Lab: ${n.length} ${n[0]}s at your level, coming for you. Hit hard when they are low: they stagger, and F finishes them.` : 'Lab: no room for them here.'); });
+    $('lab29-foes').addEventListener('click', (e) => { e.currentTarget.blur(); const n = spawnFoes(3); if (narrow()) openPanel(null); toast(n.length ? `Lab: ${n.length} ${n[0]}s at your level, coming for you. Hit hard when they are low: they stagger, and F executes them.` : 'Lab: no room for them here.'); });
     $('lab29-fill').addEventListener('click', (e) => { e.currentTarget.blur(); const K = playerCombat.resSpec(); if (!K) { toast('Lab: choose a path first.'); return; } playerCombat.res = CD.resource.max; toast(`Lab: your ${K.name} is full.`); });
     $('lab29-stagger').addEventListener('click', (e) => {
       e.currentTarget.blur();
@@ -9624,8 +10296,13 @@ varying vec3 vDetailPos;
       if (!t) { toast('Lab: pick a foe first (not a boss): Foes to fight, then Tab.'); return; }
       t.health = Math.max(1, t.maxHealth * 0.2); t.staggerUntil = cw.time + 8; cw.stun(t, 8);
       if (narrow()) openPanel(null);
-      toast('Lab: your target reels for 8 seconds. F (or the Finish button) ends it.');
+      toast('Lab: your target reels for 8 seconds. F (or the Execute button) ends it.');
     });
+    // (round 41) the intro, the teach moments, the narrator, an unlock as a new character sees it
+    $('lab41-intro').addEventListener('click', (e) => { e.currentTarget.blur(); openPanel(null); playIntro(() => {}, true); });
+    $('lab41-teach').addEventListener('click', (e) => { e.currentTarget.blur(); teachOn = !teachOn; e.currentTarget.textContent = `Teach moments: ${teachOn ? 'on' : 'off'}`; if (teachOn) for (const f of [...story.flags]) if (f.startsWith('teach:')) story.flags.delete(f); toast(teachOn ? 'Lab: teach moments on (and forgotten: they show again).' : 'Lab: teach moments off.'); });
+    $('lab41-narr').addEventListener('click', (e) => { e.currentTarget.blur(); narrOn = true; narrAt = -1e9; narrBusy = false; const keys = Object.keys(CD.narrator.keys); const k = keys[Math.floor(Math.random() * keys.length)]; story.flags.delete('narr:' + k); narrate(k); });
+    $('lab41-unlock').addEventListener('click', (e) => { e.currentTarget.blur(); openPanel(null); teachOn = true; story.flags.delete('teach:unlock_build'); const u = UNLOCKS.find((x) => x.id === 'build'); if (u && !inventory.count('builders_hammer')) inventory.add('builders_hammer', 1); afterInventory(); unlockQueue.push(u); showUnlock(); });
     // (round 31) the traders' badges, a passive herd, building, cooking, homes and falling
     $('lab31-town').addEventListener('click', (e) => {
       e.currentTarget.blur();
@@ -10296,10 +10973,13 @@ varying vec3 vDetailPos;
         openingNext = true;                   // (no Controls page over the opening's words)
         closeMenu();
         openingNext = false;
-        startDisaster();
-        saves.write(activeSlot, gameSnapshot());
-        saves.setLast(activeSlot);
-        toast(`${name} the ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+        const go = () => {
+          startDisaster();
+          saves.write(activeSlot, gameSnapshot());
+          saves.setLast(activeSlot);
+          toast(`${name} the ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
+        };
+        if (introOn) playIntro(go); else go();          // (round 41: the narrated intro first)
         return;
       }
       teleport(O ? O.start : S.PLAYER_START, O ? O.yaw : Math.PI);
@@ -10365,10 +11045,12 @@ varying vec3 vDetailPos;
     window.addEventListener('keydown', (e) => {
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (mode === 'intro') { if (['Escape', 'Enter', 'Space', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); skipIntro(); } return; }     // (round 41)
       if (mode !== 'play') {             // main menu / character creation: only Esc does anything
         if (e.code === 'Escape') { if (mode === 'create') backFromCreation(); else if (activeSlot) closeMenu(); }
         return;
       }
+      if (teach) { teachKey(e); return; }  // (round 41: time stands still: only what the card asks for)
       if (GAME_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
       if (buildKey(e.code)) { if (e.code === 'Enter' || e.code === 'Tab') e.preventDefault(); return; }       // (round 16: the hammer is out)
@@ -10463,12 +11145,14 @@ varying vec3 vDetailPos;
         return;
       }
       if (e.pointerType === 'mouse') {
+        if (teach && e.button !== 2) return;                    // (round 41: time stands still)
         if (document.pointerLockElement === canvas) {
           if (e.button === 2 && !building) doParry();           // (round 39: a right click parries)
           if (e.button === 0 && building) buildHere();          // (round 16: with the hammer out, a click builds)
           else if (e.button === 0 && !pickAt(app.clientWidth / 2, app.clientHeight / 2)) { /* nothing under the dot */ }
           return;
         }
+        if (e.button === 2 && teach) { doParry(); return; }
         if (e.button === 0 && !building) pickAt(x, y);
         prompt.hidden = true;
         try {
@@ -10524,7 +11208,7 @@ varying vec3 vDetailPos;
       pointers.delete(e.pointerId);
       // A short tap that didn't drag selects whatever is under the finger.
       if (p.role === 'look' && p.startT !== undefined && e.type === 'pointerup' &&
-        performance.now() - p.startT < 300 && Math.hypot(p.x - p.startX, p.y - p.startY) < 14) {
+        performance.now() - p.startT < 300 && Math.hypot(p.x - p.startX, p.y - p.startY) < 14 && !teach) {
         pickAt(p.startX, p.startY);
       }
       if (p.role === 'stick') {
@@ -10546,6 +11230,8 @@ varying vec3 vDetailPos;
     for (const btn of touchEl.querySelectorAll('.tbtn')) {
       const action = btn.dataset.action;
       const press = (down) => {
+        // (round 41: while time stands still only the button the card asks for: PARRY, or DASH / JUMP to get out)
+        if (teach && down && !((teach.wait === 'parry' && action === 'parry') || (teach.wait === 'move' && (action === 'dash' || action === 'jump')))) return;
         btn.classList.toggle('down', down);
         if (action === 'jump') { input.touchJump = down; if (down) input.jumpQueued = true; }
         if (action === 'dash' && down) input.dashQueued = true;
@@ -10582,6 +11268,14 @@ varying vec3 vDetailPos;
       // (round 21: four abilities: X, RT, d-pad left, d-pad right)
       const jump = pressed(0), dash = pressed(1), back = pressed(8), special = pressed(2), cycle = pressed(3), special2 = pressed(7);
       const parry = pressed(5);                                                 // (round 39: RB parries; L3 still sprints)
+      if (teach) {                                                               // (round 41: time stands still)
+        if (parry && !input.padParry) doParry();
+        if (jump && !input.padJump) input.jumpQueued = true;
+        if (dash && !input.padDash) input.dashQueued = true;
+        if (teach && teach.wait === 'ok' && (jump || pressed(9)) && !input.padJump) endTeach();
+        input.padParry = parry; input.padJump = jump; input.padDash = dash;
+        return;
+      }
       if (parry && !input.padParry) doParry();
       input.padParry = parry;
       const special3 = pressed(14), special4 = pressed(15);
@@ -10693,7 +11387,7 @@ varying vec3 vDetailPos;
     // far off, and drops when you are hit; a Mage's Arcana fills as you hit, most from crits. Abilities spend it (the
     // first is free and fills it). Weight (CD.weight): every hit you land stops the world for a blink, a crit or an
     // ability's hit longer and kicks the view, and throws an ordinary foe back. A weakened foe hit hard staggers: it
-    // reels and glows, and F (or the Finish button) ends it: a Warrior leaps in for one blow, a Ranger slows the world
+    // reels and glows, and F (or the Execute button) ends it. a Warrior leaps in for one blow, a Ranger slows the world
     // for one heavy shot, a Mage freezes it and shatters it; you get health and a good part of your bar back.
     const resBar = $('res-bar'), resFill = $('res-fill'), resText = $('res-text');
     let resShown = '', hitStop = 0, slowMo = 0;
@@ -10721,7 +11415,13 @@ varying vec3 vDetailPos;
       g.translate(32, 32); g.rotate(Math.PI / 4);
       g.fillStyle = '#2a0c06'; g.strokeStyle = '#ffb04a'; g.lineWidth = 5;
       g.fillRect(-17, -17, 34, 34); g.strokeRect(-17, -17, 34, 34);
-      g.rotate(-Math.PI / 4); g.fillStyle = '#ffe7c4'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('F', 0, 1);
+      // (round 41: the headsman's axe, as on the Execute button)
+      g.rotate(-Math.PI / 4); g.scale(0.95, 0.95); g.rotate(32 * Math.PI / 180); g.translate(-16, -16);
+      g.fillStyle = '#ffbf5a';
+      g.fillRect(15, 4, 2.2, 26);
+      g.fill(new Path2D('M17.2 7.2 C20 7.4 23 5.6 25.2 2.4 C29.6 6.8 30.6 15.6 27.4 22.2 C25.6 19.2 22.2 17.4 17.2 17.2 Z'));
+      g.fill(new Path2D('M15 6 L12.6 7.6 L12.6 11.4 L15 12.4 Z'));
+      g.fillStyle = '#fff4dc'; g.fill(new Path2D('M25.2 2.4 C29.6 6.8 30.6 15.6 27.4 22.2 C28.4 15.2 27.8 8.6 25.2 2.4 Z'));
       const tex = new THREE.CanvasTexture(cv);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
       sp.scale.set(0.7, 0.7, 1); sp.visible = false; sp.renderOrder = 10;
@@ -10835,7 +11535,7 @@ varying vec3 vDetailPos;
         targetFrame.title = t.isDummy ? t.name : `${t.name}: ${label}, ${Math.ceil(t.health)} / ${t.maxHealth}`;
         targetFill.style.width = Math.max(0, t.health / t.maxHealth * 100) + '%';
         targetText.textContent = t.isDummy ? 'Never falls' : `${Math.ceil(t.health)} / ${t.maxHealth}`;
-        targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: finish it (F)' : (t.stunLeft > 0 ? 'Stunned' : '');
+        targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: execute it (F)' : (t.stunLeft > 0 ? 'Stunned' : '');
       }
       const st = arena.status();
       let html = trial ? trialBanner() : task ? taskBanner() : '';       // (round 36: the Rift Trial; a defend, hold, chase or rescue)
@@ -11665,6 +12365,7 @@ varying vec3 vDetailPos;
     }
     // (round 38) the gates' rifts turn while you are near
     function updateGateRifts(dt) {
+      for (const g of gateParts) g.userData.rift.visible = !intro;          // (round 41: no rift in a town before the intro shows one)
       if (trialLook) return;
       for (const g of gateParts) if (Math.hypot(g.position.x - player.position.x, g.position.z - player.position.z) < 90) g.userData.rift.userData.tick(dt);
     }
@@ -12521,6 +13222,29 @@ varying vec3 vDetailPos;
           look: scarLooks.has(s.id) ? scarLooks.get(s.id).userData.state : null, guards: (scarGuards.get(s.id) || []).filter((c) => !c.dead).length, x: s.pos[0], z: s.pos[2] })),
         scarOpen40: (id) => { scarForce.add(id); scarClock = 0; return true; },
         scarGuardsKill40: (id) => { const gs = scarGuards.get(id) || []; for (const c of gs) if (!c.dead) cw.kill(c, playerCombat); handleCombatEvents(); scarClock = 0; return gs.length; },
+        // round 41: teach moments (on: `teach41`; what is up now; end it), the intro (on for a new game: `intro41`; play
+        // it; where it is; jump to a beat, held for a picture), the narrator (on: `narr41`; a line now), the sound beds
+        teach41: (on) => { teachOn = !!on; return teachOn; },
+        teachNow41: () => teach ? { id: teach.id, wait: teach.wait, holes: teachHoles().map((h) => [Math.round(h.x), Math.round(h.y), Math.round(h.rx), Math.round(h.ry)]),
+          card: teach.card ? teach.card.id : (teachCard.hidden ? null : 'teach-card'), title: teach.card ? $('unlock-title').textContent : $('teach-title').textContent,
+          text: teach.card ? $('unlock-text').textContent : $('teach-text').textContent, how: $('teach-how').textContent, grey: !teachWrap.hidden, frozen: true, time: +cw.time.toFixed(2), queue: teachQueue.length } : null,
+        teachEnd41: () => { endTeach(); return true; },
+        teachForget41: () => { for (const f of [...story.flags]) if (f.startsWith('teach:') || f.startsWith('narr:')) story.flags.delete(f); return true; },
+        intro41: (on) => { introOn = !!on; return introOn; },
+        introPlay41: () => { playIntro(() => {}, true); return true; },
+        introNow41: () => intro ? { i: intro.i, t: +intro.t.toFixed(2), dur: +intro.dur.toFixed(2), ready: intro.ready, title: intro.title, beats: INTRO.beats.length,
+          line: $('intro-line').classList.contains('on') ? $('intro-line').textContent : '', black: +getComputedStyle($('intro-black')).opacity, filter: canvas.style.filter,
+          clips: Object.values(intro.clips).filter(Boolean).length, logo: $('intro-title').classList.contains('on'), mode } : { mode, on: introOn },
+        introAt41: (i, k = 0.5, hold = true) => { if (!intro) return false; intro.ready = true; introBeat(i); intro.t = k * intro.dur; intro.spoke = true; intro.hold = hold;
+          $('intro-black').style.opacity = '0'; const b = INTRO.beats[i]; $('intro-line').textContent = b ? introText(b) : ''; $('intro-line').classList.add('on'); return true; },
+        introSkip41: () => { skipIntro(); return mode; },
+        bossDbg41: () => { const sp = worldBosses.at(DIS.boss); if (!sp || !sp.fight) return null; const f = sp.fight, c = f.boss; return { mood: f.mood, move: f.move && f.move.kind, d: +Math.hypot(c.ch.position.x - player.position.x, c.ch.position.z - player.position.z).toFixed(1), state: c.state, target: c.target === playerCombat, incoming: incoming().length, bf: !!c.bossFight, same: f.boss === c }; },
+        introPeople41: () => [...areaPeople].filter(([k]) => k.startsWith('event_o41_')).map(([k, a]) => ({ id: k, at: [a.ch.position.x, a.ch.position.y, a.ch.position.z].map((v) => +v.toFixed(1)), vis: !!a.vis, shown: !!(a.vis && a.vis.root.visible), root: a.vis ? [a.vis.root.position.x, a.vis.root.position.y, a.vis.root.position.z].map((v) => +v.toFixed(1)) : null })),
+        narr41: (on) => { narrOn = !!on; return narrOn; },
+        narrate41: (key) => { narrAt = -1e9; narrBusy = false; if (key && CD.narrator.keys[key]) story.flags.delete('narr:' + key); const ok = narrate(key || 'level_up'); return { ok, text: narrEl.textContent, shown: !narrEl.hidden }; },
+        voice41: async (id) => { sound.start(); const b = await sound.clip(id || 'i1'); return b ? { secs: +b.duration.toFixed(2), rate: b.sampleRate } : null; },
+        beds41: () => sound.bedLevels(),
+        sounds41: () => { const n = []; for (const k of ['step', 'land', 'jump', 'swing', 'bowstring', 'cast', 'crunch', 'yelp', 'die', 'roar', 'loot', 'freeze', 'unfreeze', 'execute', 'boom']) { try { sound[k](k === 'loot' ? 4 : undefined); n.push(k); } catch (e) { n.push(k + ': ' + e.message); } } for (const u of ['open', 'close', 'tab', 'tick', 'deny', 'pick']) sound.ui(u); for (const g of ['grass', 'stone', 'wood', 'sand', 'water', 'snow', 'hoof']) sound.step(g); return n; },
         towns40: () => TOWNS40.map((t) => ({ id: t.id, area: t.area, state: townState(t), look: townLooks.has(t.id) ? townLooks.get(t.id).userData.state : null, parts: townLooks.has(t.id) ? townLooks.get(t.id).children.length : 0,
           d: Math.round(Math.hypot(t.pos[0] - player.position.x, t.pos[1] - player.position.z)), x: t.pos[0], z: t.pos[1] })).sort((a, b) => a.d - b.d).slice(0, 4),
         chapter40: (area, on = true) => { if (on) story.flags.add('chapter:' + area); else story.flags.delete('chapter:' + area); townClock = 0; return true; },
@@ -12616,7 +13340,7 @@ varying vec3 vDetailPos;
       // (round 25) no more frames than the power setting asks for: a frame that comes too soon is skipped (3 ms of
       // slack, so 30 a second on a 60 Hz screen is every other one, not now and then two in a row)
       // (behind the menu, or with the world map over the view, 30 frames are plenty, whatever the setting)
-      const cap = mode !== 'play' || !wmEl.hidden ? Math.min(POWER[power].fps || 60, 30) : POWER[power].fps;
+      const cap = (mode !== 'play' && mode !== 'intro') || !wmEl.hidden ? Math.min(POWER[power].fps || 60, 30) : POWER[power].fps;
       if (cap && now - lastDrawn < 1000 / cap - 3) return;
       lastDrawn = now;
       travelWatch(now);
@@ -12640,7 +13364,9 @@ varying vec3 vDetailPos;
       // The world only moves while you play (the main menu and character creation pause it).
       const playing = mode === 'play' && !travelling;      // (a loading screen stops the world too)
       // (round 29: a hit's weight stops the world for a blink; a Ranger's finisher slows it)
-      const timeScale = hitStop > 0 ? 0.05 : slowMo > 0 ? 0.35 : 1;
+      // (round 41: a teach moment stops it: no steps, nothing moves but the camera and the stars)
+      const timeScale = teach ? 0 : hitStop > 0 ? 0.05 : slowMo > 0 ? 0.35 : 1;
+      const fdt = teach ? 0 : dt;
       hitStop = Math.max(0, hitStop - dt); slowMo = Math.max(0, slowMo - dt);
       gameDt = dt * timeScale;
       accumulator = playing ? accumulator + dt * timeScale : 0;
@@ -12701,15 +13427,16 @@ varying vec3 vDetailPos;
       });
       guard('creatures', () => updateCreatures(alpha));
       guard('shots', updateProjectiles);
-      guard('effects', () => updateEffects(dt));
-      guard('warnings', () => updateTelegraphs(dt));
+      guard('effects', () => updateEffects(fdt));
+      guard('warnings', () => updateTelegraphs(fdt));
       guard('mood', () => updateMood(dt));                  // (round 40: the world's look, the rifts, the towns, the disaster)
-      guard('scars', () => updateScars(dt));
-      guard('towns', () => updateTowns(dt));
-      guard('disaster', () => updateDisaster(dt));
+      guard('scars', () => updateScars(fdt));
+      guard('towns', () => updateTowns(fdt));
+      guard('disaster', () => updateDisaster(fdt));
       guard('auras', () => updateAuras());
-      guard('boss moves', () => updateLooks38(dt));
-      guard('parry', () => updateParry38(dt));
+      guard('boss moves', () => updateLooks38(fdt));
+      guard('parry', () => updateParry38(fdt));
+      guard('sound 41', () => updateSound41(dt));          // (round 41: steps, the beds)
       guard('falls', () => updateFall());
       player.speedScale = inventory.speedMultiplier(cw.time) * statSpeed * (ride.on && ride.vis ? ride.vis.speed : 1) *     // Swiftwind Brew, Agility, a mount
         (playerCombat.snareUntil > cw.time ? playerCombat.snareSlow : 1);                                                   // (round 38: held by a boss's net)
@@ -12719,7 +13446,8 @@ varying vec3 vDetailPos;
       const cam = rig.update(dt, world);
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(rig.pivot.x, rig.pivot.y, rig.pivot.z);
-      if (shake > 0) {     // the ground shakes when Old Greyhorn stomps near you
+      if (intro) guard('intro', () => updateIntro(dt));     // (round 41: the intro holds the camera)
+      if (shake > 0 && !intro) {     // the ground shakes when Old Greyhorn stomps near you
         camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
         shake = Math.max(0, shake - dt * 0.9);
       }
@@ -12727,9 +13455,9 @@ varying vec3 vDetailPos;
       const t = now / 1000;
       wind.time.value = t;
       guard('plants', () => updateLod(t));
-      guard('air', () => { updateMotes(dt, t); updateFlies(t); updateClouds(t); });
-      guard('loot', () => updatePickupVisuals(dt, t));
-      for (const f of SAFE_UPDATES) guard(f.name, () => f(dt, t));
+      guard('air', () => { updateMotes(fdt, t); updateFlies(t); updateClouds(t); });
+      guard('loot', () => updatePickupVisuals(fdt, t));
+      for (const f of SAFE_UPDATES) guard(f.name, () => f(fdt, t));
       if (mode === 'play' && !den.active) guard('map', () => updateAtlas(dt));
       guard('pick-up button', () => updateReach(dt));
       if (mode === 'play') guard('gathering and building', () => { updateGathering(dt); updateNodeVisuals(dt, t); updatePieceVisuals(dt); updateBuild(); });
@@ -12750,7 +13478,8 @@ varying vec3 vDetailPos;
       guard('fight hud', updateCombatHud);
       guard('potions', updateBuffs);
       guard('name plates', updatePlates);
-      guard('numbers', () => updateFloats(dt));
+      guard('numbers', () => updateFloats(fdt));
+      guard('teach', () => updateTeach(dt));                // (round 41: the holes follow what they show)
       guard('track mark', updateTrackMark);
       if (!wmEl.hidden && (wmTimer -= dt) < 0) { wmTimer = 0.5; guard('world map', drawWorldMap); }
       if (firstFrame) { firstFrame = false; $('loading').classList.add('gone'); setTimeout(() => { $('loading').hidden = true; }, 650); }
