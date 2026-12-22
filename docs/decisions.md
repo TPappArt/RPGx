@@ -6,6 +6,15 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-22 — The owner's Wakelanders board is the look; you strike yourself; quests end in something (round 42)
+- **Why:** owner (2026-12-22): "Build a better looking world and characters ... make the questlines more interactive ... fix
+  the combat loop too"; their Pinterest board: "look how i like my design", "fix the ui to look more fresh".
+- **Decided:** chunky layered low-poly people, wide weighty movement, navy and gold UI with painted icons (our own shapes in
+  that manner, no copies). Your own strikes on top of the automatic swings, a guard to break, a free guard breaker from level
+  1, at most two of a crowd swinging at once. Clues, named leaders, bargaining, pay by runner.
+- **Alternatives:** turning automatic swings off (kept: an earlier decision of the owner's; doing nothing still works, only
+  slower); downloaded models (kept to our own: one style, small page, all ten bodies).
+
 ## 2026-12-19 — The intro waits under black for its shots, the narrator speaks plainly, the shots are close (round 41b)
 - **Why:** owner (2026-12-19): "the trailer, load the assets faster and and fade from black slower so the loading is not
   visible. also the voice is a biy forced. Use mostly closeups of the scenes".

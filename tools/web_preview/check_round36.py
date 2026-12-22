@@ -122,7 +122,7 @@ async def task_checks(page, mode):
     # hold
     await R("window.__rpgx.takeTask('mapmakers_errands_1')")
     t = await until(page, "window.__rpgx.taskState()", 6)
-    await R(f"window.__rpgx.teleport({t['x']} + 1, {t['z']} + 1, 0)"); await page.wait_for_timeout(2600)
+    await R(f"window.__rpgx.teleport({t['x']} + 1, {t['z']} + 1, 0)"); await until(page, "(() => { const t = window.__rpgx.taskState(); return t && t.held >= 0.9; })()", 12)
     t1 = await R("window.__rpgx.taskState()")
     await R(f"window.__rpgx.teleport({t['x']} + 14, {t['z']}, 0)"); await page.wait_for_timeout(1200)
     t2 = await R("window.__rpgx.taskState()")

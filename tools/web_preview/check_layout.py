@@ -40,6 +40,9 @@ async def start(b, args, path='melee'):
 async def audit(page, name, mode, shot=True):
     o = await page.evaluate("window.__rpgx.overlaps()")
     bad = o['overlaps'] + ['OFF ' + x for x in o['offscreen']]
+    for _ in range(2):                                        # (round 42: the page moves its pop-ups four times a second of its own time; drawn by the processor it is slow: only what stays counts)
+        if not bad: break
+        await page.wait_for_timeout(1100); o = await page.evaluate("window.__rpgx.overlaps()"); bad = o['overlaps'] + ['OFF ' + x for x in o['offscreen']]
     print(('PASS ' if not bad else 'FAIL ') + f"{mode} {name}: " + ('; '.join(bad) if bad else f"{o['n']} pieces, no overlaps"), flush=True)
     if bad: fails.append(f"{mode} {name}")
     if shot: await page.screenshot(path=str(OUT / f'{mode}_{name}.png'))

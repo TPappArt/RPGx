@@ -1784,9 +1784,10 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 /* what you are doing */
 .quest-tracker .qhead { border: 2px solid #0a0e1d; border-radius: 10px; font-size: 16px; background: linear-gradient(180deg, #3e4c7f, #283258); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 2px 0 #0a0e1d; }
 .quest-tracker .q b { font-size: 17px; color: #ffe7a8; text-shadow: 0 2px 0 #0a0e1d, 0 0 6px rgba(10, 14, 29, 0.9); } .quest-tracker .q { text-shadow: 0 1px 0 #0a0e1d, 0 0 5px rgba(10, 14, 29, 0.95); }
-#toast, #app.touch #toast { width: max-content; border: 2px solid #0a0e1d; border-image: none; border-radius: 999px; padding: 7px 20px; font-size: 14px; background: linear-gradient(180deg, rgba(52, 64, 109, 0.96), rgba(28, 36, 68, 0.96));
+#toast, #app.touch #toast { width: max-content; border: 2px solid #0a0e1d; border-image: none; border-radius: 999px; padding: 4px 20px; font-size: 13.5px; line-height: 1.22; background: linear-gradient(180deg, rgba(52, 64, 109, 0.96), rgba(28, 36, 68, 0.96));
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 0 0 2px rgba(242, 181, 71, 0.8), 0 5px 12px rgba(4, 7, 18, 0.4); }
 #app.touch #toast { padding: 5px 14px; font-size: 12.5px; }
+@media (min-width: 561px) { #app:not(.touch) #toast { bottom: calc(var(--foot, 150px) + 16px); max-width: min(660px, calc(100% - 2 * var(--edge))); } }
 .dialog-head b { font-size: 24px; } .dialog-head small { color: #ffd98a; } .dialog-face { border: 4px solid #f2b547; box-shadow: 0 0 0 2px #0a0e1d, 0 4px 12px rgba(4, 7, 18, 0.5); }
 .quest-banner b, .levelup b { letter-spacing: 0.01em; font-size: clamp(28px, 5.6vmin, 56px); }
 .slot-who b { font-size: 23px; } .zone-banner b { font-size: 20px; }
@@ -1799,8 +1800,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .tbtn.jump { background: linear-gradient(180deg, rgba(134, 214, 96, 0.88), rgba(52, 124, 44, 0.88)); }
 .tbtn.down, .tbtn.parry.down { transform: translateY(2px) scale(0.96); filter: brightness(1.25); border-color: #0a0e1d; color: #fff; }
 .tbtn .bico { display: block; width: 74%; height: 74%; margin: 0 auto -8%; pointer-events: none; } .tbtn .bico .ico { width: 100%; height: 100%; display: block; } .tbtn .blab { display: block; pointer-events: none; }
-.tbtn.target { right: calc(var(--r) * 0.4); bottom: calc(var(--r) * 4.2); width: calc(var(--r) * 1.88); height: calc(var(--r) * 1.88); font-size: calc(var(--r) * 0.29); letter-spacing: 0.04em; }
-.tbtn.parry { right: calc(var(--r) * 2.42); bottom: calc(var(--r) * 4.3); width: calc(var(--r) * 1.6); height: calc(var(--r) * 1.6); font-size: calc(var(--r) * 0.26); letter-spacing: 0.04em; }
+.tbtn.target { right: calc(var(--r) * 0.5); bottom: calc(var(--r) * 4.2); width: calc(var(--r) * 1.88); height: calc(var(--r) * 1.88); font-size: calc(var(--r) * 0.29); letter-spacing: 0.04em; }
+.tbtn.parry { right: calc(var(--r) * 2.52); bottom: calc(var(--r) * 4.3); width: calc(var(--r) * 1.6); height: calc(var(--r) * 1.6); font-size: calc(var(--r) * 0.26); letter-spacing: 0.04em; }
 .t-abil .tbtn { border-radius: 22%; } .t-abil .tbtn.locked { background: rgba(16, 21, 43, 0.6); box-shadow: 0 0 0 2px rgba(136, 164, 232, 0.35); }
 .t-abil .tbtn .t-ico .ico { border-radius: 7px; }
 .stick-base { border: 3px solid rgba(255, 225, 150, 0.6) !important; background: rgba(12, 16, 33, 0.32); } .stick-knob { background: linear-gradient(180deg, rgba(255, 236, 180, 0.85), rgba(240, 176, 66, 0.85)); box-shadow: 0 0 0 3px rgba(10, 14, 29, 0.6); }
@@ -1810,6 +1811,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .teach-card, .unlock { border: 4px solid transparent; border-radius: 16px; background: linear-gradient(180deg, rgba(52, 64, 109, 0.98), rgba(17, 23, 45, 0.98)) padding-box, linear-gradient(180deg, #ffeaa6, #f2b547 32%, #b86f22 66%, #7b4516) border-box; box-shadow: 0 0 0 2px #0a0e1d, 0 12px 28px rgba(4, 7, 18, 0.6); }
 .teach-card b, .unlock b { font-weight: 700; letter-spacing: 0.01em; }
 #prompt { border-radius: 999px; }
+#app.touch #finish-btn { bottom: calc(var(--r) * 4.4); right: calc(var(--r) * 4.35); }          /* (left of PARRY, clear of the thicker bars) */
+@media (max-width: 560px) { .zone-banner { top: calc(var(--mm) + 114px); } }
 /* a small upright phone: the smaller windows keep their room */
 @media (max-height: 520px) { .card { padding: 9px 11px; } .card h2 { font-size: 18px; } .mm-place { font-size: 14px; } .rail-btn .rk { display: none; } .dialog-head b { font-size: 19px; } .btn.primary { font-size: 16px; } .vitals .bar.hp { height: 17px; } .quest-tracker .q b { font-size: 14px; } .quest-tracker .qhead { font-size: 13px; } .me-text b { font-size: 17px; } }
 </style>

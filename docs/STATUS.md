@@ -469,6 +469,16 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 42 (2026-12-22): a better looking world and people, the fight in your hands, livelier quests, a new UI
+- **People:** `dress.js` puts cowls, plates, belts, straps, strips, coats, bracers, boots and closed fists on all ten bodies;
+  a painted finish on people and beasts. Reference: the owner's Pinterest board "Wakelanders" (session note).
+- **Movement:** wide stances, wind-up and follow-through, springs, heavier steps, townspeople's idle poses (`anim.js`).
+- **World:** colour grade, grass and flowers round you, living water, dressed houses.
+- **Fight:** you strike (click, ATTACK, RT), three make a combo; foes have a guard to break; a guard breaker from level 1.
+- **Quests:** clues at 9 places, 69 named leaders, bargaining, "Send word, get paid here", lights that lead the way.
+- **UI:** navy and gold, painted icons, colour-coded touch buttons, Grenze for titles.
+- Data: `content/r42.js` (`combo`, `guard`, `breakers`, `deals`). Tests: `tests/round42.js`, `check_round42.py`.
+
 ## Round 41b (2026-12-19): the intro: nothing loading in sight, a calmer voice, close-ups
 Owner (2026-12-19): "the trailer, load the assets faster and and fade from black slower so the loading is not visible. also
 the voice is a biy forced. Use mostly closeups of the scenes".
@@ -627,7 +637,7 @@ the same time".
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
   `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
-  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`; then
+  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`; then
   `art/make_voice41.py` for the narrator's voice); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
@@ -638,6 +648,8 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 42: do the people and the UI look like the Wakelanders board? In a fight press ATTACK (click) in
+   threes and break a guard; take a bounty and beat its leader, then "Send word"; is anything too small on the phone?
 0. Owner playtest of round 41b: start a new character and watch the intro: no loading should show; does the narrator
    sound natural now? (Settings → Sound → Voices is his volume.)
 0. Owner playtest of round 41: start a new character: watch the intro (or Skip), then in the disaster time stops for the

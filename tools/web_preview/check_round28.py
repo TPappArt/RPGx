@@ -45,7 +45,7 @@ async def zone(page):
     await page.evaluate("window.__rpgx.banner('zone')"); await page.wait_for_timeout(900)
     return await page.evaluate(f"""(() => {{ const R = {RECT}; const b = document.querySelector('#zone-name');
       return {{ plate: R('#zone-banner .zb-plate'), nav: R('.minimap'), rail: R('.rail'), me: R('.me-frame'), quests: R('#quest-tracker'),
-        size: parseFloat(getComputedStyle(b).fontSize), frame: getComputedStyle(document.querySelector('#zone-banner .zb-plate')).borderImageSource }}; }})()""")
+        size: parseFloat(getComputedStyle(b).fontSize), frame: getComputedStyle(document.querySelector('#zone-banner .zb-plate')).backgroundImage }}; }})()""")
 
 async def run():
     async with async_playwright() as p:
@@ -55,7 +55,7 @@ async def run():
         z = await zone(page)
         check(z['plate'] and apart(z['plate'], z['nav']) and apart(z['plate'], z['me']) and z['plate']['t'] < 60,
               f"a region's name comes up at the top, between the minimap and your frame ({z['plate']})")
-        check(z['size'] <= 20 and 'svg' in z['frame'], f"... small ({z['size']} px) and on a framed plate")
+        check(z['size'] <= 20 and 'gradient' in z['frame'], f"... small ({z['size']} px) and on a framed plate")
         await page.screenshot(path=str(OUT / 'zone_desk.png'))
         await page.evaluate("window.__rpgx.give({ id: 'staff', r: 'orange', leg: 'cinderwake', u: 2 })")
         await page.evaluate("document.querySelector('.me-face').click()"); await page.wait_for_timeout(600)
