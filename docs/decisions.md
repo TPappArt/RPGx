@@ -6,6 +6,12 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-22 — A painted look over everything, at Soft (round 43)
+- **Why:** owner (2026-12-22), with a clip: "can we use a shader like this in the whole game ... make it light on the phone";
+  after the sample: "lets use soft".
+- **Decided:** the strokes live in the surfaces' own shader (one small tile, one read); on by default; a setting turns it off.
+- **Alternatives:** the clip's way, effects over the whole finished picture (heavy on a phone); Medium or Strong.
+
 ## 2026-12-22 — The owner's Wakelanders board is the look; you strike yourself; quests end in something (round 42)
 - **Why:** owner (2026-12-22): "Build a better looking world and characters ... make the questlines more interactive ... fix
   the combat loop too"; their Pinterest board: "look how i like my design", "fix the ui to look more fresh".

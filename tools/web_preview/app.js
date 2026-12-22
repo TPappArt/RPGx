@@ -163,6 +163,8 @@
           #endif
         #endif`);
     }
+    window.RPGxPaint.patch();                                 // (round 43: the painted look, paint.js; Settings → Game → Picture)
+    window.RPGxPaint.set(settings.painted);
     const scene = new THREE.Scene();
     const srgb = (c) => new THREE.Color(c[0], c[1], c[2]).convertSRGBToLinear();
     // Round 8: the land reaches ~370 m out and the distant mountains ~970 m, so the far plane is far.
@@ -325,10 +327,11 @@ varying vec3 vDetailPos;
               vec3 dn = normalize(cross(dFdx(vDetailPos), dFdy(vDetailPos)));
               vec3 dw = abs(dn); dw = dw * dw; dw = dw * dw; dw /= (dw.x + dw.y + dw.z);
               vec3 dp = vDetailPos * detailScale[dl];
-              float dt = 0.0;
+              float dt = 0.5;
+              if (uPaint.x <= 0.0) { dt = 0.0;                    // (round 43: painted, the strokes take the place of these three reads)
               if (dw.y > 0.02) dt += texture(detailMap, vec3(dp.xz, vDetailLayer)).r * dw.y;
               if (dw.x > 0.02) dt += texture(detailMap, vec3(dp.zy, vDetailLayer)).r * dw.x;
-              if (dw.z > 0.02) dt += texture(detailMap, vec3(dp.xy, vDetailLayer)).r * dw.z;
+              if (dw.z > 0.02) dt += texture(detailMap, vec3(dp.xy, vDetailLayer)).r * dw.z; }
               diffuseColor.rgb *= mix(1.0, dt * 2.0, ds);
               // round 42: the ground in broad soft patches (sunny, mossy, dry); crowns light on top and deep below
               if (dl >= 1 && dl <= 3) {
@@ -742,7 +745,7 @@ varying vec3 vDetailPos;
       const unit = ENV.backdrop.unit || 0.01;                   // decimetres: it reaches ~970 m out
       for (let i = 0; i < bp.length; i++) bpos[i] = bp[i] * unit;
       backdropMesh = new THREE.Mesh(facetGeometry(bpos, bytesOf(ENV.backdrop.c)),
-        new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }));
+        window.RPGxPaint.far(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false })));
       scene.add(backdropMesh);
     }
     buildEnvironment();
@@ -1500,6 +1503,7 @@ varying vec3 vDetailPos;
           transformed.xz += (vec2(0.32, 0.14) * gw * windStrength + shove * 1.1) * gh;`);
       };
       m.customProgramCacheKey = () => 'grass42';
+      m.defines.NOEDGE = '';                                    // (round 43: thin blades take the paint's colour, not its edges)
       return m;
     }
     // the ground's facet under a point (its colour and kind), or null where no piece is built
@@ -4855,6 +4859,15 @@ varying vec3 vDetailPos;
       toast(settings.follow ? 'The camera now swings round behind you as you turn.' : 'The camera stays where you point it.');
     });
     syncCameraSettings();
+    // Round 43: Settings → Game → Picture: the painted look.
+    const paintInput = $('opt-painted');
+    paintInput.checked = settings.painted;
+    paintInput.addEventListener('change', () => {
+      settings.painted = paintInput.checked;
+      window.RPGxPaint.set(settings.painted);
+      saves.storeSettings(settings);
+      toast(settings.painted ? 'Painted look on.' : 'Painted look off: plain colours.');
+    });
     // Round 25: Settings → Game → Power (POWER, by the renderer): the frame rate, the pixels, the shadow map.
     const powerButtons = {};
     function syncPower() {
@@ -13638,6 +13651,8 @@ varying vec3 vDetailPos;
           for (const c of scene.children) { let k = 0; c.traverse(() => { k++; }); const key = (c.name || c.type) + (c.visible ? '' : ' (hidden)'); tops[key] = (tops[key] || 0) + k; }
           return { n, auto, meshes, vis, tops };
         },
+        paint43: () => ({ u: [...window.RPGxPaint.u], setting: settings.painted }),
+        time43: (n) => { const gl = renderer.getContext(), px = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t) / n; },
         perf: () => ({ power, fps: POWER[power].fps, pixel: renderer.getPixelRatio(), shadow: sun.shadow.mapSize.x, level: pixelLevel }),
         frontier: () => (fr ? { chunks: fr.chunks.size, queue: fr.queue.length, look: fr.look, parts: fr.parts.filter((pp) => pp.group && pp.group.visible).length,
           region: (frontierRegion(player.position) || {}).name || null, y: +player.position.y.toFixed(2), ground: +world.groundY(player.position.x, player.position.z).toFixed(2),

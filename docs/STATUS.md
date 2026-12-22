@@ -469,6 +469,11 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 43 (2026-12-22): the painted look
+- Brush strokes in the light on everything, violet and sea green edges: `paint.js`, inside the shader each surface already
+  uses, one texture read per pixel. Strength Soft (the owner's choice). Settings → Game → Picture turns it off.
+- Tests: `check_round43.py`.
+
 ## Round 42 (2026-12-22): a better looking world and people, the fight in your hands, livelier quests, a new UI
 - **People:** `dress.js` puts cowls, plates, belts, straps, strips, coats, bracers, boots and closed fists on all ten bodies;
   a painted finish on people and beasts. Reference: the owner's Pinterest board "Wakelanders" (session note).
@@ -648,6 +653,7 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 43: is the painted look right in dungeons and fights, and does the phone stay as smooth and cool?
 0. Owner playtest of round 42: do the people and the UI look like the Wakelanders board? In a fight press ATTACK (click) in
    threes and break a guard; take a bounty and beat its leader, then "Send word"; is anything too small on the phone?
 0. Owner playtest of round 41b: start a new character and watch the intro: no loading should show; does the narrator

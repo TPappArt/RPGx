@@ -1931,6 +1931,8 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <div class="slider"><label for="opt-fov">Field of view</label><output id="opt-fov-o" for="opt-fov"></output>
         <input type="range" id="opt-fov" min="50" max="100" step="1"></div>
       <label class="toggle"><input type="checkbox" id="opt-follow"> Camera follows you: it swings round behind you as you turn while moving (looking round yourself pauses it for a moment)</label>
+      <h3>Picture</h3>
+      <label class="toggle"><input type="checkbox" id="opt-painted" checked> Painted look: brush strokes in the light</label>
       <h3>Power</h3>
       <div class="chips" id="power-picks" role="group" aria-label="Power"></div>
       <p class="dnote" id="power-note"></p>
@@ -2629,6 +2631,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 <script data-json="data/creatures.json" data-name="const CREATURES"></script>
 <script data-json="data/detail.json" data-name="const DETAIL"></script>
 <script data-json="data/voice41.json" data-name="window.VOICE41"></script>
+<script src="paint.js"></script>
 <script src="app.js"></script>
 
 </body></html>
