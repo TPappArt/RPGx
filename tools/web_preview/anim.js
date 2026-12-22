@@ -100,22 +100,22 @@
     const s = Math.sin(phase);
     const pelvisYaw = -(0.08 + 0.08 * run) * move * s;     // the hip of the leg going forward leads
     const chestYaw = -pelvisYaw * 1.7;                     // shoulders turn the other way
-    const lean = (0.03 + 0.14 * run + 0.12 * sprint) * move;
+    const lean = (0.05 + 0.2 * run + 0.14 * sprint) * move;
     const breathe = Math.sin(time * 2.2) * 0.025 * (1 - move);
     const shift = Math.sin(time * 0.55) * (1 - move);      // slow weight shift while standing
     // Walking, the body is highest over the planted leg; running, it is lowest there (it
     // compresses) and highest in the air between steps.
-    const bob = lerp(-0.035 * Math.abs(s), 0.05 * (Math.abs(s) - 0.5), run) * move - 0.035 * run * move;
+    const bob = lerp(-0.055 * Math.abs(s), 0.075 * (Math.abs(s) - 0.5), run) * move - 0.05 * run * move - 0.022 * (1 - move) - 0.006 * (1 - move) * Math.sin(time * 2.2);
     const armAmp = (0.3 + 0.32 * run + 0.18 * sprint) * move;
-    const elbow = lerp(-0.12, -(0.3 + 1.05 * run + 0.15 * sprint), move);
+    const elbow = lerp(-0.34, -(0.3 + 1.05 * run + 0.15 * sprint), move);
     return {
-      Hips: [0, pelvisYaw, 0.035 * Math.cos(phase) * move * (1 - 0.5 * run) + 0.03 * shift],
-      Spine: [lean + breathe, chestYaw, -0.025 * shift],
+      Hips: [0, pelvisYaw, 0.065 * Math.cos(phase) * move * (1 - 0.45 * run) + 0.035 * shift],
+      Spine: [lean + breathe + 0.05 * (1 - move), chestYaw * 1.15, -0.04 * shift - 0.055 * Math.cos(phase) * move * (1 - 0.4 * run)],
       Head: [0.04 * (1 - move), 0.07 * Math.sin(time * 0.37) * (1 - move), 0],
-      HipL: [L.hip, 0, 0.025 + 0.02 * (1 - move)], HipR: [R.hip, 0, -0.025 - 0.02 * (1 - move)],
-      KneeL: [L.knee, 0, 0], KneeR: [R.knee, 0, 0],
-      ShoulderL: [armAmp * s, -0.18 * run * Math.max(0, -s), 0.09 + 0.08 * run],
-      ShoulderR: [-armAmp * s, 0.18 * run * Math.max(0, s), -0.09 - 0.08 * run],
+      HipL: [L.hip - 0.09 * (1 - move), 0.16 * (1 - move), 0.045 + 0.085 * (1 - move)], HipR: [R.hip - 0.03 * (1 - move), -0.2 * (1 - move), -0.045 - 0.085 * (1 - move)],
+      KneeL: [L.knee + 0.12 * (1 - move), 0, 0], KneeR: [R.knee + 0.08 * (1 - move), 0, 0],
+      ShoulderL: [armAmp * s + breathe, -0.26 * run * Math.max(0, -s), 0.2 + 0.05 * run - breathe * 0.6],
+      ShoulderR: [-armAmp * s + breathe, 0.26 * run * Math.max(0, s), -0.2 - 0.05 * run + breathe * 0.6],
       ElbowL: [elbow - 0.3 * run * Math.max(0, -s), 0, 0], ElbowR: [elbow - 0.3 * run * Math.max(0, s), 0, 0],
       _bob: bob, _footL: L.foot, _footR: R.foot,
     };
@@ -173,8 +173,8 @@
 
   // Fighting stance: feet apart, left foot forward, knees soft, hips turned for a right-handed fighter.
   const STANCE_LEGS = {
-    Hips: [0, -0.32, 0], HipL: [-0.32, 0, 0.12], KneeL: [0.4, 0, 0], HipR: [0.2, 0, -0.13], KneeR: [0.32, 0, 0],
-    _bob: -0.055, _footL: 0, _footR: 0,
+    Hips: [0, -0.38, 0], HipL: [-0.5, 0.1, 0.2], KneeL: [0.62, 0, 0], HipR: [0.18, -0.25, -0.24], KneeR: [0.52, 0, 0],
+    _bob: -0.115, _footL: 0, _footR: 0,
   };
   const ARCHER_LEGS = {
     Hips: [0, -0.75, 0], HipL: [-0.18, 0, 0.17], KneeL: [0.2, 0, 0], HipR: [0.12, 0, -0.17], KneeR: [0.22, 0, 0],
@@ -205,8 +205,8 @@
   // wind (held at the end of the wind-up), contact (the moment of the hit) and follow (the
   // follow-through). Legs in the keys step in when standing; while running the legs keep running.
 
-  const LEGS_STEP = { HipL: [-0.55, 0, 0.1], KneeL: [0.5, 0, 0], HipR: [0.35, 0, -0.12], KneeR: [0.2, 0, 0], _footR: 0.35 };
-  const LEGS_LOAD = { HipL: [-0.18, 0, 0.12], KneeL: [0.3, 0, 0], HipR: [0.12, 0, -0.13], KneeR: [0.45, 0, 0] };
+  const LEGS_STEP = { HipL: [-0.82, 0.05, 0.16], KneeL: [0.82, 0, 0], HipR: [0.5, -0.2, -0.2], KneeR: [0.26, 0, 0], _footR: 0.5 };
+  const LEGS_LOAD = { HipL: [-0.3, 0, 0.2], KneeL: [0.34, 0, 0], HipR: [-0.12, -0.2, -0.24], KneeR: [0.78, 0, 0], _footL: -0.12 };
   const withLegs = (pose, legs) => Object.assign({}, legs, pose);
 
   const CLIPS = {
@@ -378,6 +378,16 @@
   const SPIN_POSE = { Spine: [0.12, 0, 0], ShoulderR: [-1.45, 0, -0.75], ShoulderL: [-1.3, 0, 0.75], ElbowR: [0, 0, 0],
     ElbowL: [-0.2, 0, 0], HandR: [1.3, 0, 0], HipL: [-0.3, 0, 0.15], KneeL: [0.5, 0, 0], HipR: [0.1, 0, -0.15],
     KneeR: [0.45, 0, 0], _bob: -0.1 };
+  const BUCKLE_POSE = { Spine: [0.5, 0.15, 0.1], Head: [0.35, 0, 0.15], ShoulderL: [0.1, 0, 0.25], ShoulderR: [-0.1, 0, -0.3], ElbowL: [-0.7, 0, 0], ElbowR: [-0.5, 0, 0],
+    HipL: [-0.95, 0, 0.18], HipR: [-0.65, 0, -0.2], KneeL: [1.75, 0, 0], KneeR: [1.55, 0, 0], _footL: 0.7, _footR: 0.8 };
+  // Round 42: how people stand about: hands on the hips, arms folded, a thumb in the strap, hands behind the back.
+  const IDLES = [
+    { ShoulderL: [0.3, 0, 0.78], ShoulderR: [0.3, 0, -0.78], ElbowL: [-1.3, -1.45, 0], ElbowR: [-1.3, 1.45, 0], Spine: [-0.03, 0, 0] },
+    { ShoulderL: [-0.42, 0, 0.12], ShoulderR: [-0.5, 0, -0.12], ElbowL: [-1.55, -1.2, 0], ElbowR: [-1.7, 1.2, 0], Spine: [-0.03, 0.04, 0] },
+    { ShoulderR: [-0.1, 0, -0.35], ElbowR: [-2.0, 0.75, 0], Hips: [0, 0.12, 0.05], Spine: [0.02, -0.1, -0.06] },
+    { ShoulderL: [0.6, 0, 0.3], ShoulderR: [0.6, 0, -0.3], ElbowL: [-0.75, -1.9, 0], ElbowR: [-0.75, 1.9, 0], Spine: [-0.06, 0, 0] },
+    null,
+  ];
   const DEATH_POSE = {
     Hips: [-1.45, 0, 0], Spine: [0.1, 0, 0], Head: [-0.3, 0.4, 0], ShoulderL: [-0.4, 0, 1.1], ShoulderR: [-0.3, 0, -1.2],
     ElbowL: [-0.3, 0, 0], ElbowR: [-0.5, 0, 0], HipL: [0.15, 0, 0.12], HipR: [-0.05, 0, -0.1], KneeL: [0.25, 0, 0],
@@ -386,15 +396,24 @@
 
   // Where in the clip we are: neutral -> wind (wind-up) -> contact (fast, around the hit) ->
   // follow (easing out) -> neutral (recover).
+  // Round 42: the wind-up goes a little past its pose and hangs there (you see the blow coming), the hit snaps, the weapon's
+  // weight carries on past the follow-through and swings back, and the body settles with a small dip.
+  const push = (v, k) => { const o = {}; for (const n of Object.keys(v)) o[n] = n === 'Spine' || n === 'Hips' ? v[n].map((x) => x * k) : v[n]; o._bob = (v._bob || 0) * 1.35; if (v._lunge) o._lunge = v._lunge * 1.2; return o; };
+  const pushed = new Map(), strong = (v, k) => { let m = pushed.get(v); if (!m) pushed.set(v, m = {}); return m[k] || (m[k] = push(v, k)); };
   function clipPose(v, t, hitAt, duration, neutral) {
-    const pre = Math.min(0.09, hitAt * 0.55);
-    const windEnd = Math.max(0, hitAt - pre);
-    const contactAt = hitAt + 0.03;
-    const followAt = Math.min(Math.max(contactAt + 0.05, duration * 0.82), hitAt + 0.17);
-    if (t < windEnd) return blendPose(neutral, v.wind, smooth(t / windEnd));
-    if (t < contactAt) return blendPose(v.wind, v.contact, easeIn((t - windEnd) / (contactAt - windEnd)));
-    if (t < followAt) return blendPose(v.contact, v.follow, easeOut((t - contactAt) / (followAt - contactAt)));
-    return blendPose(v.follow, neutral, smooth((t - followAt) / Math.max(0.05, duration - followAt)));
+    const pre = Math.min(0.08, hitAt * 0.5);
+    const windEnd = Math.max(0, hitAt - pre), windAt = windEnd * 0.72;
+    const contactAt = hitAt + 0.025;
+    const followAt = Math.min(Math.max(contactAt + 0.05, duration * 0.82), hitAt + 0.15), backAt = Math.min(followAt + 0.13, lerp(followAt, duration, 0.5));
+    const W = strong(v.wind, 1.18), C = strong(v.contact, 1.12), F = strong(v.follow, 1.2);
+    if (t < windAt) return blendPose(neutral, W, easeOut(t / windAt));
+    if (t < windEnd) return blendPose(neutral, W, 1 + 0.07 * smooth((t - windAt) / Math.max(0.01, windEnd - windAt)));
+    if (t < contactAt) return blendPose(W, C, easeIn((t - windEnd) / (contactAt - windEnd)));
+    if (t < followAt) return blendPose(C, F, 1.12 * easeOut((t - contactAt) / (followAt - contactAt)));
+    if (t < backAt) return blendPose(C, F, lerp(1.12, 0.92, smooth((t - followAt) / (backAt - followAt))));
+    const k = smooth((t - backAt) / Math.max(0.05, duration - backAt)), out = blendPose(blendPose(C, F, 0.92), neutral, k);
+    out._bob = (out._bob || 0) - 0.03 * Math.sin(k * Math.PI);
+    return out;
   }
 
   function variantOf(style, index) {
@@ -449,6 +468,10 @@
   const RIDE_POSE = { HipL: [-1.3, 0.06, 0.4], HipR: [-1.3, -0.06, -0.4], KneeL: [1.5, 0, 0], KneeR: [1.5, 0, 0], _footL: 0.3, _footR: 0.3, Hips: [0, 0, 0] };
   const RIDE_KEYS = ['HipL', 'HipR', 'KneeL', 'KneeR', '_footL', '_footR', 'Hips'];
 
+  // how loosely a joint follows: [stiffness, damping] (1 = no overshoot)
+  const SPRING = { Spine: [17, 0.62], Head: [15, 0.5], ElbowL: [19, 0.55], ElbowR: [21, 0.62], HandL: [17, 0.45], ShoulderL: [18, 0.62] };
+  const AXES = [[0, 'x'], [1, 'y'], [2, 'z']];
+
   class CharacterAnimator {
     constructor(character, joints, hipsRestY) {
       this.character = character; this.joints = joints; this.hipsRestY = hipsRestY;
@@ -456,10 +479,10 @@
       this.phase = 0; this.time = 0; this.landDip = 0; this.drop = 0;
       this.spin = 0; this.lunge = 0; this.stance = 0;
       this.prevYaw = character.facingYaw; this.turnRate = 0;
-      this.prevSpeed = 0; this.accel = 0;
+      this.prevSpeed = 0; this.accel = 0; this.vel = {};
     }
 
-    onLanded(fallSpeed) { this.landDip = clamp(fallSpeed * 0.012, 0, 0.14); }
+    onLanded(fallSpeed) { this.landDip = clamp(fallSpeed * 0.02, 0, 0.22); }
 
     process(dt) {
       const ch = this.character, c = ch.combat;
@@ -492,11 +515,13 @@
       }
       Object.assign(pose, secondaryPose(ch.state, clamp(speed / Math.max(ch.def.sprint_speed, 0.01), 0, 1), ch.velocity.y, this.time));
 
+      if (!c && this.idle !== undefined && IDLES[this.idle]) overlay(pose, IDLES[this.idle], 1 - move, null);
       let drop = 0, spin = 0, lunge = 0;
       if (c && c.dead) {
-        const k = smooth((time - c.deadTime) / 0.45);
-        pose = Object.assign(secondaryPose(ch.state, 0, 0, this.time), blendPose({}, DEATH_POSE, k));
-        drop = k;
+        // (round 42: the knees go first, then the body follows them down)
+        const since = time - c.deadTime, k0 = smooth(since / 0.2), k = smooth((since - 0.14) / 0.42);
+        pose = Object.assign(secondaryPose(ch.state, 0, 0, this.time), blendPose(blendPose({}, BUCKLE_POSE, k0), DEATH_POSE, k));
+        drop = k + 0.42 * k0 * (1 - k);
         this.stance = 0;
       } else if (c) {
         const w = c.weapon ? c.weapon() : null;
@@ -517,6 +542,7 @@
           overlay(pose, legs, this.stance * (1 - move), LOWER);
         }
         // 3. action
+        if (!style && this.idle !== undefined && IDLES[this.idle]) overlay(pose, IDLES[this.idle], (1 - this.stance) * (1 - move), null);
         const neutral = Object.assign({}, pose);
         const act = actionPose(c, neutral);
         if (act) {
@@ -542,11 +568,11 @@
             front = clamp(c.hitFrom.x * fx + c.hitFrom.z * fz, -1, 1);
             side = clamp(c.hitFrom.x * -fz + c.hitFrom.z * fx, -1, 1);   // + = hit from the right
           }
-          addTo(pose, 'Spine', [-0.24 * k * front, -0.35 * k * side, 0.12 * k * side]);
-          addTo(pose, 'Head', [-0.2 * k * front, -0.2 * k * side, 0]);
+          addTo(pose, 'Spine', [-0.4 * k * front, -0.5 * k * side, 0.2 * k * side]);
+          addTo(pose, 'Head', [-0.34 * k * front, -0.3 * k * side, 0]);
           addTo(pose, 'ShoulderL', [0.15 * k, 0, 0.1 * k]);
           addTo(pose, 'ShoulderR', [0.15 * k, 0, -0.1 * k]);
-          pose._bob = (pose._bob || 0) - 0.04 * k;
+          pose._bob = (pose._bob || 0) - 0.07 * k;
         }
       }
 
@@ -578,6 +604,13 @@
       for (const name of Object.keys(this.joints)) {
         if (name === 'Neck') continue;
         const r = this.joints[name].rotation, target = pose[name] || [0, 0, 0];
+        const sp = SPRING[name];
+        if (sp && !(c && c.dead) && dt > 0) {                 // (round 42: loose parts swing past and come back)
+          const v = this.vel[name] || (this.vel[name] = [0, 0, 0]), n = Math.min(4, Math.ceil(dt / 0.017)), h = Math.min(0.02, dt / n), kk = sharpness > 20 ? sp[0] * 2.2 : sp[0], om = kk * kk, dp = 2 * sp[1] * kk;
+          for (let q = 0; q < n; q++) for (const [i, ax] of AXES) { v[i] += ((target[i] - r[ax]) * om - dp * v[i]) * h; r[ax] += v[i] * h; }
+          continue;
+        }
+        if (this.vel[name]) this.vel[name] = null;
         r.x = lerp(r.x, target[0], w); r.y = lerp(r.y, target[1], w); r.z = lerp(r.z, target[2], w);
       }
       this.landDip = lerp(this.landDip, 0, 1 - Math.exp(-8 * dt));
@@ -592,7 +625,7 @@
   const api = {
     JOINT_NAMES, OPTIONAL_JOINTS, CharacterAnimator, gaitPose, airPose, dashPose, secondaryPose, actionPose, clipPose,
     blendPose, cycleLength, CLIPS, SPECIAL_CLIPS, HOLD_POSES, GUARD_POSES, STANCE_LEGS, DEATH_POSE,
-    ARCHER_LEGS, WEAPON_ARMS, SPIN_POSE, UPPER, LOWER,   // round 10: read by export_people.js for Godot
+    IDLES, ARCHER_LEGS, WEAPON_ARMS, SPIN_POSE, UPPER, LOWER,   // round 10: read by export_people.js for Godot
   };
   Object.assign(S, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

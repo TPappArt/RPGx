@@ -116,5 +116,21 @@ check(tPress < tAuto * 0.8 && tPress > tAuto * 0.35, `pressing is worth it, and 
   log.accept(id); log.deal(id, 'more'); const more = log.reward(id).coins; log.deal(id, 'free'); const free = Q.QuestLog.load(log.save()).reward(id).coins;
   check(more === Math.round(base * 1.25) && free === 0 && D.deals.more.morale < 0 && D.deals.free.morale > 0, `a deal: ${base} coins, ${more} if you ask for more (morale down), none if you do it for nothing (morale up), kept in a save`);
 }
+// ------------------------------------------------------------------ what people wear, how they move (the Wakelanders board)
+{
+  const AR = require(path.join(HERE, 'armour.js')), DR = require(path.join(HERE, 'dress.js')), M = require(path.join(HERE, 'data/model.json')), AN = require(path.join(HERE, 'anim.js'));
+  const sets = Object.assign({}, D.armour_sets, { plain: { plain: true, thickness: 0.006, colors: { base: [0.66, 0.6, 0.47], dark: [0.33, 0.27, 0.21], strap: [0.37, 0.25, 0.15], trim: [0.25, 0.18, 0.12], metal: [0.5, 0.45, 0.4] } } });
+  let most = 0, bad = [], out = [];
+  for (const b of Object.keys(M.bases)) for (const k of ['plain', 'leather', 'cloth', 'iron', 'steel']) {
+    const o = DR.dress(M.bases[b], k === 'plain' ? { chest: k, legs: k, boots: k } : { helmet: k, chest: k, gloves: k, legs: k, boots: k }, sets), n = o.pos.length / 3;
+    most = Math.max(most, n / 3);
+    if (!n || [...o.pos, ...o.col, ...o.sw].some((x) => !isFinite(x)) || o.col.length !== n * 3 || o.sk.length !== n * 4 || o.sw.length !== n * 4) bad.push(b + ' ' + k);
+    for (let i = 0; i < n; i++) if (Math.abs(o.sw[i * 4] + o.sw[i * 4 + 1] + o.sw[i * 4 + 2] + o.sw[i * 4 + 3] - 1) > 1e-6) { bad.push(b + ' ' + k + ' weights'); break; }
+    for (let i = 0; i < o.pos.length; i += 3) if (Math.abs(o.pos[i]) > 0.95 || Math.abs(o.pos[i + 2]) > 0.8 || o.pos[i + 1] > M.bases[b].height + 0.35 || o.pos[i + 1] < -0.06) { out.push(b + ' ' + k); break; }
+  }
+  check(!bad.length && !out.length && most < 2000, `gear fits all ten bodies in all five kinds of clothes: at most ${Math.round(most)} triangles more (${bad.concat(out).slice(0, 4)})`);
+  const v = AN.CLIPS.slash[0], neutral = AN.gaitPose(0, 0, 7, 0), sp = (t) => AN.clipPose(v, t, 0.3, 0.7, neutral).Spine[1];
+  check(sp(0.2) < v.wind.Spine[1] && sp(0.45) > v.follow.Spine[1] && Math.abs(sp(0.7) - neutral.Spine[1]) < 0.02, `a swing winds up past its pose, carries on past its follow-through and settles (${sp(0.2).toFixed(2)}, ${sp(0.45).toFixed(2)}, ${sp(0.7).toFixed(2)})`);
+}
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

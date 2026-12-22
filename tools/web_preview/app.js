@@ -6,6 +6,7 @@
   const C = window.RPGxCombat;
   const WL = window.RPGxWildlife;          // wild creatures (wildlife.js)
   const INV = window.RPGxInventory;       // bag, loot, chests, trader (inventory.js)
+  const DR = window.RPGxDress;            // what is worn over it (dress.js, round 42)
   const AR = window.RPGxArmour;           // armour shells on the bodies (armour.js)
   const CA = window.RPGxCreatureAnim;     // creature poses (creature_anim.js)
   const IC = window.RPGxIcons;            // drawn item icons (icons.js)
@@ -335,7 +336,7 @@ varying vec3 vDetailPos;
                 float g1 = sin(gp.x * 0.11 + sin(gp.y * 0.07) * 1.7) * sin(gp.y * 0.13 + 1.3 + sin(gp.x * 0.05) * 1.4);
                 float g2 = sin(gp.x * 0.43 + gp.y * 0.21) * sin(gp.y * 0.37 - gp.x * 0.17 + 0.8);
                 float gv = g1 * 0.7 + g2 * 0.3;
-                diffuseColor.rgb *= dl == 1 ? mix(vec3(0.80, 0.93, 0.88), vec3(1.16, 1.07, 0.86), gv * 0.5 + 0.5) : mix(vec3(0.90, 0.92, 0.96), vec3(1.09, 1.04, 0.96), gv * 0.5 + 0.5);
+                diffuseColor.rgb *= dl == 1 ? mix(vec3(0.56, 0.84, 0.78), vec3(0.86, 0.98, 0.84), gv * 0.5 + 0.5) : mix(vec3(0.90, 0.92, 0.96), vec3(1.09, 1.04, 0.96), gv * 0.5 + 0.5);
               } else if (dl == 11) {
                 diffuseColor.rgb *= mix(vec3(0.70, 0.82, 0.86), vec3(1.20, 1.15, 0.90), clamp(abs(dn.y) * 0.75 + 0.2, 0.0, 1.0));
               }
@@ -804,6 +805,7 @@ varying vec3 vDetailPos;
       tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return tex;
     }
+    for (const el of document.querySelectorAll('[data-ui]')) el.innerHTML = window.RPGxIcons.uiIcon(el.dataset.ui);       // (round 42)
     const grid = makeGridTexture();
     const blockMaterials = {};
     for (const spec of S.BLOCKS) {
@@ -913,7 +915,9 @@ varying vec3 vDetailPos;
       // reads as cut locks and not as a cap
       const locks = [], hairy = b.mats.map((mt) => mt.n === 'hair');
       const keep = [];
-      for (let t = 0; t < f.length / 3; t++) if (!rg || hide.indexOf(rg[t]) < 0) keep.push(t);
+      const HD = AR.decode(b), gloved = hide && hide.indexOf(4) >= 0;                   // (closed fists in place of the open hands: dress.js)
+      for (let t = 0; t < f.length / 3; t++) if ((!rg || hide.indexOf(rg[t]) < 0) && !(AR.handVert(HD, f[t * 3]) && AR.handVert(HD, f[t * 3 + 1]) && AR.handVert(HD, f[t * 3 + 2]))) keep.push(t);
+      const fist = gloved ? { pos: [], col: [], sk: [], sw: [] } : DR.fists(b, colours[b.mats.findIndex((mt) => mt.n.indexOf('skin') === 0)]);
       const P0 = (i) => [v[i * 3] / 1000, v[i * 3 + 1] / 1000, v[i * 3 + 2] / 1000];
       for (const t of keep) {
         if (!hairy[m[t]]) continue;
@@ -925,8 +929,9 @@ varying vec3 vDetailPos;
         const tip = [0, 1, 2].map((k) => (A[k] + B[k] + D[k]) / 3 + nn[k] / area * h + (k === 1 ? -0.35 * h : k === 2 ? -0.3 * h : 0));
         locks.push({ t, tip, h1 });
       }
-      const corners = (keep.length + locks.length * 3) * 3, pos = new Float32Array(corners * 3), col = new Float32Array(corners * 3);
+      const own = (keep.length + locks.length * 3) * 3, corners = own + fist.pos.length / 3, pos = new Float32Array(corners * 3), col = new Float32Array(corners * 3);
       const si = new Uint16Array(corners * 4), swt = new Float32Array(corners * 4);
+      pos.set(fist.pos, own * 3); col.set(fist.col, own * 3); si.set(fist.sk, own * 4); swt.set(fist.sw, own * 4);
       locks.forEach(({ t, tip, h1 }, li) => {
         for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) {
           const o = (keep.length + li * 3 + e) * 3 + k, i = f[t * 3 + (k === 2 ? 0 : (e + k) % 3)], q0 = k === 2 ? tip : P0(i), c = colours[m[t]], sh = (k === 2 ? 1.75 : 0.95) * (0.85 + 0.35 * h1);
@@ -948,6 +953,7 @@ varying vec3 vDetailPos;
         }
       }
       const geo = new THREE.BufferGeometry();
+      DR.paint(pos, col, { facets: 0.07 });
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
@@ -979,60 +985,7 @@ varying vec3 vDetailPos;
       for (const slot of PLAIN_SLOTS) if (!a[slot]) { a[slot] = plainSet(look.overrides && look.overrides.underwear); added = true; }
       return added ? Object.assign({}, look, { armour: a }) : look;
     }
-    // Round 42: loose cloth over the tight clothes: a tunic's skirt under the belt and a wound scarf with its tail, on
-    // plain clothes, cloth and leather. Rings laid round the body's own outline (so they fit all ten bodies), carried by
-    // the hips and thighs, and by the neck.
-    const SCARVES = [[0.50, 0.22, 0.17], [0.18, 0.34, 0.36], [0.58, 0.44, 0.20], [0.27, 0.35, 0.21], [0.36, 0.24, 0.36], [0.23, 0.29, 0.42]];
-    function clothExtras(baseId, armour) {
-      const out = { pos: [], col: [], sk: [], sw: [] }, set = armour.chest, S0 = armourSets[set];
-      if (!S0 || !(S0.plain || /leather|cloth/.test(set))) return out;
-      const b = MODEL.bases[baseId], v = int16Of(b.v), sk = bytesOf(b.sk), sw = bytesOf(b.sw), J = {}, at = [];
-      b.joints.forEach((j, i) => { const o = j.p >= 0 ? at[j.p] : [0, 0, 0]; at[i] = [o[0] + j.t[0] / 1000, o[1] + j.t[1] / 1000, o[2] + j.t[2] / 1000]; J[j.n] = i; });
-      const N = 12, near = (y0, y1, joints) => {                 // the body's outline there: a centre and a reach each way
-        const R = new Array(N).fill(0); let cx = 0, cz = 0, n = 0; const pts = [];
-        for (let i = 0; i < v.length / 3; i++) {
-          let best = 0; for (let q = 1; q < 4; q++) if (sw[i * 4 + q] > sw[i * 4 + best]) best = q;
-          const y = v[i * 3 + 1] / 1000;
-          if (y < y0 || y > y1 || !joints.includes(sk[i * 4 + best])) continue;
-          pts.push([v[i * 3] / 1000, v[i * 3 + 2] / 1000]); cx += v[i * 3] / 1000; cz += v[i * 3 + 2] / 1000; n++;
-        }
-        if (n < 6) return null;
-        cx /= n; cz /= n;
-        for (let k = 0; k < N; k++) { const a = k / N * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a); for (const [x, z] of pts) R[k] = Math.max(R[k], (x - cx) * dx + (z - cz) * dz); }
-        return { cx, cz, R };
-      };
-      const push = (q, c, w) => { out.pos.push(...q); out.col.push(c[0], c[1], c[2]); const ks = Object.keys(w); for (let i = 0; i < 4; i++) { out.sk.push(ks[i] !== undefined ? +ks[i] : 0); out.sw.push(ks[i] !== undefined ? w[ks[i]] : 0); } };
-      const face = (a, b1, c1, c, wa, wb, wc) => { push(a, c, wa); push(b1, c, wb); push(c1, c, wc); };
-      const hue = [...(baseId + set)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7), base = toLinear((S0.colors && S0.colors.base) || [0.6, 0.55, 0.45]);
-      const hipY = at[J.Hips][1], ring = near(hipY - 0.06, hipY + 0.12, [J.Hips, J.Spine, J.HipL, J.HipR]);
-      if (ring) {
-        const pt = (k, y, add) => { const a = k / N * Math.PI * 2, r = ring.R[k % N] + add; return [ring.cx + Math.sin(a) * r, y, ring.cz + Math.cos(a) * r]; };
-        const wTop = { [J.Hips]: 1 }, wLow = (k) => { const x = Math.sin(k / N * Math.PI * 2); return Math.abs(x) < 0.2 ? { [J.Hips]: 0.6, [J.HipL]: 0.2, [J.HipR]: 0.2 } : { [J.Hips]: 0.45, [x > 0 ? J.HipL : J.HipR]: 0.55 }; };
-        for (let k = 0; k < N; k++) {
-          const k2 = (k + 1) % N, y1 = hipY + 0.085, y2 = hipY - 0.17 - 0.035 * (k % 2), y3 = hipY - 0.17 - 0.035 * (k2 % 2);
-          const A = pt(k, y1, 0.018), B = pt(k2, y1, 0.018), D = pt(k, y2, 0.065), E = pt(k2, y3, 0.065), sh = 0.82 + 0.2 * (k % 2), c = base.map((x) => x * sh), dk = base.map((x) => x * 0.35);
-          face(D, E, B, c, wLow(k), wLow(k2), wTop); face(D, B, A, c.map((x) => x * 1.07), wLow(k), wTop, wTop);
-          face(E, D, B, dk, wLow(k2), wLow(k), wTop); face(B, D, A, dk, wTop, wLow(k), wTop);
-        }
-      }
-      const nY = at[J.Neck][1], nr = !armour.helmet || armour.helmet !== 'steel' ? near(nY - 0.02, nY + 0.05, [J.Neck, J.Spine, J.Head]) : null;
-      if (nr) {
-        const c0 = toLinear(SCARVES[hue % SCARVES.length]), w = { [J.Spine]: 0.5, [J.Neck]: 0.5 };
-        const lim = nr.R.slice().sort((x, y) => x - y)[5] * 1.35;
-        const pt = (k, y, add) => { const a = k / N * Math.PI * 2, r = Math.min(nr.R[k % N], lim) + add; return [nr.cx + Math.sin(a) * r, y + 0.018 * Math.cos(a * 1 + 2.6), nr.cz + Math.cos(a) * r]; };
-        const rows = [[-0.075, 0.03], [-0.045, 0.045], [-0.01, 0.036], [0.012, 0.008]];
-        for (let r = 0; r < 3; r++) for (let k = 0; k < N; k++) {
-          const k2 = (k + 1) % N, A = pt(k, nY + rows[r][0], rows[r][1]), B = pt(k2, nY + rows[r][0], rows[r][1]), D = pt(k, nY + rows[r + 1][0], rows[r + 1][1]), E = pt(k2, nY + rows[r + 1][0], rows[r + 1][1]);
-          const c = c0.map((x) => x * (0.75 + 0.2 * r + 0.12 * ((k + r) % 2)));
-          face(A, B, E, c, w, w, w); face(A, E, D, c.map((x) => x * 1.06), w, w, w);
-        }
-        // the tail, down the front on one side
-        const f0 = pt(1, nY - 0.045, 0.035), W = 0.045, T = { [J.Spine]: 1 };
-        const q = [[f0[0] - W, f0[1], f0[2]], [f0[0] + W, f0[1], f0[2] - 0.01], [f0[0] + W * 1.2, f0[1] - 0.2, f0[2] + 0.055], [f0[0] - W * 1.1, f0[1] - 0.24, f0[2] + 0.06]];
-        for (const [a, b1, c1] of [[0, 3, 2], [0, 2, 1], [0, 2, 3], [0, 1, 2]]) face(q[a], q[b1], q[c1], c0, T, T, T);
-      }
-      return out;
-    }
+    // Round 42: what is worn over the tight clothes (dress.js: cowls, plates, belts, strips, bracers, boots).
     function armourGeometry(baseId, armour) {
       const key = 'armour/' + baseId + '/' + JSON.stringify(armour);
       if (geometryCache.has(key)) return geometryCache.get(key);
@@ -1042,10 +995,12 @@ varying vec3 vDetailPos;
         const c = toLinear([a.col[i], a.col[i + 1], a.col[i + 2]]);
         col[i] = c[0]; col[i + 1] = c[1]; col[i + 2] = c[2];
       }
-      const geo = new THREE.BufferGeometry(), extra = clothExtras(baseId, armour);
+      const geo = new THREE.BufferGeometry(), extra = DR.dress(MODEL.bases[baseId], armour, armourSets);
       const join = (x, y, T) => { const o = new T(x.length + y.length); o.set(x); o.set(y, x.length); return o; };
-      geo.setAttribute('position', new THREE.BufferAttribute(join(a.pos, extra.pos, Float32Array), 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(join(col, extra.col, Float32Array), 3));
+      const P = join(a.pos, extra.pos, Float32Array), K = join(col, extra.col, Float32Array);
+      DR.paint(P, K);
+      geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(K, 3));
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(join(a.sk, extra.sk, Uint16Array), 4));
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(join(a.sw, extra.sw, Float32Array), 4));
       geo.computeVertexNormals();
@@ -1054,7 +1009,7 @@ varying vec3 vDetailPos;
       geometryCache.set(key, out);
       return out;
     }
-    const wearsArmour = (look) => !!(look.armour && Object.keys(look.armour).some((k) => look.armour[k]));
+    const wearsArmour = (look) => !!(look.armour && Object.keys(look.armour).some((k) => k !== 'accent' && look.armour[k]));
     // look = {base: 'keth_female', skin: 0, overrides?: {underwear: [r, g, b]}, armour?: {slot: set}}
     // Round 25 (the phone gets hot): a person or a creature out of sight (hidden past its drawing range) is not worked
     // through every frame: three.js would still place each of its joints (over a thousand pieces for the creatures alone).
@@ -1078,7 +1033,7 @@ varying vec3 vDetailPos;
         bones.push(bone);
         joints[j.n] = bone;
         // (round 42, the character art direction's "big heads, chunky hands": a touch, so faces and grips read)
-        if (j.n === 'Head') bone.scale.setScalar(1.1); else if (j.n === 'HandL' || j.n === 'HandR') bone.scale.setScalar(1.1);
+        if (j.n === 'Head') bone.scale.setScalar(1.1); else if (j.n === 'HandL' || j.n === 'HandR') bone.scale.setScalar(1.42);
       });
       const body = new THREE.SkinnedMesh(bodyGeometry(look.base, look.skin || 0, look.overrides, arm ? arm.hide : null), bodyMaterial);
       body.add(bones[0]);
@@ -1114,6 +1069,9 @@ varying vec3 vDetailPos;
       const group = new THREE.Group();
       w.pieces.forEach((piece, i) => group.add(mesh(geometry('weapon:' + id + ':' + i, piece.v), material('weapon:' + id, piece.m, w.materials[piece.m]))));
       vis.joints[w.joint].add(group);
+      // (blades and heads thicker and broader than life, about the grip, like the fists that hold them)
+      const fat = { sword: [1.7, 1.55], dagger: [1.8, 1.6], axe: [1.7, 1.25], spear: [1.5, 1.3], mace: [1.25, 1.2], hammer: [1.1, 1.1] }[id] || [1.15, 1.1];
+      group.scale.set(fat[0], fat[1], 0.86); group.position.y = -0.095 * (0.9 - fat[1]);
       vis.weapon = group;
       vis.weaponTris = w.pieces.reduce((n, piece) => n + piece.v.length / 9, 0);
     }
@@ -1147,6 +1105,7 @@ varying vec3 vDetailPos;
         }
       }
       const geo = new THREE.BufferGeometry();
+      DR.paint(pos, col, { facets: 0.12 });
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
@@ -1752,6 +1711,7 @@ varying vec3 vDetailPos;
       actor.vis.visual.rotation.y = actor.ch.facingYaw;
       scene.add(actor.vis.root);
       actor.anim = new S.CharacterAnimator(actor.ch, actor.vis.joints, actor.vis.hipsY);
+      if (actor.ch !== player) actor.anim.idle = Math.abs(Math.round(p.x * 7.3 + p.z * 3.1)) % S.IDLES.length;        // (round 42: how they stand about)
       if (actor.ch.combat) setWeaponVisual(actor.vis, actor.ch.combat.weaponId);
     }
     function setLook(actor, look) {
@@ -1858,10 +1818,10 @@ varying vec3 vDetailPos;
       if (e.model === 'dummy') return null;
       // Lab-only enemies carry their own look (the Sandscar bandits: dungeon_data.py)
       if (e.look) return { base: baseId(e.race, e.look.gender || 'male'), skin: e.look.skin || 0,
-        overrides: e.look.cloth ? { underwear: e.look.cloth } : null, armour: e.look.armour || null };
+        overrides: e.look.cloth ? { underwear: e.look.cloth } : null, armour: e.look.cloth ? Object.assign({}, e.look.armour, { accent: e.look.cloth }) : e.look.armour || null };       // (round 42: a band wears its colour)
       const cloth = e.colors && e.colors.Cloth;
       return { base: baseId(e.race, ENEMY_GENDER[id] || 'male'), skin: id === 'brute' ? 1 : 0,
-        overrides: cloth ? { underwear: cloth } : null, armour: ENEMY_ARMOUR[id] || null };
+        overrides: cloth ? { underwear: cloth } : null, armour: cloth ? Object.assign({}, ENEMY_ARMOUR[id], { accent: cloth }) : ENEMY_ARMOUR[id] || null };
     }
     function addCombatActor(c) {
       const actor = { ch: c.ch, vis: null, anim: null, prev: V.copy(c.ch.position), look: null, combatant: c };
@@ -2722,7 +2682,7 @@ varying vec3 vDetailPos;
     // on the Character icon says you have some to spend.
     const PG = CD.progression;
     const num = (n) => Math.round(n).toLocaleString('en');
-    const pct = (k) => '+' + Math.round((k - 1) * 100) + '%';
+    const pct = (k) => (k >= 1 ? '+' : '-') + Math.abs(Math.round((k - 1) * 100)) + '%';
     const STAT_TEXT = PG.stat_text;
     // (round 32: a point is worth a little less each level past 10, as gear brings more of them: say what it does now)
     function statText(st, e) {
@@ -13845,6 +13805,24 @@ varying vec3 vDetailPos;
         leader42: (id) => { const c = leaders.get(id); return c ? { name: c.name, dead: c.dead, elite: !!c.elite, state: c.state, hp: c.health } : null; },
         kill42: (id) => { const c = leaders.get(id); if (c && !c.dead) cw.kill(c, playerCombat); handleCombatEvents(); return !!c; },
         fell42: (sp) => { const c = wilds.summon({ level: 1, members: [], species: sp, pos: [player.position.x, 0, player.position.z], r: 10, packState: { alert: true, dart: null, dartUntil: 0 } }, sp, [player.position.x + 3, 0, player.position.z], playerCombat); handleCombatEvents(); cw.kill(c, playerCombat); handleCombatEvents(); return true; },
+        // (a studio: people side by side on a plain ground, for looking at them; o.pose: a function of the joints)
+        lookOf42: (id) => lookOf(id),
+        studio42: (looks, o = {}) => {
+          looks = looks.map((L) => (L.foe ? Object.assign({}, lookOf(L.foe), L) : L));
+          const sc = new THREE.Scene(); sc.background = new THREE.Color(0.32, 0.35, 0.38);
+          sc.add(new THREE.HemisphereLight(0xcfe0ff, 0x6a5a48, 0.9)); const sun = new THREE.DirectionalLight(0xfff0d8, 1.9); sun.position.set(3, 5, 5); sc.add(sun);
+          const W = canvas.width, H = canvas.height, cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 100), gap = o.gap || 1.15, n = looks.length;
+          let tris = 0;
+          looks.forEach((L, i) => {
+            const v = L.creature ? buildCreature(L.creature) : buildLook(L); v.root.position.set((i - (n - 1) / 2) * gap, 0, 0); v.root.rotation.y = L.yaw === undefined ? (o.yaw || 0) : L.yaw;
+            if (L.weapon) setWeaponVisual(v, L.weapon);
+            if (L.anim && v.joints) { const ch = Object.assign({ state: 'ground', facingYaw: 0, velocity: { x: 0, y: 0, z: 0 }, def: { sprint_speed: 7 }, getHorizontalSpeed: () => L.anim.speed || 0, getFacingDirection: () => ({ x: 0, z: 1 }) }, L.anim); if (L.anim.speed) ch.velocity = { x: 0, y: 0, z: L.anim.speed }; if (L.anim.style) ch.combat = { cw: { time: 1 }, weapon: () => ({ style: L.anim.style }), target: { dead: false }, engaged: true, state: 'hostile', action: L.anim.t === undefined ? null : { type: 'attack', style: L.anim.style, variant: L.anim.variant || 0, t: L.anim.t, hitAt: 0.3, duration: 0.7 } }; const an = new S.CharacterAnimator(ch, v.joints, v.hipsY); if (L.anim.idle !== undefined) an.idle = L.anim.idle; if (L.anim.phase !== undefined) an.phase = L.anim.phase; for (let k = 0; k < (L.frames || 40); k++) an.process(1 / 60); v.visual.position.z = an.lunge; }
+            sc.add(v.root); tris += (v.bodyTris || 0) + (v.gearTris || 0); });
+          const h = o.h || 1.95, dist = Math.max(h / 2 / Math.tan(12 * Math.PI / 180), n * gap / 2 / Math.tan(12 * Math.PI / 180) / cam.aspect) * 1.03;
+          cam.position.set(0, (o.y || h / 2) + 0.25, dist); cam.lookAt(0, o.y || h / 2 - 0.03, 0);
+          renderer.setRenderTarget(null); renderer.render(sc, cam); const url = canvas.toDataURL('image/jpeg', 0.92);
+          return { url, tris };
+        },
         // (a quest put on, whatever comes before it; `left` < 0: that many still to do)
         forceQuest42: (id, left) => { questLog.state[id] = { stage: 'active', count: left < 0 ? CD.quests[id].goal.count + left : 0 }; atlas.track('quest:' + id); questSpotsAt = 0; afterQuest(); return true; },
         send42: (id) => sendWord(id), canSend42: (id) => canSend(id), way42: () => !!(way && way.visible), interact42: () => { interact(); return true; }, talk42: (g) => { openDialog(g); return [...dialogActions.querySelectorAll('button')].map((b) => b.textContent); },

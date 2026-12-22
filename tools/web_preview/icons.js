@@ -27,7 +27,7 @@
   const dot = (cx, cy, r, fill, stroke = 'none', w = 0) =>
     `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"${stroke !== 'none' ? ` stroke="${stroke}" stroke-width="${w}"` : ''}/>`;
   const turn = (deg, body) => `<g transform="rotate(${deg} 16 16)">${body}</g>`;
-  const wrap = (body, cls) => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
+  const wrap = (body, cls) => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 32 32" aria-hidden="true"><g filter="url(#paint)">${body}</g></svg>`;     // (round 42: the painted finish: page.html)
   const hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
 
   // ---------------------------------------------------------------- armour, one shape per slot
@@ -529,6 +529,19 @@
   };
   function bagIcon(kind, cls) { return BAG[kind] ? wrap(BAG[kind](), cls) : ''; }
 
+  // Round 42: the page's own buttons, as painted things.
+  const UI = {
+    menu: () => path('M13.6 3.4 H18.4 L19.2 7 L22.4 8.6 L25.6 6.6 L28.6 10.2 L26.4 13.2 L27.2 16.6 L30 18.6 L28 23 L24.4 22.6 L21.8 25 L21.8 28.6 H17 L15.6 25.4 L12 25 L9 27.4 L5.2 24.4 L6.4 21 L4.6 17.8 L1.8 16 L3.4 11.4 L7 11.4 L9.4 8.4 L9.2 5 Z', '#9aa7c4', '#2a3350', 1.2) + dot(16, 16, 5.4, '#2a3350') + dot(16, 16, 3.4, '#f2b547', '#7b4516', 1),
+    person: () => path('M6.4 14.6 Q6.4 4.4 16 4.4 Q25.6 4.4 25.6 14.6 V22.6 L20.4 28 H11.6 L6.4 22.6 Z', '#a9b4cc', '#2a3350', 1.3) + path('M8 13 H24 V17.2 H18 V25.6 H14 V17.2 H8 Z', '#1a2138') + path('M14.4 1.8 H17.6 V12.4 H14.4 Z', '#e8553a', '#6a1a10', 1) + path('M6.4 11.6 H25.6 V13.4 H6.4 Z', '#f2b547'),
+    talents: () => path('M4 7.6 L15 5.2 V26.4 L4 28 Z', '#7a4fd0', '#2b1560', 1.2) + path('M28 7.6 L17 5.2 V26.4 L28 28 Z', '#8f63e6', '#2b1560', 1.2) + path('M15 5.2 H17 V27.6 H15 Z', '#4b2a94') + path('M16 8.4 L18.6 13.6 L24.2 14.4 L20.2 18.4 L21.2 24 L16 21.4 L10.8 24 L11.8 18.4 L7.8 14.4 L13.4 13.6 Z', '#ffd257', '#8a4d0c', 1),
+    map: () => path('M3.4 8 L11.6 5 L20.4 8 L28.6 5 V24.6 L20.4 27.6 L11.6 24.6 L3.4 27.6 Z', '#f1dfae', '#6a4a1c', 1.2) + path('M11.6 5 L20.4 8 V27.6 L11.6 24.6 Z', '#d9bf83') + path('M4.6 19 Q9 14.4 13 18.4 T21.4 17.4 L27.4 20', 'none', '#4aa3c9', 2) + path('M20 15.6 Q15.6 10.2 15.6 7 Q15.6 2.8 20 2.8 Q24.4 2.8 24.4 7 Q24.4 10.2 20 15.6 Z', '#e8452f', '#6a1a10', 1) + dot(20, 7, 1.6, '#fff1d8'),
+    build: () => turn(-38, path('M14.2 12 H17.8 V29.6 H14.2 Z', '#b0743a', '#4a2a10', 1.1) + path('M6.4 4.4 H23.4 L26.6 8 L23.4 12.6 H6.4 Z', '#b7c1d6', '#2a3350', 1.3) + path('M12.8 4.4 H19.2 V12.6 H12.8 Z', '#f2b547', '#7b4516', 1)),
+    attack: () => turn(45, path('M12.6 8 L16 2 L19.4 8 V20 H12.6 Z', '#e4ebf6', '#39435f', 1.2) + path('M16 2 L19.4 8 V20 H16 Z', '#aeb9d2') + path('M8.6 19.4 H23.4 V22.8 H8.6 Z', '#ffc845', '#7b4516', 1.1) + path('M14.2 22.8 H17.8 V28.4 H14.2 Z', '#8a4a24', '#3d1d0a', 1) + dot(16, 29.4, 2.2, '#ffc845', '#7b4516', 1)),
+    parry: () => path('M16 2.8 L27 6.8 V15 Q27 24.4 16 29.4 Q5 24.4 5 15 V6.8 Z', '#5f86d8', '#1c2850', 1.4) + path('M16 2.8 L27 6.8 V15 Q27 24.4 16 29.4 Z', '#4467b4') + path('M16 7.6 L19 13 L25 14 L20.6 18 L21.6 24 L16 21 L10.4 24 L11.4 18 L7 14 L13 13 Z', '#ffdf7a', '#8a4d0c', 1),
+    dash: () => path('M12 5 H19.4 V16.4 L27.4 20 Q29.6 21.4 29.2 25.4 H11 Q12.6 20 12 16 Z', '#c4763a', '#43200c', 1.3) + path('M11.2 24.4 H29.4 V27.6 H11.2 Z', '#4a2a16') + path('M11.4 3.6 H20 V8 H11.4 Z', '#ffc845', '#7b4516', 1) + path('M12 11 Q5 10 1.8 5.6 Q1.6 10 4 12 Q2.8 12.4 2.4 12.2 Q3.4 16 7 16.6 Q6.6 17.4 5.8 17.8 Q9 19.6 12.4 17.6 Z', '#f4f8ff', '#5a6a94', 1),
+    jump: () => path('M16 2.4 L27.6 13.6 H21 V20.4 H11 V13.6 H4.4 Z', '#f4ffd8', '#2f5a1c', 1.4) + path('M11 22.8 H21 V25.2 H11 Z', '#ffdf7a', '#7b4516', 0.9) + path('M12.4 27 H19.6 V29 H12.4 Z', '#ffdf7a', '#7b4516', 0.9),
+  };
+  function uiIcon(kind, cls) { return UI[kind] ? wrap(UI[kind](), cls) : ''; }
   function swatch(color) { return `<rect x="7" y="7" width="18" height="18" rx="3" fill="${color}" stroke="#2b2b2b" stroke-width="1.2"/>`; }
 
   // The icon for an item id (an <svg> string).
@@ -608,7 +621,7 @@
     return wrap(potion('healing_draught', '#9aa3a0'), 'ghost');
   }
 
-  const api = { itemIcon, iconOf, slotIcon, abilityIcon, talentIcon, treeIcon, mechanic: mechanicIcon, phase: phaseIcon, statIcon, goalIcon, bagIcon,
+  const api = { itemIcon, iconOf, slotIcon, abilityIcon, talentIcon, treeIcon, mechanic: mechanicIcon, phase: phaseIcon, statIcon, goalIcon, bagIcon, uiIcon,
     SHAPES: { armour: Object.keys(ARMOUR), weapons: Object.keys(WEAPON), materials: Object.keys(MATERIAL), tools: Object.keys(TOOL), abilities: Object.keys(ABILITY),
       // (round 21: every passive is drawn by what it does, passiveBody)
       passives: Object.keys(PASSIVE).concat(Object.values((C.DATA.talents || { trees: {} }).trees).flatMap((tr) => tr.talents.filter((t) => t.kind === 'passive').map((t) => t.id))), trees: Object.keys(TREE), legendaries: Object.keys(LEGEND), mechanics: Object.keys(MECH), stats: Object.keys(STAT), goals: Object.keys(GOAL), bags: Object.keys(BAG) } };

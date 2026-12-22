@@ -49,7 +49,7 @@ def build(offline=False):
 
     html = re.sub(r"<script([^>]*)></script>", script, page)
     # (round 27) the fonts and the pictures (art/*.webp, *.png) go inside the page as data
-    FONTS = [("Cinzel", "cinzel.woff", "400 900"), ("Barlow Semi Condensed", "barlow-500.woff", "500"),
+    FONTS = [("Cinzel", "cinzel.woff", "400 900"), ("Grenze", "grenze-700.woff", "400 900"), ("Barlow Semi Condensed", "barlow-500.woff", "500"),
              ("Barlow Semi Condensed", "barlow-600.woff", "600"), ("Barlow Semi Condensed", "barlow-700.woff", "700"),
              ("JetBrains Mono", "mono-500.woff", "500")]
     faces = "".join(f'@font-face{{font-family:"{fam}";src:url(data:font/woff;base64,{_b64(HERE / "fonts" / f)}) format("woff");'

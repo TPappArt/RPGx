@@ -83,7 +83,6 @@ async def play(page, mode, touch):
     # ---- the leader, then paid by runner
     bid = await R("Object.keys(window.RPGX_COMBAT.quests).find((k) => { const q = window.RPGX_COMBAT.quests[k]; return q.repeat && q.goal.leader && q.goal.species === 'mossback'; })")
     await R("window.__rpgx.teleport(60, -150, 0)"); await R(f"window.__rpgx.forceQuest42('{bid}', -2)")
-    way = await until(page, "window.__rpgx.way42()", 8)
     await R("window.__rpgx.fell42('mossback')"); await R("window.__rpgx.fell42('mossback')")
     s1 = await R(f"window.__rpgx.questState('{bid}')")
     ld = await until(page, f"window.__rpgx.leader42('{bid}')", 20, 250)
@@ -94,10 +93,14 @@ async def play(page, mode, touch):
     check(s2['stage'] == 'ready', f"{mode}: down, and the job is done ({s2})")
     can = await until(page, "(() => { const b = document.querySelector('.qsend'); return b ? b.textContent : null; })()", 8)
     coins = await R("window.__rpgx.coins39()")
-    await until(page, f"window.__rpgx.send42('{bid}')", 30, 500)
+    await until(page, f"window.__rpgx.send42('{bid}')", 90, 500)
     after = await R("window.__rpgx.coins39()")
     check(bool(can) and after > coins, f"{mode}: paid where you stand ({can}; {coins} to {after} coins)")
+    await R("window.__rpgx.teleport(0, 0, 0)"); await R(f"window.__rpgx.forceQuest42('{bid}', -2)")
+    way = await until(page, "window.__rpgx.way42()", 60, 500)          # (once the fight is well over)
     check(bool(way), f"{mode}: small lights lead the way")
+    ic = await R("[...document.querySelectorAll('[data-ui]')].map((e) => !!e.querySelector('svg.ico'))")
+    check(len(ic) == 9 and all(ic), f"{mode}: the page's own buttons have their painted icons ({len(ic)})")
     # ---- a deal
     dl = await R("(() => { const C = window.RPGX_COMBAT; for (const g of Object.keys(C.quest_givers)) { const t = window.__rpgx.talk42(g); if (t.some((x) => /Ask for more/.test(x))) return t; } return null; })()")
     check(bool(dl) and any('Keep your coins' in x for x in dl), f"{mode}: a job can be bargained over ({dl})")

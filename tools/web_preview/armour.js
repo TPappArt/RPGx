@@ -140,6 +140,11 @@
     }
   }
 
+  // is this corner the hand's (more than any other joint's)?
+  function handVert(D, v) {
+    let b = 0; for (let q = 1; q < 4; q++) if (D.SW[v * 4 + q] > D.SW[v * 4 + b]) b = q;
+    const j = D.SK[v * 4 + b]; return j === D.J.HandL[3] || j === D.J.HandR[3];
+  }
   function buildArmour(base, look, sets, regions) {
     const D = decode(base);
     const { V, F, N, SK, SW, RG, J } = D;
@@ -163,6 +168,7 @@
       let lo = Infinity, hi = -Infinity, cx = 0, n = 0;
       for (let f = 0; f < RG.length; f++) {
         if (RG[f] !== code) continue;
+        if (slot === 'gloves' && [0, 1, 2].every((k) => handVert(D, F[f * 3 + k]))) continue;          // (round 42: closed fists: dress.js)
         tris.push(f);
         const y = (V[F[f * 3] * 3 + 1] + V[F[f * 3 + 1] * 3 + 1] + V[F[f * 3 + 2] * 3 + 1]) / 3;
         lo = Math.min(lo, y); hi = Math.max(hi, y);
@@ -353,7 +359,7 @@
     }
   }
 
-  const api = { buildArmour, decode, SLOT_REGION };
+  const api = { buildArmour, decode, handVert, SLOT_REGION };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPGxArmour = api;
 })(typeof window !== 'undefined' ? window : globalThis);
