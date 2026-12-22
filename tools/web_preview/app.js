@@ -127,6 +127,41 @@
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
+    // Round 42 (owner, 2026-12-22: "Build a better looking world and characters. we still need to look low poly"): every
+    // lit surface gets one last touch in its shader, so it costs no extra pass on a phone:
+    //   - the haze is a little warm toward the sun and cool away from it, and keeps near things clear for longer;
+    //   - a light grade: richer colours, shadows lifted toward blue instead of black;
+    //   - people and creatures (RIM) carry a thin edge of sky light, so they stand out from the land.
+    {
+      const L = THREE.ShaderLib.physical;
+      L.fragmentShader = L.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', `
+        #ifdef RIM
+          vec3 rimV = normalize(vViewPosition);
+          float rimK = pow(1.0 - saturate(dot(normal, rimV)), 2.6);
+          float rimUp = 0.45 + 0.55 * saturate(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)) + 0.35);
+          outgoingLight += (diffuseColor.rgb * 0.9 + vec3(0.10, 0.12, 0.15)) * rimK * rimUp * 0.75;
+        #endif
+        gl_FragColor = vec4( outgoingLight, diffuseColor.a );`).replace('#include <fog_fragment>', `
+        {
+          float gl = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 gc = mix(vec3(gl), gl_FragColor.rgb, 1.16);
+          float gs = 1.0 - gl;
+          gc += vec3(0.012, 0.022, 0.055) * gs * gs * gs;
+          gl_FragColor.rgb = clamp(gc, 0.0, 1.0);
+        }
+        #ifdef USE_FOG
+          #ifndef FOG_EXP2
+          float fogFactor = pow(smoothstep(fogNear, fogFar, fogDepth), 1.25);
+          vec3 fogTone = fogColor;
+          #if NUM_DIR_LIGHTS > 0
+            float sunward = dot(-normalize(vViewPosition), directionalLights[0].direction);
+            fogTone *= mix(vec3(0.93, 0.98, 1.05), vec3(1.05, 1.0, 0.92), smoothstep(-0.5, 0.9, sunward));
+            fogTone = mix(fogTone, fogColor, fogFactor);           // (all the way out: the horizon's own colour)
+          #endif
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogTone, fogFactor);
+          #endif
+        #endif`);
+    }
     const scene = new THREE.Scene();
     const srgb = (c) => new THREE.Color(c[0], c[1], c[2]).convertSRGBToLinear();
     // Round 8: the land reaches ~370 m out and the distant mountains ~970 m, so the far plane is far.
@@ -172,9 +207,9 @@
     }
 
     // Golden late-afternoon light after the concept art (cool sky light, warm low sun, long shadows).
-    const hemi = new THREE.HemisphereLight(srgb([0.60, 0.70, 0.90]), srgb([0.50, 0.42, 0.30]), 0.72);
+    const hemi = new THREE.HemisphereLight(srgb([0.66, 0.77, 0.97]), srgb([0.56, 0.52, 0.42]), 1.12);     // (round 42: more sky light: the shadows are blue, not black)
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(srgb([1.0, 0.82, 0.58]), 1.95);
+    const sun = new THREE.DirectionalLight(srgb([1.0, 0.85, 0.62]), 2.0);
     // Lower than the Godot sun (about 38 degrees up), from the same side.
     const SUN_OFFSET = new THREE.Vector3(12.65, 17.0, 18.0);
     sun.castShadow = true;
@@ -193,7 +228,9 @@
     if (typeof DETAIL !== 'undefined' && DETAIL && renderer.capabilities && renderer.capabilities.isWebGL2) {
       DETAIL_UNIFORMS.on = true;
       DETAIL_UNIFORMS.scale.value = DETAIL.scale.map((s) => 1 / s);
-      DETAIL_UNIFORMS.strength.value = DETAIL.strength.slice();
+      // (round 42: the textures were as loud as the shapes: a hint of them now, the facets and colours do the work)
+      const QUIET = { grass: 0.16, dirt: 0.26, sand: 0.18, rock: 0.38, cobble: 0.45, masonry: 0.42, planks: 0.38, bark: 0.4, thatch: 0.42, plaster: 0.16, leaves: 0.14, cloth: 0.2 };
+      DETAIL_UNIFORMS.strength.value = DETAIL.layers.map((n, i) => (QUIET[n] !== undefined ? QUIET[n] : DETAIL.strength[i]));
       const img = new Image();
       img.onload = () => {
         const n = DETAIL.size, L = DETAIL.layers.length;
@@ -292,6 +329,16 @@ varying vec3 vDetailPos;
               if (dw.x > 0.02) dt += texture(detailMap, vec3(dp.zy, vDetailLayer)).r * dw.x;
               if (dw.z > 0.02) dt += texture(detailMap, vec3(dp.xy, vDetailLayer)).r * dw.z;
               diffuseColor.rgb *= mix(1.0, dt * 2.0, ds);
+              // round 42: the ground in broad soft patches (sunny, mossy, dry); crowns light on top and deep below
+              if (dl >= 1 && dl <= 3) {
+                vec2 gp = vDetailPos.xz;
+                float g1 = sin(gp.x * 0.11 + sin(gp.y * 0.07) * 1.7) * sin(gp.y * 0.13 + 1.3 + sin(gp.x * 0.05) * 1.4);
+                float g2 = sin(gp.x * 0.43 + gp.y * 0.21) * sin(gp.y * 0.37 - gp.x * 0.17 + 0.8);
+                float gv = g1 * 0.7 + g2 * 0.3;
+                diffuseColor.rgb *= dl == 1 ? mix(vec3(0.80, 0.93, 0.88), vec3(1.16, 1.07, 0.86), gv * 0.5 + 0.5) : mix(vec3(0.90, 0.92, 0.96), vec3(1.09, 1.04, 0.96), gv * 0.5 + 0.5);
+              } else if (dl == 11) {
+                diffuseColor.rgb *= mix(vec3(0.70, 0.82, 0.86), vec3(1.20, 1.15, 0.90), clamp(abs(dn.y) * 0.75 + 0.2, 0.0, 1.0));
+              }
             }
           }`);
       };
@@ -508,6 +555,57 @@ varying vec3 vDetailPos;
     // Prop shapes: the few detail patches (tree, bushes, grass, rock merged into one shape),
     // the walls' stones and planks, and the props of the camp, yard, ruins, arena and the cave.
     const shapes = {};
+    // Round 42: what makes a house look lived in, as boxes laid on its walls (it stands 5 x 6 m, its ridge along z, the
+    // door at the +z end): a stone footing, framed windows with a warm light in them, shutters, flower boxes, a hood over
+    // the door with its step, beams under the eaves, a ridge board and a chimney.
+    function dressHouse(id) {
+      if (id !== 'house_timber' && id !== 'house_stone') return null;
+      const p = [], c = [], m = [], timber = id === 'house_timber', LAY = { stone: 6, wood: 7, flat: 0, leaf: 11 };
+      let seed = timber ? 3 : 8, top = 0;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const box = (x, y, z, w, h, d, col, lay, tilt = 0) => {
+        const v = [];
+        for (const [a, b, e] of [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]) v.push([x + a * w / 2, y + b * h / 2 + tilt * a * w / 2, z + e * d / 2]);
+        top = Math.max(top, y + h / 2);
+        for (const [a, b, e, f] of [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]]) {
+          const k = 0.92 + 0.14 * rnd();
+          for (const t of [[a, b, e], [a, e, f]]) { for (const i of t) p.push(...v[i]); c.push(...col.map((n) => Math.max(0, Math.min(255, Math.round(n * k))))); m.push(LAY[lay]); }
+        }
+      };
+      const WOOD = [104, 72, 46], DARK = [78, 53, 35], STONE = [150, 143, 130], GLOW = [255, 205, 118], SHUT = timber ? [72, 112, 108] : [142, 74, 56];
+      const E = timber ? 3.0 : 3.2;
+      box(0, 0.16, 0, 5.24, 0.36, 6.24, STONE, 'stone');
+      const windowX = (sx, z, box42) => {                       // on a long wall
+        const X = sx * 2.56;
+        box(X, 1.92, z, 0.05, 0.78, 0.78, GLOW, 'flat');
+        for (const e of [-0.44, 0.44]) box(X + sx * 0.03, 1.92, z + e, 0.12, 0.98, 0.1, WOOD, 'wood');
+        for (const e of [-0.44, 0.44]) box(X + sx * 0.03, 1.92 + e, z, 0.12, 0.1, 0.98, WOOD, 'wood');
+        box(X + sx * 0.03, 1.92, z, 0.07, 0.8, 0.05, DARK, 'wood'); box(X + sx * 0.03, 1.92, z, 0.07, 0.05, 0.8, DARK, 'wood');
+        for (const e of [-0.74, 0.74]) box(X + sx * 0.03, 1.92, z + e, 0.07, 0.92, 0.42, SHUT, 'wood');
+        if (box42) {
+          box(X + sx * 0.17, 1.34, z, 0.28, 0.2, 1.0, DARK, 'wood');
+          for (let k = 0; k < 5; k++) { box(X + sx * 0.18, 1.5, z - 0.4 + k * 0.2, 0.18, 0.16, 0.16, [86, 128, 60], 'leaf'); if (k % 2 === 0) box(X + sx * 0.2, 1.61, z - 0.4 + k * 0.2, 0.11, 0.1, 0.11, k === 2 ? [240, 226, 210] : [214, 84, 74], 'flat'); }
+        }
+      };
+      windowX(1, 0.9, true); windowX(-1, 0.9, timber); windowX(1, -1.5, !timber); windowX(-1, -1.5, false);
+      // the door's end
+      box(0, 0.1, 3.34, 1.5, 0.2, 0.7, STONE, 'stone');
+      for (const e of [-0.68, 0.68]) box(e, 1.14, 3.1, 0.14, 2.28, 0.16, DARK, 'wood');
+      box(0, 2.32, 3.1, 1.56, 0.16, 0.18, DARK, 'wood');
+      box(-0.42, 2.62, 3.46, 0.95, 0.07, 0.86, WOOD, 'wood', 0.42); box(0.42, 2.62, 3.46, 0.95, 0.07, 0.86, WOOD, 'wood', -0.42);
+      for (const e of [-0.72, 0.72]) box(e, 2.36, 3.4, 0.08, 0.1, 0.6, DARK, 'wood');
+      box(0.98, 1.95, 3.14, 0.16, 0.26, 0.16, GLOW, 'flat'); box(0.98, 2.12, 3.14, 0.22, 0.06, 0.22, DARK, 'wood');
+      // the roof: rafters' ends under the eaves, a ridge board, bargeboards
+      for (let z = -2.9; z <= 2.95; z += 0.83) for (const e of [-1, 1]) box(e * 2.76, E - 0.09, z, 0.4, 0.11, 0.12, DARK, 'wood');
+      box(0, 5.03, 0, 0.24, 0.14, 6.75, timber ? [132, 78, 52] : [66, 70, 78], 'wood');
+      const run = 2.95, rise = 5.0 - (E - 0.05), sl = rise / run;
+      for (const z of [-3.34, 3.34]) for (const e of [-1, 1]) box(e * run / 2, E - 0.05 + rise / 2 - 0.02, z, run + 0.06, 0.2, 0.08, WOOD, 'wood', -e * sl);
+      if (timber) {
+        box(-1.35, 4.75, -1.5, 0.74, 1.9, 0.74, STONE, 'stone'); box(-1.35, 5.72, -1.5, 0.9, 0.14, 0.9, [124, 117, 106], 'stone');
+        box(0, 3.75, 3.33, 0.13, 1.5, 0.05, DARK, 'wood');
+      }
+      return { p, c, m, top };
+    }
     const shapeOf = (id) => {
       if (shapes[id]) return shapes[id];
       const tpl = ENV.templates[id] || WORLD.kit[id];                 // round 8: the areas' and dungeons' extra shapes
@@ -516,6 +614,13 @@ varying vec3 vDetailPos;
       for (let i = 0; i < raw.length; i++) positions[i] = raw[i] / 1000;
       let top = 0;
       for (let i = 1; i < positions.length; i += 3) top = Math.max(top, positions[i]);
+      const more = tpl.m && dressHouse(id);                          // (round 42: houses with windows, shutters, a chimney...)
+      if (more) {
+        const P = new Float32Array(positions.length + more.p.length), C0 = bytesOf(tpl.c), M0 = bytesOf(tpl.m), C1 = new Uint8Array(C0.length + more.c.length), M1 = new Uint8Array(M0.length + more.m.length);
+        P.set(positions); P.set(more.p, positions.length); C1.set(C0); C1.set(more.c, C0.length); M1.set(M0); M1.set(more.m, M0.length);
+        shapes[id] = { tpl, geo: facetGeometry(P, C1, M1), reach: reachOf(P), tris: P.length / 9, top: Math.max(top, more.top) };
+        return shapes[id];
+      }
       shapes[id] = { tpl, geo: facetGeometry(positions, bytesOf(tpl.c), tpl.m ? bytesOf(tpl.m) : null), reach: reachOf(positions), tris: positions.length / 9, top };
       return shapes[id];
     };
@@ -768,7 +873,8 @@ varying vec3 vDetailPos;
       return m;
     }
     // One material for every body: colours are per facet (vertex colours). r128 needs skinning: true.
-    const bodyMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, skinning: true });
+    const bodyMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, metalness: 0, skinning: true });
+    bodyMaterial.defines.RIM = '';                        // (round 42)
     const toLinear = (c) => c.map((x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
     // Body geometry for one base, skin option and colour overrides ({material name: sRGB}).
     // `hide`: armour region codes whose triangles are left out (covered by armour).
@@ -799,12 +905,36 @@ varying vec3 vDetailPos;
         let c = mt.c;
         if (overrides && overrides[mt.n]) c = overrides[mt.n];
         else if (mt.n.indexOf('skin') === 0) c = c.map((x, k) => Math.min(1, x * skinRGB[k] / Math.max(baseSkin[k], 1e-3)));
+        // (round 42: eyes you can read from across a camp: bright whites, a clear iris)
+        if (mt.n === 'eye_white') c = [0.93, 0.93, 0.88]; else if (mt.n === 'iris') c = c.map((x) => Math.min(1, x * 1.45 + 0.04));
         return toLinear(c);
       });
+      // round 42: hair (and beards, manes) in clumps: every facet of it rises to a point, leaning down and back, so it
+      // reads as cut locks and not as a cap
+      const locks = [], hairy = b.mats.map((mt) => mt.n === 'hair');
       const keep = [];
       for (let t = 0; t < f.length / 3; t++) if (!rg || hide.indexOf(rg[t]) < 0) keep.push(t);
-      const corners = keep.length * 3, pos = new Float32Array(corners * 3), col = new Float32Array(corners * 3);
+      const P0 = (i) => [v[i * 3] / 1000, v[i * 3 + 1] / 1000, v[i * 3 + 2] / 1000];
+      for (const t of keep) {
+        if (!hairy[m[t]]) continue;
+        const A = P0(f[t * 3]), B = P0(f[t * 3 + 1]), D = P0(f[t * 3 + 2]);
+        const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [D[0] - A[0], D[1] - A[1], D[2] - A[2]];
+        const nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], area = Math.hypot(...nn);
+        if (area < 2.4e-4) continue;                               // (brows, lashes: as they are)
+        const h1 = Math.abs(Math.sin(t * 91.7 + 1.3) * 43758.5453) % 1, h = Math.min(0.05, Math.sqrt(area) * (0.38 + 0.4 * h1));
+        const tip = [0, 1, 2].map((k) => (A[k] + B[k] + D[k]) / 3 + nn[k] / area * h + (k === 1 ? -0.35 * h : k === 2 ? -0.3 * h : 0));
+        locks.push({ t, tip, h1 });
+      }
+      const corners = (keep.length + locks.length * 3) * 3, pos = new Float32Array(corners * 3), col = new Float32Array(corners * 3);
       const si = new Uint16Array(corners * 4), swt = new Float32Array(corners * 4);
+      locks.forEach(({ t, tip, h1 }, li) => {
+        for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) {
+          const o = (keep.length + li * 3 + e) * 3 + k, i = f[t * 3 + (k === 2 ? 0 : (e + k) % 3)], q0 = k === 2 ? tip : P0(i), c = colours[m[t]], sh = (k === 2 ? 1.75 : 0.95) * (0.85 + 0.35 * h1);
+          pos.set(q0, o * 3);
+          col[o * 3] = c[0] * sh; col[o * 3 + 1] = c[1] * sh; col[o * 3 + 2] = c[2] * sh;
+          for (let q = 0; q < 4; q++) { si[o * 4 + q] = sk[i * 4 + q]; swt[o * 4 + q] = sw[i * 4 + q] / 255; }
+        }
+      });
       for (let n = 0; n < keep.length; n++) {
         const t = keep[n];
         const h = Math.sin(t * 12.9898 + 4.1) * 43758.5453;
@@ -849,6 +979,60 @@ varying vec3 vDetailPos;
       for (const slot of PLAIN_SLOTS) if (!a[slot]) { a[slot] = plainSet(look.overrides && look.overrides.underwear); added = true; }
       return added ? Object.assign({}, look, { armour: a }) : look;
     }
+    // Round 42: loose cloth over the tight clothes: a tunic's skirt under the belt and a wound scarf with its tail, on
+    // plain clothes, cloth and leather. Rings laid round the body's own outline (so they fit all ten bodies), carried by
+    // the hips and thighs, and by the neck.
+    const SCARVES = [[0.50, 0.22, 0.17], [0.18, 0.34, 0.36], [0.58, 0.44, 0.20], [0.27, 0.35, 0.21], [0.36, 0.24, 0.36], [0.23, 0.29, 0.42]];
+    function clothExtras(baseId, armour) {
+      const out = { pos: [], col: [], sk: [], sw: [] }, set = armour.chest, S0 = armourSets[set];
+      if (!S0 || !(S0.plain || /leather|cloth/.test(set))) return out;
+      const b = MODEL.bases[baseId], v = int16Of(b.v), sk = bytesOf(b.sk), sw = bytesOf(b.sw), J = {}, at = [];
+      b.joints.forEach((j, i) => { const o = j.p >= 0 ? at[j.p] : [0, 0, 0]; at[i] = [o[0] + j.t[0] / 1000, o[1] + j.t[1] / 1000, o[2] + j.t[2] / 1000]; J[j.n] = i; });
+      const N = 12, near = (y0, y1, joints) => {                 // the body's outline there: a centre and a reach each way
+        const R = new Array(N).fill(0); let cx = 0, cz = 0, n = 0; const pts = [];
+        for (let i = 0; i < v.length / 3; i++) {
+          let best = 0; for (let q = 1; q < 4; q++) if (sw[i * 4 + q] > sw[i * 4 + best]) best = q;
+          const y = v[i * 3 + 1] / 1000;
+          if (y < y0 || y > y1 || !joints.includes(sk[i * 4 + best])) continue;
+          pts.push([v[i * 3] / 1000, v[i * 3 + 2] / 1000]); cx += v[i * 3] / 1000; cz += v[i * 3 + 2] / 1000; n++;
+        }
+        if (n < 6) return null;
+        cx /= n; cz /= n;
+        for (let k = 0; k < N; k++) { const a = k / N * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a); for (const [x, z] of pts) R[k] = Math.max(R[k], (x - cx) * dx + (z - cz) * dz); }
+        return { cx, cz, R };
+      };
+      const push = (q, c, w) => { out.pos.push(...q); out.col.push(c[0], c[1], c[2]); const ks = Object.keys(w); for (let i = 0; i < 4; i++) { out.sk.push(ks[i] !== undefined ? +ks[i] : 0); out.sw.push(ks[i] !== undefined ? w[ks[i]] : 0); } };
+      const face = (a, b1, c1, c, wa, wb, wc) => { push(a, c, wa); push(b1, c, wb); push(c1, c, wc); };
+      const hue = [...(baseId + set)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7), base = toLinear((S0.colors && S0.colors.base) || [0.6, 0.55, 0.45]);
+      const hipY = at[J.Hips][1], ring = near(hipY - 0.06, hipY + 0.12, [J.Hips, J.Spine, J.HipL, J.HipR]);
+      if (ring) {
+        const pt = (k, y, add) => { const a = k / N * Math.PI * 2, r = ring.R[k % N] + add; return [ring.cx + Math.sin(a) * r, y, ring.cz + Math.cos(a) * r]; };
+        const wTop = { [J.Hips]: 1 }, wLow = (k) => { const x = Math.sin(k / N * Math.PI * 2); return Math.abs(x) < 0.2 ? { [J.Hips]: 0.6, [J.HipL]: 0.2, [J.HipR]: 0.2 } : { [J.Hips]: 0.45, [x > 0 ? J.HipL : J.HipR]: 0.55 }; };
+        for (let k = 0; k < N; k++) {
+          const k2 = (k + 1) % N, y1 = hipY + 0.085, y2 = hipY - 0.17 - 0.035 * (k % 2), y3 = hipY - 0.17 - 0.035 * (k2 % 2);
+          const A = pt(k, y1, 0.018), B = pt(k2, y1, 0.018), D = pt(k, y2, 0.065), E = pt(k2, y3, 0.065), sh = 0.82 + 0.2 * (k % 2), c = base.map((x) => x * sh), dk = base.map((x) => x * 0.35);
+          face(D, E, B, c, wLow(k), wLow(k2), wTop); face(D, B, A, c.map((x) => x * 1.07), wLow(k), wTop, wTop);
+          face(E, D, B, dk, wLow(k2), wLow(k), wTop); face(B, D, A, dk, wTop, wLow(k), wTop);
+        }
+      }
+      const nY = at[J.Neck][1], nr = !armour.helmet || armour.helmet !== 'steel' ? near(nY - 0.02, nY + 0.05, [J.Neck, J.Spine, J.Head]) : null;
+      if (nr) {
+        const c0 = toLinear(SCARVES[hue % SCARVES.length]), w = { [J.Spine]: 0.5, [J.Neck]: 0.5 };
+        const lim = nr.R.slice().sort((x, y) => x - y)[5] * 1.35;
+        const pt = (k, y, add) => { const a = k / N * Math.PI * 2, r = Math.min(nr.R[k % N], lim) + add; return [nr.cx + Math.sin(a) * r, y + 0.018 * Math.cos(a * 1 + 2.6), nr.cz + Math.cos(a) * r]; };
+        const rows = [[-0.075, 0.03], [-0.045, 0.045], [-0.01, 0.036], [0.012, 0.008]];
+        for (let r = 0; r < 3; r++) for (let k = 0; k < N; k++) {
+          const k2 = (k + 1) % N, A = pt(k, nY + rows[r][0], rows[r][1]), B = pt(k2, nY + rows[r][0], rows[r][1]), D = pt(k, nY + rows[r + 1][0], rows[r + 1][1]), E = pt(k2, nY + rows[r + 1][0], rows[r + 1][1]);
+          const c = c0.map((x) => x * (0.75 + 0.2 * r + 0.12 * ((k + r) % 2)));
+          face(A, B, E, c, w, w, w); face(A, E, D, c.map((x) => x * 1.06), w, w, w);
+        }
+        // the tail, down the front on one side
+        const f0 = pt(1, nY - 0.045, 0.035), W = 0.045, T = { [J.Spine]: 1 };
+        const q = [[f0[0] - W, f0[1], f0[2]], [f0[0] + W, f0[1], f0[2] - 0.01], [f0[0] + W * 1.2, f0[1] - 0.2, f0[2] + 0.055], [f0[0] - W * 1.1, f0[1] - 0.24, f0[2] + 0.06]];
+        for (const [a, b1, c1] of [[0, 3, 2], [0, 2, 1], [0, 2, 3], [0, 1, 2]]) face(q[a], q[b1], q[c1], c0, T, T, T);
+      }
+      return out;
+    }
     function armourGeometry(baseId, armour) {
       const key = 'armour/' + baseId + '/' + JSON.stringify(armour);
       if (geometryCache.has(key)) return geometryCache.get(key);
@@ -858,14 +1042,15 @@ varying vec3 vDetailPos;
         const c = toLinear([a.col[i], a.col[i + 1], a.col[i + 2]]);
         col[i] = c[0]; col[i + 1] = c[1]; col[i + 2] = c[2];
       }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(a.pos, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(a.sk, 4));
-      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(a.sw, 4));
+      const geo = new THREE.BufferGeometry(), extra = clothExtras(baseId, armour);
+      const join = (x, y, T) => { const o = new T(x.length + y.length); o.set(x); o.set(y, x.length); return o; };
+      geo.setAttribute('position', new THREE.BufferAttribute(join(a.pos, extra.pos, Float32Array), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(join(col, extra.col, Float32Array), 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(join(a.sk, extra.sk, Uint16Array), 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(join(a.sw, extra.sw, Float32Array), 4));
       geo.computeVertexNormals();
       padSphere(geo);
-      const out = { geo, hide: a.hide, tris: a.tris };
+      const out = { geo, hide: a.hide, tris: a.tris + extra.pos.length / 9 };
       geometryCache.set(key, out);
       return out;
     }
@@ -892,6 +1077,8 @@ varying vec3 vDetailPos;
         if (j.p >= 0) bones[j.p].add(bone);
         bones.push(bone);
         joints[j.n] = bone;
+        // (round 42, the character art direction's "big heads, chunky hands": a touch, so faces and grips read)
+        if (j.n === 'Head') bone.scale.setScalar(1.1); else if (j.n === 'HandL' || j.n === 'HandR') bone.scale.setScalar(1.1);
       });
       const body = new THREE.SkinnedMesh(bodyGeometry(look.base, look.skin || 0, look.overrides, arm ? arm.hide : null), bodyMaterial);
       body.add(bones[0]);
@@ -937,6 +1124,7 @@ varying vec3 vDetailPos;
     // Models from tools/asset_gen/creatures.py: rigid parts on a few joints, drawn as one skinned
     // mesh each; creature_anim.js poses the joints. Butterflies get a colour each, fish a faint glow.
     const creatureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, skinning: true });
+    creatureMaterial.defines.RIM = '';                    // (round 42)
     const fishMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.4, metalness: 0, skinning: true,
       emissive: srgb([0.22, 0.18, 0.42]), emissiveIntensity: 0.6, transparent: true, opacity: 0.88 });
     const BUTTERFLY_COLOURS = [[0.98, 0.78, 0.28], [0.95, 0.95, 0.9], [0.62, 0.72, 0.98], [0.95, 0.55, 0.32], [0.82, 0.62, 0.92]];
@@ -1092,6 +1280,33 @@ varying vec3 vDetailPos;
       roadMat: new THREE.MeshStandardMaterial({ color: srgb([0.50, 0.42, 0.31]), roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       riverMat: new THREE.MeshStandardMaterial({ color: srgb([0.27, 0.42, 0.45]), roughness: 0.3, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     } : null;
+    // Round 42: the water moves: small faceted waves that catch the sun, the sky in it at a low angle, and a line of
+    // foam that breathes along the shallows (the deep-water mesh knows its depth by its colours)
+    const waterTime = { value: 0 };
+    function livingWater(mat, foam) {
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.waterTime = waterTime;
+        shader.vertexShader = 'varying vec3 vWater;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWater = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        shader.fragmentShader = 'uniform float waterTime;\nvarying vec3 vWater;\n' + shader.fragmentShader
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            vec2 wp = vWater.xz;
+            vec2 wt = floor(wp / 1.1 + 0.35 * vec2(sin(wp.y * 0.6), sin(wp.x * 0.7)));                  // facets about a metre wide
+            float wh = fract(sin(dot(wt, vec2(12.9898, 78.233))) * 43758.5453);
+            vec2 ws = vec2(sin(wp.x * 0.55 + waterTime * 0.9 + sin(wp.y * 0.31) * 1.5), cos(wp.y * 0.61 - waterTime * 0.8 + sin(wp.x * 0.27) * 1.5)) * 0.09;
+            ws += vec2(sin(waterTime * 1.3 + wh * 6.283), cos(waterTime * 1.1 + wh * 9.0)) * 0.055;
+            normal = normalize(normal + (viewMatrix * vec4(ws.x, 0.0, ws.y, 0.0)).xyz);`)
+          .replace('vec3 outgoingLight =', `float wf = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+            reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, vec3(0.42, 0.60, 0.74), wf * 0.62);
+            ${foam ? `float shal = smoothstep(0.17, 0.30, vColor.g);
+            float line = sin(shal * 9.0 - waterTime * 1.1 + sin(vWater.x * 0.8) * 0.6 + sin(vWater.z * 0.9) * 0.6);
+            float fo = smoothstep(0.55, 0.95, line) * shal * smoothstep(1.0, 0.6, fogDepth / 120.0);
+            reflectedLight.indirectDiffuse += vec3(0.42, 0.46, 0.44) * fo;` : ''}
+            vec3 outgoingLight =`);
+      };
+      mat.customProgramCacheKey = () => 'water42' + (foam ? 'f' : '');
+      return mat;
+    }
+    if (fr) { livingWater(fr.deepMat, true); livingWater(fr.waterMat, false); livingWater(fr.riverMat, false); }
     const frEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     // Round 30: the water's colour by its depth (linear, for vertex colours): green-blue at the shore, the usual mid-way,
     // a dark blue where it is too deep to wade.
@@ -1286,6 +1501,124 @@ varying vec3 vDetailPos;
       scene.add(group);
       freeze(group);
       pp.group = group;
+    }
+    // ---- round 42: grass that stands up: tufts of a few blades in patches round you (the owner likes growth in places,
+    // not spread evenly), in the colour of the ground they grow from, with a flower here and there. Cells of 8 m are worked
+    // out once and kept; the drawn copies follow the camera. Blades lean with the wind and shrink away with distance.
+    const GRASS = { cell: 8, r: coarse ? 26 : 42, per: coarse ? 34 : 64, max: coarse ? 1900 : 7000, step: 3 };
+    const grass = { cells: new Map(), mesh: null, flowers: null, at: null, count: 0, blooms: 0, todo: [] };
+    const grassFade = { value: new THREE.Vector3() }, grassPush = { value: new THREE.Vector3() };
+    function bladeGeometry(flower) {
+      const pos = [], col = [], nor = [], idx = [];
+      const tri = (a, b, c, ca, cc) => { for (const w of [[a, b, c], [b, a, c]]) { for (const q of w) { pos.push(...q); const t = q === c ? cc : ca; col.push(t[0], t[1], t[2]); nor.push(0, 1, 0); } } };
+      const n = flower ? 1 : 5;
+      for (let k = 0; k < n; k++) {
+        const a = k * 2.4 + 0.3, r = flower ? 0 : 0.05 + 0.05 * (k % 3), x = Math.cos(a) * r, z = Math.sin(a) * r, h = flower ? 0.34 : 0.2 + 0.09 * ((k * 7) % 4);
+        const w = flower ? 0.012 : 0.028, dx = Math.cos(a + 1.57) * w, dz = Math.sin(a + 1.57) * w, lx = Math.cos(a) * h * 0.38, lz = Math.sin(a) * h * 0.38;
+        tri([x - dx, -0.03, z - dz], [x + dx, -0.03, z + dz], [x + (flower ? 0 : lx), h, z + (flower ? 0 : lz)], flower ? [0.10, 0.22, 0.05] : [0.72, 0.76, 0.66], flower ? [0.14, 0.3, 0.07] : [1.5, 1.5, 1.12]);
+      }
+      if (flower) for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2, b = a + 0.95, R = 0.055; tri([0, 0.335, 0], [Math.cos(a) * R, 0.36, Math.sin(a) * R], [Math.cos(b) * R, 0.36, Math.sin(b) * R], [1, 1, 1], [1, 1, 1]); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      return g;
+    }
+    function grassMaterial() {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.windTime = wind.time; shader.uniforms.windStrength = wind.strength;
+        shader.uniforms.grassFade = grassFade; shader.uniforms.grassPush = grassPush;
+        shader.vertexShader = 'uniform float windTime;\nuniform float windStrength;\nuniform vec3 grassFade;\nuniform vec3 grassPush;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec2 gb = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          float gd = distance(gb, grassFade.xy) / grassFade.z;
+          float gk = 1.0 - smoothstep(0.72, 1.0, gd);
+          transformed *= gk;
+          float gh = max(transformed.y, 0.0);
+          float gw = sin(windTime * 1.6 + gb.x * 0.35 + gb.y * 0.22) * 0.5 + sin(windTime * 0.5 + gb.x * 0.05) * 0.5;
+          vec2 away = gb - grassPush.xz; float ad = length(away);
+          vec2 shove = ad < 0.9 ? away / max(ad, 0.05) * (0.9 - ad) : vec2(0.0);
+          transformed.xz += (vec2(0.32, 0.14) * gw * windStrength + shove * 1.1) * gh;`);
+      };
+      m.customProgramCacheKey = () => 'grass42';
+      return m;
+    }
+    // the ground's facet under a point (its colour and kind), or null where no piece is built
+    function facetUnder(x, z) {
+      const [i, j] = frontier.chunkAt(x, z), ch = fr.chunks.get(i + ',' + j);
+      if (!ch) return null;
+      const per = FR.CHUNK / FR.STEP, fx = (x - ch.x0) / FR.STEP, fz = (z - ch.z0) / FR.STEP, ci = Math.min(per - 1, Math.floor(fx)), cj = Math.min(per - 1, Math.floor(fz)), u = fx - ci, w = fz - cj;
+      const k = (i * per + ci + j * per + cj) % 2 === 0 ? (u <= w ? 0 : 1) : (u + w <= 1 ? 0 : 1), t = (cj * per + ci) * 2 + k;
+      const A = ch.group.children[0].geometry.attributes;
+      return { c: A.color.array, o: t * 9, layer: A.detailLayer ? A.detailLayer.array[t * 3] : 1 };
+    }
+    const BLOOMS = [[0.95, 0.80, 0.24], [0.93, 0.93, 0.90], [0.62, 0.42, 0.85], [0.92, 0.42, 0.40]].map((c) => srgb(c));
+    const GRASSY = { grass: 1, dirt: 0.16 };
+    const LAYER_NAME = typeof DETAIL !== 'undefined' && DETAIL ? DETAIL.layers : ['flat', 'grass'];
+    function growCell(ci, cj) {
+      const G = GRASS, x0 = ci * G.cell, z0 = cj * G.cell, out = { tufts: [], blooms: [] };
+      const patch = FR.field(x0 + 4, z0 + 4, 26, 71);
+      if (patch < 0.36) return out;
+      const thick = Math.min(1, (patch - 0.36) / 0.22), n = Math.round(G.per * (0.25 + 0.75 * thick));
+      const blocks = world.nearbyBlocks(x0 + 4, z0 + 4, 8);
+      for (let k = 0; k < n; k++) {
+        const a = FR.hash2(ci * 131 + k, cj * 17, 81), b = FR.hash2(ci * 131 + k, cj * 17, 82), c = FR.hash2(ci * 131 + k, cj * 17, 83);
+        const x = x0 + a * G.cell, z = z0 + b * G.cell;
+        if (!frontier.inside(x, z) || frontier.waterAt(x, z) !== null) continue;
+        const f = facetUnder(x, z);
+        if (!f) return null;                                    // (its ground is not built yet: try again later)
+        const keep = GRASSY[LAYER_NAME[f.layer]] || 0;
+        if (!keep || FR.hash2(ci * 131 + k, cj * 17, 84) > keep || frontier.roadDist(x, z) < 0.6) continue;
+        const y = world.groundY(x, z);
+        if (blocks.some((bl) => Math.hypot(bl.center.x - x, bl.center.z - z) < Math.max(bl.half.x, bl.half.z) + 0.25)) continue;
+        const v = 0.92 + 0.3 * c, tuft = { x, y, z, yaw: c * 6.28, s: 1.05 + 0.9 * thick * FR.hash2(ci * 131 + k, cj * 17, 85), r: f.c[f.o] * v, g: f.c[f.o + 1] * v, b: f.c[f.o + 2] * v };
+        out.tufts.push(tuft);
+        if (keep === 1 && c > 0.86 && FR.field(x, z, 40, 72) > 0.52) out.blooms.push({ x: x + 0.12, y, z: z + 0.1, yaw: a * 6, s: 0.8 + b * 0.5, c: BLOOMS[Math.floor(FR.field(x, z, 60, 73) * 3.99) % 4] });
+      }
+      return out;
+    }
+    const townFloor = (x, z) => WD.PLACES.some((p) => p.kind === 'town' && Math.hypot(p.pos[0] - x, p.pos[1] - z) < (p.r || 18) * 0.62);
+    function updateGrass() {
+      if (!frontier) return;
+      const on = !den.active && !trial && frontier.inside(camera.position.x, camera.position.z);
+      if (!grass.mesh) {
+        if (!on) return;
+        const mk = (flower, cap) => { const m = new THREE.InstancedMesh(bladeGeometry(flower), grassMaterial(), cap); m.setColorAt(0, c3.setRGB(1, 1, 1)); m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.name = 'grass'; scene.add(m); return m; };
+        grass.mesh = mk(false, GRASS.max); grass.flowers = mk(true, Math.round(GRASS.max / 6));
+      }
+      grass.mesh.visible = grass.flowers.visible = on;
+      if (!on) return;
+      const cx = camera.position.x, cz = camera.position.z, G = GRASS;
+      grassFade.value.set(cx, cz, G.r); grassPush.value.set(player.position.x, 0, player.position.z);
+      // a few cells a frame, nearest first
+      let dirty = false;
+      for (let k = 0; k < 3 && grass.todo.length; k++) {
+        const t = grass.todo.shift(), key = t[0] + ',' + t[1];
+        if (grass.cells.has(key)) continue;
+        const cell = townFloor(t[0] * G.cell + 4, t[1] * G.cell + 4) ? { tufts: [], blooms: [] } : growCell(t[0], t[1]);
+        if (cell) { grass.cells.set(key, cell); dirty = dirty || cell.tufts.length > 0; }
+      }
+      const moved = !grass.at || Math.hypot(grass.at.x - cx, grass.at.z - cz) > G.step;
+      if (moved || (!grass.todo.length && (grass.again = (grass.again || 0) + 1) % 40 === 0)) {
+        grass.todo.length = 0;
+        const c0 = Math.floor(cx / G.cell), c1 = Math.floor(cz / G.cell), R = Math.ceil(G.r / G.cell);
+        for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (Math.hypot(i, j) <= R + 0.5 && !grass.cells.has((c0 + i) + ',' + (c1 + j))) grass.todo.push([c0 + i, c1 + j, Math.hypot(i, j)]);
+        grass.todo.sort((a, b) => a[2] - b[2]);
+        if (grass.cells.size > 900) for (const key of grass.cells.keys()) { const [a, b] = key.split(',').map(Number); if (Math.hypot(a - c0, b - c1) > R + 6) grass.cells.delete(key); }
+      }
+      if (!moved && !(dirty && !(grass.wait = !grass.wait))) return;
+      grass.at = { x: cx, z: cz };
+      let n = 0, f = 0;
+      const c0 = Math.floor(cx / G.cell), c1 = Math.floor(cz / G.cell), R = Math.ceil(G.r / G.cell);
+      for (let ring = 0; ring <= R; ring++) for (let j = -ring; j <= ring; j++) for (let i = -ring; i <= ring; i++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const cell = grass.cells.get((c0 + i) + ',' + (c1 + j));
+        if (!cell) continue;
+        for (const t of cell.tufts) { if (n >= G.max) break; grass.mesh.setMatrixAt(n, m4.compose(p3.set(t.x, t.y, t.z), q.setFromEuler(frEuler.set(0, t.yaw, 0)), s3.setScalar(t.s))); grass.mesh.setColorAt(n++, c3.setRGB(t.r, t.g, t.b)); }
+        for (const t of cell.blooms) { if (f >= grass.flowers.instanceMatrix.count) break; grass.flowers.setMatrixAt(f, m4.compose(p3.set(t.x, t.y, t.z), q.setFromEuler(frEuler.set(0, t.yaw, 0)), s3.setScalar(t.s))); grass.flowers.setColorAt(f++, t.c); }
+      }
+      grass.mesh.count = grass.count = n; grass.flowers.count = grass.blooms = f;
+      for (const m of [grass.mesh, grass.flowers]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
     }
     // In the Frontier: a longer view (the fog further out) and no far hills of the home land.
     function frontierLook(on) {
@@ -1499,7 +1832,15 @@ varying vec3 vDetailPos;
       // talents (2026-10-26): the tree of the weapon in hand adds damage or speed; the ability buttons
       playerCombat.statDamage = (w) => PR.Progress.damageFor(e, w) * progress.talents.damageFor(w) * inventory.weaponMult() * inventory.foodDamage(cw.time);   // (round 31: Drake Steak)
       playerCombat.attackRate = () => e.rate * progress.talents.rateFor(playerCombat.weaponId);
-      playerCombat.abilityFor = (slot, w) => progress.talents.ability(slot, w);
+      // (round 42: until three abilities are learned, the first empty button holds your path's guard breaker, free to use:
+      // there is something to press from level 1)
+      playerCombat.abilityFor = (slot, w) => {
+        const own = progress.talents.ability(slot, w);
+        if (own || slot > 2 || !CD.breakers) return own;
+        for (let k = 0; k < slot; k++) if (!progress.talents.ability(k, w)) return null;
+        const id = CD.breakers[(CD.weapons[w] || {}).kind === 'melee' ? 'melee' : w === 'staff' || w === 'wand' ? 'magic' : 'ranged'], spec = CD.specials[id];
+        return spec ? { id, spec, values: Object.assign({}, spec.params), name: spec.name, slot, cooldown: spec.cooldown, power: 1, refund: 0, free: true } : null;
+      };
       playerCombat.bonusRegen = statRegen = e.regen;
       statSpeed = e.speed;
       return e;
@@ -1986,8 +2327,127 @@ varying vec3 vDetailPos;
       const e = escorts.get(qid);
       if (e) { e.goal = null; e.leaving = 2.5; }           // (they go home a moment after you hand it in)
     }
+    // ---- Round 42 (owner, 2026-12-22: "make the questlines more interactive and with a better player experience")
+    // Clues: a place you are sent to see has things to look at (goal.clues: what, and what you make of it): a glimmer
+    // over each; look at them all, in any order, and you have something to tell.
+    const clueThings = new Map();                       // quest id -> [{ group, x, z, k }]
+    function syncClues(qid, q, p) {
+      const pl = WD.place(q.goal.place), on = questLog.stage(qid) === 'active' && !den.active && pl && Math.hypot(pl.pos[0] - p.x, pl.pos[1] - p.z) < 130, have = clueThings.get(qid);
+      if (!on) { if (have) { have.forEach((t) => scene.remove(t.group)); clueThings.delete(qid); } return; }
+      if (!have) {
+        clueThings.set(qid, q.goal.clues.map((c, k) => {
+          // round the middle of the place, on dry open ground (nudged out until it is)
+          let x = pl.pos[0], z = pl.pos[1], found = false;
+          for (let t = 0; t < 60 && !found; t++) {
+            const a = k * 2.094 + 0.5 + (t % 6) * 0.35, r = Math.min(pl.r || 14, 7) * 0.8 + Math.floor(t / 6) * 1.2;
+            x = pl.pos[0] + Math.cos(a) * r; z = pl.pos[1] + Math.sin(a) * r;
+            const y = world.groundY(x, z), wl = frontier.waterAt(x, z);
+            found = (wl === null || wl - y < 0.7 || t > 45) && !world.nearbyBlocks(x, z, 1.4).some((b) => b.sphereHit(V.make(x, y + 0.9, z), 0.7));
+          }
+          const g = new THREE.Group(), y = Math.max(world.groundY(x, z), frontier.waterAt(x, z) || -1e9);
+          const halo = glowSprite([0.55, 0.92, 1.0], 1.5); halo.position.y = 1.0; g.add(halo);
+          const gem = new THREE.Mesh(CRYSTAL_GEO, new THREE.MeshStandardMaterial({ color: srgb([0.6, 0.9, 1.0]), emissive: srgb([0.3, 0.65, 0.8]), flatShading: true, roughness: 0.3 }));
+          gem.scale.set(0.2, 0.32, 0.2); gem.position.y = 1.0; g.add(gem);
+          g.position.set(x, y, z); g.userData.gem = gem;
+          scene.add(g);
+          return { group: g, x, z, k };
+        }));
+      }
+      const seen = questLog.clues(qid);
+      for (const t of clueThings.get(qid)) { t.group.visible = !seen.includes(t.k); t.group.userData.gem.rotation.y = cw.time * 1.4; }
+    }
+    function lookAtClue(qid, k) {
+      const q = CD.quests[qid], c = q.goal.clues[k];
+      if (!questLog.onClue(qid, k)) return;
+      sound.bell(player.position);
+      const left = q.goal.clues.length - questLog.clues(qid).length;
+      toast(`${c.text}${left ? '' : ` That is all there is to see: tell ${QUEST_GIVERS[QL.QuestLog.handInTo(qid)].name.split(' ')[0]}.`}`);
+      logEvent('clue', `${q.name}: ${c.name}`);
+      questSpotsAt = 0; reachTimer = 0;
+      afterQuest();
+    }
+    // The leader: the last of a "defeat" quest is not one more of the same: whoever leads them comes for you (elite, with a
+    // name), where the last one fell.
+    const leaders = new Map();                          // quest id -> combatant
+    let leaderAt = null;
+    function leaderDue(fallen) {
+      for (const [qid, q] of Object.entries(CD.quests)) {
+        if (!q.goal.leader || questLog.stage(qid) !== 'active' || questLog.count(qid) < q.goal.count - 1) continue;
+        const kind = fallen.wild ? fallen.wild.species : fallen.id, group = fallen.profile && fallen.profile.group;
+        if (q.goal.faction ? q.goal.faction !== group : q.goal.species !== kind) continue;
+        const now = leaders.get(qid);
+        if (now && !now.dead && cw.combatants.indexOf(now) >= 0) continue;
+        const at = V.copy(fallen.ch.position), level = fallen.level || 1;
+        leaders.set(qid, null);
+        leaderAt = { qid, at, level, t: 1.6 };
+      }
+    }
+    function updateLeaders(dt) {
+      if (!leaderAt || (leaderAt.t -= dt) > 0 || playerCombat.dead || den.active) return;
+      const L = leaderAt, q = CD.quests[L.qid], g = q.goal, p = player.position;
+      leaderAt = null;
+      if (questLog.stage(L.qid) !== 'active') return;
+      let dx = L.at.x - p.x, dz = L.at.z - p.z; const d = Math.hypot(dx, dz) || 1;
+      if (Math.hypot(dx, dz) < 0.5) { dx = Math.sin(player.facingYaw); dz = Math.cos(player.facingYaw); } else { dx /= d; dz /= d; }
+      let x = p.x + dx * 9, z = p.z + dz * 9;
+      if (frontier.inside(x, z) && frontier.waterAt(x, z) !== null) { x = L.at.x; z = L.at.z; }
+      let c;
+      if (g.faction) { const id = CD.enemies[g.faction + '_brute'] ? g.faction + '_brute' : Object.keys(CD.enemies).find((k) => CD.enemies[k].group === g.faction); c = cw.spawn(id, [x, world.groundY(x, z) + 0.05, z], { yaw: Math.atan2(p.x - x, p.z - z), leash: 45, despawn: true, level: L.level }); }
+      else c = wilds.summon({ level: L.level, members: [], species: g.species, pos: [x, 0, z], r: 12, packState: { alert: true, dart: null, dartUntil: 0 } }, g.species, [x, 0, z], playerCombat);
+      C.makeElite(c);
+      c.name = g.leader; c.struck = true; c.questLeader = L.qid;
+      if (g.faction) cw.becomeHostile(c, playerCombat);
+      leaders.set(L.qid, c);
+      handleCombatEvents();
+      sound.roar(c.ch.position, 0.8);
+      toast(`${g.leader} has had enough of you. Bring ${g.faction ? 'them' : 'it'} down!`);
+      logEvent('leader', `${q.name}: ${g.leader}`);
+    }
+    // Word by runner: what you have done for most people can be paid out where you stand (not the story, a choice, an
+    // escort or things they are waiting for): the button in your quest list.
+    const canSend = (qid) => { const q = CD.quests[qid]; return !!q && questLog.stage(qid) === 'ready' && !q.main && !q.opening && !q.choices && !q.card && !q.turn_in && !q.then && !q.ancient && !['bring', 'escort', 'persuade', 'talk', 'find', 'arena'].includes(q.goal.kind); };
+    function sendWord(qid) {
+      if (!canSend(qid)) return false;
+      if (playerCombat.inCombat()) { toast('Not in the middle of a fight.'); return false; }
+      const q = CD.quests[qid], paid = questLog.reward(qid), items = questLog.rewardItems(qid, inventory);
+      inventory.stampIl = INV.clampIl(Math.max(1, q.level || progress.level));
+      const r = questLog.handIn(qid, inventory, progress);
+      if (r === 'full') { toast('No room in your bags for the reward.'); return false; }
+      if (r !== 'ok') return false;
+      lootPop({ items, coins: paid.coins }, q.name);
+      if (paid.coins) sound.coin();
+      if (paid.xp) floatText(player.position, `+${paid.xp} XP`, 'xp', 2.5);
+      afterInventory(); afterQuest(); afterProgress();
+      toast(`A runner takes word to ${QUEST_GIVERS[q.giver].name}, and brings back your reward.`);
+      return true;
+    }
+    // The way: a drift of small lights along the ground toward what you follow, out of a fight.
+    const WAY_N = 16;
+    let way = null;
+    function updateWay(t) {
+      const tgt = mode === 'play' && !den.active && !trial && !playerCombat.inCombat() && !playerCombat.dead ? trackTarget() : null;
+      const p = player.position, d = tgt && tgt.x !== undefined ? Math.hypot(tgt.x - p.x, tgt.z - p.z) : 0;
+      const on = d > 9;
+      if (!way) {
+        if (!on) return;
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WAY_N * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(WAY_N * 3), 3));
+        way = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.34, map: puffTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        way.frustumCulled = false; scene.add(way);
+      }
+      way.visible = on;
+      if (!on) return;
+      const P = way.geometry.attributes.position, K = way.geometry.attributes.color, dx = (tgt.x - p.x) / d, dz = (tgt.z - p.z) / d, len = Math.min(d - 2, 15);
+      for (let k = 0; k < WAY_N; k++) {
+        const f = (k / WAY_N + t * 0.11) % 1, r = 1.6 + f * len, side = Math.sin(f * 9 + k) * 0.22, x = p.x + dx * r - dz * side, z = p.z + dz * r + dx * side, gl = Math.sin(f * Math.PI) * 0.85;
+        P.setXYZ(k, x, Math.max(world.groundY(x, z), (frontier.inside(x, z) && frontier.waterAt(x, z)) || -1e9) + 0.16 + 0.06 * Math.sin(t * 3 + k), z);
+        K.setXYZ(k, 1.0 * gl, 0.78 * gl, 0.36 * gl);
+      }
+      P.needsUpdate = K.needsUpdate = true;
+    }
+
     let questSpotsAt = 0;
     function updateQuestSpots(dt) {
+      updateLeaders(dt);
       // (every frame: the followers' steps; every half second: what should be in the world)
       for (const [qid, e] of escorts) {
         const ch = e.actor.ch, p = player.position, q = CD.quests[qid];
@@ -2017,6 +2477,7 @@ varying vec3 vDetailPos;
       const p = player.position;
       for (const [qid, q] of Object.entries(CD.quests)) {
         const g = q.goal;
+        if (g.clues) { syncClues(qid, q, p); continue; }                    // (round 42)
         if (g.kind !== 'find' && g.kind !== 'escort') continue;
         const st = questLog.stage(qid), sp = WD.questSpot(qid);
         if (!sp) continue;
@@ -3291,6 +3752,11 @@ varying vec3 vDetailPos;
           const d = Math.hypot(v.x - player.position.x, v.z - player.position.z);
           if (d < 2.2 && (!best || d - 1.5 < bestD)) { best = { kind: 'qfind', qid }; bestD = d - 1.5; }      // (before a barrel beside it)
         }
+        for (const [qid, list] of clueThings) for (const t of list) {                 // (round 42: something to look at)
+          if (!t.group.visible) continue;
+          const d = Math.hypot(t.x - player.position.x, t.z - player.position.z);
+          if (d < 2.6 && (!best || d - 1.5 < bestD)) { best = { kind: 'qclue', qid, k: t.k }; bestD = d - 1.5; }
+        }
         for (const [qid, e] of escorts) {
           if (questLog.following(qid)) continue;
           const d = Math.hypot(e.actor.ch.position.x - player.position.x, e.actor.ch.position.z - player.position.z);
@@ -3371,6 +3837,7 @@ varying vec3 vDetailPos;
           inReach.kind === 'stone' ? (atlas.knowsStone(inReach.stone.id) ? `Travel<small>${inReach.stone.name}</small>` : `Touch the waystone<small>${inReach.stone.name}</small>`) :
           inReach.kind === 'gathering' ? `Stop<small>${nodeVerb(gathering.n)}: ${gathering.hits} / ${BU.NODES[gathering.n.type].hits}</small>` :
           inReach.kind === 'qfind' ? `${CD.quests[inReach.qid].goal.verb || 'Pick up'}<small>${CD.quests[inReach.qid].goal.item}</small>` :
+          inReach.kind === 'qclue' ? `Look closer<small>${CD.quests[inReach.qid].goal.clues[inReach.k].name}</small>` :
           inReach.kind === 'qperson' ? `Talk to ${CD.quests[inReach.qid].goal.person.name.split(' ')[0]}` :
           inReach.kind === 'node' ? `${nodeVerb(inReach.node)}${canTake(inReach.node) ? '' : `<small>you need a ${itemName(BU.toolOf(inReach.node))}</small>`}` :
           inReach.kind === 'piece' ? (BU.PIECES[inReach.piece.type].door ? (inReach.piece.open ? `Close the ${BU.PIECES[inReach.piece.type].gate ? 'gate' : 'door'}` : `Open the ${BU.PIECES[inReach.piece.type].gate ? 'gate' : 'door'}`) : BU.PIECES[inReach.piece.type].bed ? `Rest<small>Home ${inReach.piece.home}: heal, save, get up here after a fall</small>` :
@@ -3444,6 +3911,7 @@ varying vec3 vDetailPos;
       if (inReach.kind === 'gathering') { stopGather(); return; }
       if (inReach.kind === 'node') { startGather(inReach.node); return; }
       if (inReach.kind === 'qfind') { findIt(inReach.qid); return; }
+      if (inReach.kind === 'qclue') { lookAtClue(inReach.qid, inReach.k); return; }
       if (inReach.kind === 'qperson') { meetEscort(inReach.qid); return; }
       if (inReach.kind === 'piece') {
         const P = BU.PIECES[inReach.piece.type];
@@ -3485,6 +3953,7 @@ varying vec3 vDetailPos;
     // What a quest asks, in a line: "Defeat 3 Thornhounds.", "Go to the Drowned Shrine.", "Defeat Corran Mirewater in Mirewater Grotto."
     function goalText(q) {
       const g = q.goal;
+      if (g.clues) return `Go to ${WD.place(g.place) ? WD.place(g.place).name : g.place} and look at what is there.`;      // (round 42)
       if (g.kind === 'reach') return `Go to ${WD.place(g.place) ? WD.place(g.place).name : g.place}.`;
       // (2026-10-26: a dungeon is cleared when the beast in its lair falls, past the chief's hall)
       if (g.kind === 'clear') {
@@ -3586,6 +4055,20 @@ varying vec3 vDetailPos;
           questLog.accept(id, inventory); atlas.track('quest:' + id); afterQuest(); openDialog(giver, 'accepted', id);
           if (q.tip) tipToast(q.tip);
         });
+        // (round 42: three ways to take a job: as it is, for more (they pay a quarter more, and think a little less of you),
+        // or for nothing (your morale rises: word gets round))
+        const D42 = CD.deals;
+        if (key === 'offer' && D42 && !q.main && !q.opening && !q.ancient && !q.path && q.goal.kind !== 'persuade' && q.goal.kind !== 'arena' && (q.reward.coins || 0) >= D42.from) {
+          const take = (deal) => {
+            questLog.accept(id, inventory); questLog.deal(id, deal); atlas.track('quest:' + id);
+            const m = D42[deal].morale; story.meter = Math.max(-100, Math.min(100, story.meter + m)); fateCue(m);
+            logEvent('deal', `${q.name}: ${deal} (meter ${m > 0 ? '+' : ''}${m}, now ${story.meter})`);
+            afterQuest(); saveGame(); openDialog(giver, 'accepted', id);
+            const S = D42[deal].say; $('dialog-text').textContent = S[id.length % S.length] + ' ' + questLog.say(id, 'accepted');
+          };
+          button(`Ask for more (+${Math.round(questLog.reward(id).coins * D42.more.coins)} coins)`, false, () => take('more')).classList.add('choice');
+          button('Keep your coins', false, () => take('free')).classList.add('choice');
+        }
         if (key === 'offer') button(B.decline, false, () => { questLog.decline(id); afterQuest(); openDialog(giver, 'declined'); });
         else button(B.bye, false, closeDialog);
       } else if (stage === 'ready' && key === 'ready' && handsIn) {
@@ -3844,7 +4327,7 @@ varying vec3 vDetailPos;
       trackerEl.innerHTML = head + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
         `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}${task && task.qid === t.id && task.kind === 'rescue' && task.state === 'clock' ? ` · ${TR.clock(task.clock)}` : ''}</span>` +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
-        (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>').join(''));
+        (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>' + (canSend(t.id) ? `<button type="button" class="qsend" data-send="${t.id}">Send word, get paid here</button>` : '')).join(''));
       fitTracker();
     }
     // (round 28a, owner: "on mobile ... quest over buttons in landscape"): on a touch screen the quest list stops above the
@@ -3875,6 +4358,8 @@ varying vec3 vDetailPos;
         f.blur();
         return;
       }
+      const sw = e.target.closest('[data-send]');
+      if (sw) { sendWord(sw.dataset.send); return; }                                              // (round 42)
       if (e.target.closest('[data-ev]')) { track(atlas.isTracked('event:road') ? (roadEvent && roadEvent.prevTrack) || null : 'event:road'); return; }   // (round 33)
       const b = e.target.closest('[data-q]');
       if (!b) return;
@@ -4454,6 +4939,24 @@ varying vec3 vDetailPos;
       if (result === 'resource') { const K = playerCombat.resSpec(); note(`Not enough ${K.name}: ${playerCombat.abilityCost(slot)} needed`); }
       if (result === 'none') note(abilityLabel(slot).title || 'No ability on that button yet');
     }
+    // Round 42 (owner, 2026-12-22: "fix the combat loop too"): you strike. A click (or ATTACK, or the pad's right trigger) swings
+    // now, faster than your character does by itself, and three in a row end in a heavy blow (combat.js strike()). Held
+    // down it keeps going. Your character still fights by itself when you do nothing.
+    let strikeHeld = false, strikeAt = 0;
+    function doStrike() {
+      if (mode !== 'play' || playerCombat.dead || building || travelling || teach) return false;
+      if (finishFor && playerCombat.target === finishFor && tryFinish()) return true;            // (a reeling foe: end it)
+      const r = playerCombat.strike();
+      if (r === 'ok' && ride.on) dismount();
+      return r !== 'none';
+    }
+    function updateStrike() {
+      if (!strikeHeld) return;
+      if (mode !== 'play' || teach || building || (touchMode === false && document.pointerLockElement !== canvas && !input.padStrike)) { strikeHeld = false; return; }
+      if (cw.time > strikeAt) { strikeAt = cw.time + 0.08; doStrike(); }
+    }
+    addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) strikeHeld = false; });
+    addEventListener('blur', () => { strikeHeld = false; });
     function nextTarget() {
       const t = cw.cycleTarget(playerCombat);
       if (t) playerCombat.engage(t);
@@ -5852,7 +6355,7 @@ varying vec3 vDetailPos;
           disSay('tear');
         }
         dis.rift.scale.setScalar(Math.min(1.8, 0.05 + dis.t * 1.2));
-        if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnRiftHounds(); disSay('hounds'); }
+        if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnRiftHounds(); disSay('hounds', touchMode ? DIS.say.hounds_touch || DIS.say.hounds : DIS.say.hounds); }
       }
       if (dis.stage === 'hounds') {
         if (!dis.said.has('parry') && (cueStars.size || dis.t > 2.5)) disSay('parry', touchMode ? DIS.say.parry_touch : DIS.say.parry);
@@ -6590,6 +7093,16 @@ varying vec3 vDetailPos;
             break;
           case 'miss': if (e.target === playerCombat) floatText(player.position, 'Dodged', 'note', 2.2); break;
           case 'fx': spawnFx(e); break;
+          case 'broken': {                                        // (round 42: a foe's guard gives way)
+            const at = e.who.ch.position;
+            floatText(at, 'Guard broken!', 'crit', e.who.ch.def.capsule_height + 0.9);
+            puff({ x: at.x, y: at.y + e.who.ch.def.capsule_height * 0.6, z: at.z }, 'blast', 12, 1.2);
+            spawnFx({ type: 'fx', fx: 'ring', at: V.copy(at), radius: 2.4, color: 'blast' });
+            sound.smash(); sound.clang(at, 1.2);
+            hitStop = Math.max(hitStop, 0.13); shake = Math.max(shake, 0.16);
+            break;
+          }
+          case 'heavy': shake = Math.max(shake, 0.1); hitStop = Math.max(hitStop, 0.06); break;
           case 'death':
             if (e.who === playerCombat) {
               // (round 28, owner: "tax or no we need it": falling wears everything you wear; any smith mends it)
@@ -6611,6 +7124,7 @@ varying vec3 vDetailPos;
                 afterProgress();
               }
               questLog.onDefeat(e.who);
+              leaderDue(e.who);                                   // (round 42)
               // (round 33: a territory's chief felled counts in its region's chapter)
               if (e.who.chief) { const t = (e.who.wild && e.who.wild.pocket && (e.who.wild.pocket.hq || e.who.wild.pocket.territory)) || (e.who.camp && e.who.camp.spec.territory); if (t) story.flags.add('chief:' + t); }
               if (questLog.events.length) afterQuest();
@@ -7247,6 +7761,8 @@ varying vec3 vDetailPos;
       if (!id) return null;
       if (id.startsWith('quest:')) {
         const qid = id.slice(6);
+        const things = (clueThings.get(qid) || []).filter((t) => t.group.visible).sort((a, b) => Math.hypot(a.x - player.position.x, a.z - player.position.z) - Math.hypot(b.x - player.position.x, b.z - player.position.z));
+        if (things.length) return { x: things[0].x, z: things[0].z, label: CD.quests[qid].goal.clues[things[0].k].name };       // (round 42)
         return WD.targetOf(CD.quests[qid], questLog.stage(qid), player.position, giverAt, questLog.following(qid));
       }
       if (id.startsWith('ws:')) {                               // round 15c: a waystone
@@ -11200,7 +11716,7 @@ varying vec3 vDetailPos;
         if (document.pointerLockElement === canvas) {
           if (e.button === 2 && !building) doParry();           // (round 39: a right click parries)
           if (e.button === 0 && building) buildHere();          // (round 16: with the hammer out, a click builds)
-          else if (e.button === 0 && !pickAt(app.clientWidth / 2, app.clientHeight / 2)) { /* nothing under the dot */ }
+          else if (e.button === 0) { pickAt(app.clientWidth / 2, app.clientHeight / 2); doStrike(); strikeHeld = true; strikeAt = cw.time + 0.25; }     // (round 42: a click strikes)
           return;
         }
         if (e.button === 2 && teach) { doParry(); return; }
@@ -11288,7 +11804,8 @@ varying vec3 vDetailPos;
         if (action === 'dash' && down) input.dashQueued = true;
         if (action === 'sprint') input.touchSprint = down;
         if (action && action.startsWith('ab') && down) useSpecial(Number(action.slice(2)));           // (round 21: four in a line)
-        if (action === 'target' && down) nextTarget();
+        // (round 42: TARGET is ATTACK: it strikes your target, or the nearest foe; held, it keeps on. Tap a foe to pick it)
+        if (action === 'target') { if (down) { if (!doStrike()) nextTarget(); strikeAt = cw.time + 0.25; } strikeHeld = down; }
         if (action === 'parry' && down) doParry();                          // (round 39)
       };
       btn.addEventListener('pointerdown', (e) => {
@@ -11317,7 +11834,7 @@ varying vec3 vDetailPos;
       // A jump, B dash, X first ability, RT second ability, Y next target, LB/LT potion slots 1/2, Back
       // the bag, Start the settings, D-pad down picks up and talks
       // (round 21: four abilities: X, RT, d-pad left, d-pad right)
-      const jump = pressed(0), dash = pressed(1), back = pressed(8), special = pressed(2), cycle = pressed(3), special2 = pressed(7);
+      const jump = pressed(0), dash = pressed(1), back = pressed(8), special = pressed(2), cycle = pressed(3), special2 = pressed(15), hit = pressed(7);      // (round 42: the right trigger strikes)
       const parry = pressed(5);                                                 // (round 39: RB parries; L3 still sprints)
       if (teach) {                                                               // (round 41: time stands still)
         if (parry && !input.padParry) doParry();
@@ -11333,6 +11850,9 @@ varying vec3 vDetailPos;
       if (special3 && !input.padSpecial3) useSpecial(2);
       if (special4 && !input.padSpecial4) useSpecial(3);
       input.padSpecial3 = special3; input.padSpecial4 = special4;
+      if (hit && !input.padHit) { input.padStrike = true; strikeHeld = true; doStrike(); strikeAt = cw.time + 0.25; }
+      if (!hit && input.padHit) { input.padStrike = false; strikeHeld = false; }
+      input.padHit = hit;
       const pot1 = pressed(4), pot2 = pressed(6), menu = pressed(9), use = pressed(13);
       if (jump && !input.padJump) input.jumpQueued = true;
       if (dash && !input.padDash) input.dashQueued = true;
@@ -11480,7 +12000,25 @@ varying vec3 vDetailPos;
       return sp;
     })();
     let finishFor = null;
+    // Round 42: the guard under a foe's life (target frame and boss bar): your blows wear it down; empty, it is broken.
+    // And your combo: three pips over the ability buttons.
+    const guardBars = ['target-frame', 'boss-bar'].map((id) => { const d = document.createElement('div'); d.className = 'guard'; d.innerHTML = '<i></i>'; $(id).querySelector('.bar').after(d); return d; });
+    const comboEl = $('combo');
+    function updateGuard() {
+      const show = (el, c) => {
+        const G = c && !c.isDummy && !c.dead ? c.guardMax() : 0;
+        el.hidden = !G;
+        if (!G) return;
+        const k = c.broken() ? (c.brokenUntil - cw.time) / Math.max(0.1, c.brokenFor || 3) : 1 - (c.poise || 0) / G;
+        el.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, k)).toFixed(3)})`;
+        el.classList.toggle('broken', c.broken());
+      };
+      show(guardBars[0], playerCombat.target); show(guardBars[1], bossActive);
+      const n = cw.time - (playerCombat.comboAt || -9) < (CD.combo.window + 0.4) ? playerCombat.comboStep + 1 : 0;
+      if (comboEl.dataset.n !== String(n)) { comboEl.dataset.n = n; }
+    }
     function updateFinish() {
+      updateGuard(); updateStrike();
       const t = mode === 'play' && !playerCombat.dead ? playerCombat.finishable() : null;
       finishFor = t;
       if (finishBtn.hidden === !!t) $('app').classList.toggle('can-finish', !!t);
@@ -11586,7 +12124,7 @@ varying vec3 vDetailPos;
         targetFrame.title = t.isDummy ? t.name : `${t.name}: ${label}, ${Math.ceil(t.health)} / ${t.maxHealth}`;
         targetFill.style.width = Math.max(0, t.health / t.maxHealth * 100) + '%';
         targetText.textContent = t.isDummy ? 'Never falls' : `${Math.ceil(t.health)} / ${t.maxHealth}`;
-        targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: execute it (F)' : (t.stunLeft > 0 ? 'Stunned' : '');
+        targetExtra.textContent = t.isDummy ? dpsText(t) : t.staggered() ? 'Staggered: execute it (F)' : t.broken() ? 'Guard broken: hit it now' : (t.stunLeft > 0 ? 'Stunned' : '');
       }
       const st = arena.status();
       let html = trial ? trialBanner() : task ? taskBanner() : '';       // (round 36: the Rift Trial; a defend, hold, chase or rescue)
@@ -13299,6 +13837,17 @@ varying vec3 vDetailPos;
         voice41: async (id) => { sound.start(); const b = await sound.clip(id || 'i1'); return b ? { secs: +b.duration.toFixed(2), rate: b.sampleRate } : null; },
         beds41: () => sound.bedLevels(),
         sounds41: () => { const n = []; for (const k of ['step', 'land', 'jump', 'swing', 'bowstring', 'cast', 'crunch', 'yelp', 'die', 'roar', 'loot', 'freeze', 'unfreeze', 'execute', 'boom']) { try { sound[k](k === 'loot' ? 4 : undefined); n.push(k); } catch (e) { n.push(k + ': ' + e.message); } } for (const u of ['open', 'close', 'tab', 'tick', 'deny', 'pick']) sound.ui(u); for (const g of ['grass', 'stone', 'wood', 'sand', 'water', 'snow', 'hoof']) sound.step(g); return n; },
+        // round 42: strikes and the combo, a foe's guard, the grass, the clues, the leader, word by runner, the deals
+        strike42: () => doStrike(), combo42: () => ({ step: playerCombat.comboStep, at: playerCombat.comboAt, n: +comboEl.dataset.n || 0, swings: playerCombat.swings }),
+        guard42: () => { const t = playerCombat.target; return t ? { name: t.name, poise: Math.round(t.poise || 0), max: t.guardMax(), broken: t.broken(), staggered: t.staggered(), hp: Math.round(t.health), max_hp: t.maxHealth, bar: !guardBars[0].hidden } : null; },
+        grass42: () => ({ tufts: grass.count, blooms: grass.blooms, cells: grass.cells.size, todo: grass.todo.length }),
+        clues42: (id) => ({ things: (clueThings.get(id) || []).map((t) => [t.x, t.z, t.group.visible]), seen: questLog.clues(id), reach: inReach && inReach.kind }),
+        leader42: (id) => { const c = leaders.get(id); return c ? { name: c.name, dead: c.dead, elite: !!c.elite, state: c.state, hp: c.health } : null; },
+        kill42: (id) => { const c = leaders.get(id); if (c && !c.dead) cw.kill(c, playerCombat); handleCombatEvents(); return !!c; },
+        fell42: (sp) => { const c = wilds.summon({ level: 1, members: [], species: sp, pos: [player.position.x, 0, player.position.z], r: 10, packState: { alert: true, dart: null, dartUntil: 0 } }, sp, [player.position.x + 3, 0, player.position.z], playerCombat); handleCombatEvents(); cw.kill(c, playerCombat); handleCombatEvents(); return true; },
+        // (a quest put on, whatever comes before it; `left` < 0: that many still to do)
+        forceQuest42: (id, left) => { questLog.state[id] = { stage: 'active', count: left < 0 ? CD.quests[id].goal.count + left : 0 }; atlas.track('quest:' + id); questSpotsAt = 0; afterQuest(); return true; },
+        send42: (id) => sendWord(id), canSend42: (id) => canSend(id), way42: () => !!(way && way.visible), interact42: () => { interact(); return true; }, talk42: (g) => { openDialog(g); return [...dialogActions.querySelectorAll('button')].map((b) => b.textContent); },
         towns40: () => TOWNS40.map((t) => ({ id: t.id, area: t.area, state: townState(t), look: townLooks.has(t.id) ? townLooks.get(t.id).userData.state : null, parts: townLooks.has(t.id) ? townLooks.get(t.id).children.length : 0,
           d: Math.round(Math.hypot(t.pos[0] - player.position.x, t.pos[1] - player.position.z)), x: t.pos[0], z: t.pos[1] })).sort((a, b) => a.d - b.d).slice(0, 4),
         chapter40: (area, on = true) => { if (on) story.flags.add('chapter:' + area); else story.flags.delete('chapter:' + area); townClock = 0; return true; },
@@ -13346,8 +13895,8 @@ varying vec3 vDetailPos;
         storyStep: (id) => { $('story-pick').value = id; $('story-go').click(); return questLog.stage(id); },
         finishActive: () => { for (const [id, q] of Object.entries(CD.quests)) if (questLog.stage(id) === 'active') {
           const g = q.goal; for (let n = 0; n < (g.count || 1) && questLog.stage(id) === 'active'; n++) {
-            if (g.kind === 'reach') questLog.onReach(g.place); else if (g.kind === 'clear') questLog.onClear(g.dungeon);
-            else if (g.kind === 'defeat') questLog.onDefeat(g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } });
+            if (g.clues) { for (let k = 0; k < g.clues.length; k++) questLog.onClue(id, k); } else if (g.kind === 'reach') questLog.onReach(g.place); else if (g.kind === 'clear') questLog.onClear(g.dungeon);
+            else if (g.kind === 'defeat') questLog.onDefeat(Object.assign({ questLeader: id }, g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } }));
             else if (g.kind === 'find') questLog.onFind(id);
           } } afterQuest(); return questLog.tracked().map((t) => t.id + ':' + (t.ready ? 'ready' : 'active')); },
         talkTo: (gid) => { openDialog(gid); return !dialogEl.hidden; },
@@ -13509,6 +14058,8 @@ varying vec3 vDetailPos;
       const t = now / 1000;
       wind.time.value = t;
       guard('plants', () => updateLod(t));
+      guard('way', () => updateWay(t));
+      guard('grass', () => { waterTime.value = t; updateGrass(); });      // (round 42)
       guard('air', () => { updateMotes(fdt, t); updateFlies(t); updateClouds(t); });
       guard('loot', () => updatePickupVisuals(fdt, t));
       for (const f of SAFE_UPDATES) guard(f.name, () => f(fdt, t));

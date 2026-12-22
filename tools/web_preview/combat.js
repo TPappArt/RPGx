@@ -126,13 +126,54 @@
     // Round 29: the path's bar
     resSpec() { return RES && this.resKind ? RES.kinds[this.resKind] || null : null; }
     gain(n) { if (this.resSpec() && n) this.res = Math.max(0, Math.min(RES.max, this.res + n)); }
-    abilityCost(slot) { return this.resSpec() ? (RES.cost[slot] || 0) : 0; }
+    abilityCost(slot) { const a = this.resSpec() ? this.ability(slot) : null; return a && !a.free ? (RES.cost[slot] || 0) : 0; }
     staggered(now = this.cw.time) { return !this.dead && this.staggerUntil > now; }
     // Round 31: a passive one (its kind's temper, combat_data.json wildlife) fights only once provoked: hit by you, or
     // its herd hit, in the last PROVOKED seconds. `force` (a story fight, a test) makes it aggressive.
     passive() { return !this.force && !!this.profile && this.profile.temper === 'passive'; }
     provoked(now = this.cw.time) { return this.provokedAt > -1e8 && now - this.provokedAt < PROVOKED; }
     calm(now = this.cw.time) { return this.passive() && !this.provoked(now); }
+    // Round 42: the guard. Every foe has one (combat_data.json "guard": an ordinary one, an elite, a boss); blows wear it
+    // down, it comes back when you leave off. Broken: an ordinary foe reels and can be executed; an elite or a boss
+    // stands open for a while and takes more from everything.
+    guardMax() { const G = DATA.guard; return !G || this.isPlayer || this.isDummy ? 0 : this.boss || this.bossFight ? G.boss : this.elite ? G.elite : G.foe; }
+    broken(now = this.cw.time) { return !this.dead && (this.brokenUntil || 0) > now; }
+    // Round 42 (owner: "fix the combat loop"): the player's own swing, asked for now: 'ok', 'queued' (comes as this one
+    // ends, or once you are in reach), 'busy', 'blocked' or 'none' (nobody to hit). Three in time make a combo: the third
+    // is a heavy blow that catches everyone in front of you.
+    strike() {
+      const K = DATA.combo;
+      if (!this.isPlayer || !K || this.isDisabled()) return 'blocked';
+      if (this.action && this.action.type === 'special') return 'busy';
+      const atk = this.attack(), now = this.cw.time, melee = atk.kind === 'melee';
+      let t = this.target && !this.target.dead && !this.target.hidden ? this.target : null;
+      const after = this.cw.nextAttacker(this);                  // (whoever is after you; a beast that minds its own business only right in front of you)
+      if (t && after && !this.inReach(t, atk.reach + 6) && this.inReach(after, atk.reach + 2)) t = after;
+      if (!t) t = after || this.cw.nearestEnemy(this, { maxDist: atk.reach + (melee ? 2.2 : 0), cone: 80 });
+      if (!t) return 'none';
+      if (this.target !== t || !this.engaged) this.engage(t);
+      this.strikeUntil = now + K.buffer;
+      return this._strikeNow() ? 'ok' : 'queued';
+    }
+    _strikeNow() {
+      const K = DATA.combo, now = this.cw.time, t = this.target, base = this.attack();
+      if (!t || t.dead || t.hidden || t.staggered(now) || this.action || this.stunLeft > 0) return false;
+      if (now < (this.nextStrikeAt || 0)) return false;
+      const melee = base.kind === 'melee';
+      if (!this.inReach(t, base.reach + (melee ? K.step_in : 0)) || (!melee && !this.canHit(t, base))) return false;
+      const step = now - (this.comboAt === undefined ? -9 : this.comboAt) < K.window + base.interval * K.rate ? (this.comboStep + 1) % 3 : 0, heavy = step === 2;
+      if (melee && !this.inReach(t, base.reach * 0.9)) {           // a step in, so the swing lands
+        const to = flat(V.sub(t.ch.position, this.ch.position)), gap = edgeDist(this.ch, t.ch) - base.reach * 0.7;
+        if (V.len(to) > 1e-6 && gap > 0.1) this.ch.forceDash(to, gap / 0.14, 0.14);
+      }
+      this.comboStep = step; this.comboAt = now; this.strikeUntil = 0;
+      const atk = Object.assign({}, base, { damage: base.damage * K.damage[step], windup: base.windup * (heavy ? 1.15 : 0.7), interval: base.interval * (heavy ? 1.1 : K.rate), strike: true, heavy });
+      this.nextStrikeAt = now + atk.interval;
+      this._startAttack(atk);
+      this.swingLeft = Math.max(atk.interval, base.interval);
+      if (this.action) { this.action.combo = step; this.action.duration = Math.min(this.action.duration, atk.interval * 0.92); }
+      return true;
+    }
     // 'melee', 'ranged' or 'magic': how the held weapon fights (a finisher's kind and reach)
     fightKind() { const w = this.weapon(); return !w || w.kind === 'melee' ? 'melee' : (this.weaponId === 'staff' || this.weaponId === 'wand') ? 'magic' : 'ranged'; }
     finishReach() { return WT ? WT.finish_reach[this.fightKind()] || 7 : 7; }
@@ -395,12 +436,21 @@
         this.inReach(this.target, this.attack().reach)) {
         if (this.useAbility(this.queuedSlot || 0) === 'ok') return;
       }
+      if (this.isPlayer && this.strikeUntil > now && this._strikeNow()) return;             // (round 42)
       const fighting = this.isPlayer ? this.engaged : this.state === 'hostile';
       if (!fighting || !this.target || this.target.hidden) return;
       if (this.isPlayer && this.target.staggered(now)) return;          // (round 29: a reeling foe waits for its finisher)
       const atk = this.attack();
       if (!atk) return;
-      if (this.swingLeft <= 1e-6 && this.canHit(this.target, atk)) this._startAttack(atk);
+      if (this.swingLeft <= 1e-6 && this.canHit(this.target, atk)) {
+        // (round 42: a crowd takes turns: at most two of them are swinging at you at once, so each blow can be read)
+        if (!this.isPlayer && atk.kind === 'melee' && this.target.isPlayer && !this.bossFight && DATA.combo) {
+          let n = 0;
+          for (const o of cw.combatants) if (o !== this && o.target === this.target && o.action && o.action.type === 'attack' && !o.action.fired && o.action.atk.kind === 'melee') n++;
+          if (n >= DATA.combo.at_once) { this.swingLeft = 0.22; return; }
+        }
+        this._startAttack(atk);
+      }
     }
 
     _startAttack(atk) {
@@ -433,12 +483,20 @@
       if (atk.kind === 'melee') {
         if (this.inReach(target, atk.reach + R.melee_grace)) {
           if (this.cw.parrying(target)) { this.cw.parried(target, this, 'blow'); return; }       // (round 39: the parry)
-          const dealt = this.cw.dealDamage(this, target, atk.damage, { basic: true });
+          const dealt = this.cw.dealDamage(this, target, atk.damage, { basic: true, strike: atk.strike, heavy: atk.heavy });
+          if (atk.heavy) {                                     // (round 42: the third blow catches everyone in front)
+            const f = this.ch.getFacingDirection();
+            for (const e of this.cw.enemiesOf(this)) {
+              if (e === target || e.state !== 'hostile' || !this.inReach(e, atk.reach + 0.7) || angleBetween(f, V.sub(e.ch.position, this.ch.position)) > 75 * DEG) continue;
+              this.cw.dealDamage(this, e, atk.damage * DATA.combo.sweep, { basic: true, strike: true });
+            }
+            this.cw.events.push({ type: 'heavy', who: this, target });
+          }
           if (this.proc) this.cw.procHit(this, target, this.proc, dealt);
           if (dealt && atk.stunChance && !target.dead && this.cw.random() < atk.stunChance) this.cw.stun(target, atk.stunTime);
         } else this.cw.events.push({ type: 'miss', who: this, target });
       } else {
-        this.cw.fire(this, atk.projectile, target, atk.damage, { basic: true });
+        this.cw.fire(this, atk.projectile, target, atk.damage, { basic: true, strike: atk.strike, heavy: atk.heavy });
       }
     }
 
@@ -455,7 +513,7 @@
       // executes), healing you (lifesteal), bleeding, burning, a stun. Returns the damage done.
       const strikeOn = (e, amount) => {
         const low = v.low_health && e.health < e.maxHealth * v.low_health;
-        const dealt = cw.dealDamage(this, e, amount * (low ? v.low_bonus || 1 : 1), { kind: 'special' });
+        const dealt = cw.dealDamage(this, e, amount * (low ? v.low_bonus || 1 : 1), { kind: 'special', breaker: v.breaker });
         if (dealt && v.lifesteal) cw.heal(this, dealt * v.lifesteal);
         if (e.dead) return dealt;
         if (v.bleed) cw.addStatus(e, this, 'bleed', weaponDamage * v.bleed, v.bleed_time);
@@ -900,6 +958,8 @@
         }
         amount *= k;
       }
+      const riposted = !!opts.riposte;
+      if (src && src.isPlayer && tgt.broken()) amount *= DATA.guard.open;                     // (round 42: an open guard)
       amount = Math.max(1, Math.round(amount));
       tgt.health -= amount;
       const now = this.time;
@@ -935,6 +995,9 @@
       if (tgt.health <= 0) {
         if (tgt.isDummy) tgt.health = tgt.maxHealth;      // dummies never fall over
         else this.kill(tgt, src);
+      } else if (src && src.isPlayer && kind !== 'bleed' && kind !== 'burn' &&
+        this.wearGuard(tgt, riposted ? 'riposte' : opts.heavy ? 'heavy' : opts.strike ? 'strike' : opts.basic ? 'auto' : 'ability', src, opts.breaker)) {
+        // (round 42: its guard gave way: wearGuard has done the rest)
       } else if (WT && src && src.isPlayer && !tgt.isPlayer && !tgt.isDummy && !tgt.boss && kind !== 'bleed' && kind !== 'burn') {
         // round 29: weight. A crit throws an ordinary foe back; a weakened one hit hard staggers (and can be finished).
         if (crit && !tgt.elite && tgt.ch.applyKnockback) tgt.ch.applyKnockback(V.sub(tgt.ch.position, src.ch.position), WT.crit_push);
@@ -946,6 +1009,24 @@
         }
       }
       return amount;
+    }
+
+    // Round 42: a blow of a kind ('auto', 'strike', 'heavy', 'ability', 'riposte', 'parry') wears `c`'s guard down. True when
+    // it breaks: an ordinary foe reels and can be executed; an elite or a boss is stunned a moment and stands open.
+    wearGuard(c, how, by, extra = 0) {
+      const G = DATA.guard, max = c.guardMax ? c.guardMax() : 0, now = this.time;
+      if (!max || c.dead || c.hidden || c.immune || c.broken(now) || c.staggered(now) || now < (c.guardBackAt || 0)) return false;
+      const since = now - (c.guardHitAt === undefined ? now : c.guardHitAt);
+      if (since > G.rest) c.poise = Math.max(0, (c.poise || 0) - (since - G.rest) * G.back * max / 100);
+      c.guardHitAt = now;
+      c.poise = (c.poise || 0) + (G.wear[how] || 0) + (extra || 0);
+      if (c.poise < max) return false;
+      const big = c.boss || c.bossFight || c.elite, T = big ? G.open_time : WT ? WT.stagger_time : 3;
+      c.poise = 0; c.brokenFor = T; c.brokenUntil = now + T; c.guardBackAt = now + T + G.again;
+      if (!big) c.staggerUntil = now + T;
+      this.stun(c, big ? G.stun : T);
+      this.events.push({ type: 'broken', who: c, by });
+      return true;
     }
 
     // Being hit starts the fight: the victim turns on the attacker and its group joins in.
@@ -1056,9 +1137,11 @@
       c.parryUntil = 0;
       c.parryReadyAt = now + 0.08;                     // a good parry: ready again at once (chain them)
       c.riposteUntil = now + (P.riposte_time || 3);
+      c.nextStrikeAt = 0;
       c.swingLeft = Math.min(c.swingLeft, 0.15);       // and you strike back straight away
       c.parries = (c.parries || 0) + 1;
       c.gain(P.fill || 25);
+      if (from && !from.dead && how !== 'shot') this.wearGuard(from, 'parry', c);                   // (round 42)
       if (from) from.parriedAt = now;
       if (from && !from.dead && !from.isDummy && how !== 'shot') {
         this.stun(from, from.bossFight ? (P.boss_stun || 0.8) : (P.stun || 1.2));
@@ -1111,7 +1194,7 @@
       const p = {
         id: this._nextProjectile++, owner, kind: proj.kind, pos: from, dir, speed: proj.speed,
         target: proj.homing ? target : null, damage, life: range / proj.speed + 0.3,
-        pierce: !!opts.pierce, hits: new Set(), dmgKind: opts.kind || 'hit', basic: !!opts.basic,
+        strike: !!opts.strike, heavy: !!opts.heavy, pierce: !!opts.pierce, hits: new Set(), dmgKind: opts.kind || 'hit', basic: !!opts.basic,
         splash: opts.splash || null, burn: opts.burn || null, bleed: opts.bleed || null,
         stun: opts.stun || 0, lifesteal: opts.lifesteal || 0, low: opts.low || null,            // (round 21)
       };
@@ -1158,7 +1241,7 @@
     _projectileHit(p, c) {
       if (p.basic && p.owner && p.owner.isPlayer && c.staggered()) { this.events.push({ type: 'impact', at: V.copy(p.pos), kind: p.kind, target: c }); return; }   // (round 29)
       const low = p.low && c.health < c.maxHealth * p.low.health;
-      const dealt = this.dealDamage(p.owner, c, p.damage * (low ? p.low.bonus : 1), { kind: p.dmgKind, basic: p.basic });
+      const dealt = this.dealDamage(p.owner, c, p.damage * (low ? p.low.bonus : 1), { kind: p.dmgKind, basic: p.basic, strike: p.strike, heavy: p.heavy });
       if (dealt && p.lifesteal && p.owner && !p.owner.dead) this.heal(p.owner, dealt * p.lifesteal);
       if (p.stun && !c.dead) this.stun(c, p.stun);
       if (p.basic && p.owner && p.owner.proc && !p.owner.dead) this.procHit(p.owner, c, p.owner.proc, dealt);

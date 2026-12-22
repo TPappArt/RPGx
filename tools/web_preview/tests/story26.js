@@ -81,8 +81,8 @@ function walk(pick, extra = 0) {
     log.accept(k, inv);
     const g = q.goal;
     for (let n = 0; n < (g.count || 1) && log.stage(k) === 'active'; n++) {
-      if (g.kind === 'defeat') log.onDefeat(g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } });
-      if (g.kind === 'reach') log.onReach(g.place);
+      if (g.kind === 'defeat') log.onDefeat(Object.assign({ questLeader: k }, g.faction ? { profile: { group: g.faction } } : { wild: { species: g.species } }));   // (round 42: the last is their leader)
+      if (g.clues) g.clues.forEach((c, n) => log.onClue(k, n)); else if (g.kind === 'reach') log.onReach(g.place);
       if (g.kind === 'clear') log.onClear(g.dungeon);
     }
     if (log.stage(k) !== 'ready') { notes.push('not ready: ' + k); break; }

@@ -555,6 +555,19 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 #app.touch .target-head { gap: 6px; }
 .target-extra { font: 500 9px/1.3 var(--mono); color: var(--text); margin-top: 2px; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }
 .target-extra:empty { display: none; }
+/* round 42: a foe's guard, under its life: gold, wearing down; broken it burns red and runs out */
+.guard { height: 4px; margin-top: 2px; border-radius: 2px; overflow: hidden; background: rgba(0, 0, 0, 0.55); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.guard i { display: block; height: 100%; transform-origin: left; background: linear-gradient(#ffe09a, #c98f35); }
+.guard.broken { box-shadow: 0 0 8px rgba(255, 120, 60, 0.8); } .guard.broken i { background: linear-gradient(#ffb48a, #e0452a); }
+/* round 42: the combo: three pips over the bars, lit as you strike, the third the heavy one */
+#combo { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 3; display: flex; gap: 7px; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
+#combo i { width: 9px; height: 9px; transform: rotate(45deg); border: 1.5px solid rgba(255, 226, 170, 0.75); background: rgba(0, 0, 0, 0.35); }
+#combo i:last-child { width: 12px; height: 12px; margin-top: -1.5px; }
+#combo[data-n="1"], #combo[data-n="2"], #combo[data-n="3"] { opacity: 1; }
+#combo[data-n="1"] i:nth-child(-n+1), #combo[data-n="2"] i:nth-child(-n+2), #combo[data-n="3"] i { background: #ffc85a; box-shadow: 0 0 8px rgba(255, 190, 90, 0.8); }
+#app.in-menu #combo { display: none; }
+.qsend { display: block; width: 100%; margin: 2px 0 6px; padding: 7px 8px; border-radius: 4px; border: 1px solid #c08a3e; cursor: pointer; text-align: left;
+  font: 700 12px/1.1 var(--ui); color: #2a1804; background: linear-gradient(#ffe2a6, #d99a45); }
 .banner {
   position: absolute; left: 50%; top: 150px; transform: translateX(-50%); max-width: calc(100% - 2 * var(--edge) - 120px);
   background: var(--panel-solid); border: 1px solid var(--brass); border-radius: 10px; padding: 8px 16px;
@@ -1842,7 +1855,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
       <dt><span class="key">M</span></dt><dd>World map: the places you have found; click one to track it</dd>
       <dt><span class="key">N</span></dt><dd>Sound on or off</dd>
     </dl>
-    <p id="keys-touch" hidden>Left thumb on the left half to move; drag the right half to look. Tap an enemy to attack it. From level 2 your talents (the branching icon on the left) fill the four square ability buttons in a line left of JUMP (the fourth is your ultimate); DASH, right above JUMP, dodges; PARRY, the gold shield left of TARGET, parries a blow as a gold star flashes over the foe; TARGET, above DASH, picks the next enemy. The button in the middle of the screen picks things up, opens chests, talks and takes you into the cave. Tap your portrait for the bag; a gold + means you have a stat point to spend (Character). The flasks under your life bar drink a potion, ☰ (top left) opens the menu: your game, a new game, sound and options. With an axe or a pickaxe, the middle button fells a tree or mines a rock; with a Builder's Hammer, the hammer on the left builds (pick a piece, Turn, Place). Best held sideways.</p>
+    <p id="keys-touch" hidden>Left thumb on the left half to move; drag the right half to look. Tap an enemy to attack it. From level 2 your talents (the branching icon on the left) fill the four square ability buttons in a line left of JUMP (the fourth is your ultimate); DASH, right above JUMP, dodges; PARRY, the gold shield left of TARGET, parries a blow as a gold star flashes over the foe; ATTACK, above DASH, strikes your target or the nearest foe: three in a row, and the third hits hardest; hold it to keep going. The button in the middle of the screen picks things up, opens chests, talks and takes you into the cave. Tap your portrait for the bag; a gold + means you have a stat point to spend (Character). The flasks under your life bar drink a potion, ☰ (top left) opens the menu: your game, a new game, sound and options. With an axe or a pickaxe, the middle button fells a tree or mines a rock; with a Builder's Hammer, the hammer on the left builds (pick a piece, Turn, Place). Best held sideways.</p>
     <h3>The open land</h3>
     <ul class="try">
       <li><span class="swatch" style="background:#6f8f3a"></span>Gaps in the walls (west, north, south) lead out: pond and forest, ruin hill and rocky heath, flower meadows</li>
@@ -2283,6 +2296,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="bar"><span id="boss-fill"></span><i class="boss-mark" id="boss-mark" hidden></i><em id="boss-text"></em></div>
     <p class="boss-hint" id="boss-hint" hidden></p>
   </section>
+  <div id="combo" data-n="0" aria-hidden="true"><i></i><i></i><i></i></div>
   <section class="tframe" id="target-frame" hidden aria-live="off">
     <div class="target-head"><img class="portrait target-face" id="target-face" alt="" hidden><b id="target-name"></b><span class="tag" id="target-state"></span>
       <button class="x" id="target-clear" type="button" aria-label="Drop target">×</button></div>
@@ -2394,7 +2408,7 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <!-- round 39: the parry (press as a gold star flashes over a foe) -->
     <button class="tbtn parry" type="button" data-action="parry" aria-label="Parry"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 L26 7.2 V15 Q26 23.4 16 28.5 Q6 23.4 6 15 V7.2 Z" fill="rgba(255,206,110,0.18)" stroke="currentColor" stroke-width="2"/><path d="M16 9 V23 M10.5 14.5 H21.5" stroke="currentColor" stroke-width="1.6" fill="none"/></svg><span>PARRY</span></button>
     <div class="t-abil" id="t-abil"></div>
-    <button class="tbtn target" type="button" data-action="target">TARGET</button>
+    <button class="tbtn target" type="button" data-action="target" aria-label="Attack">ATTACK</button>
     <!-- round 33 (owner: "move the potions to above the dash target side"): on a touch screen the two potion slots move here -->
     <div class="t-pots" id="t-pots"></div>
   </div>

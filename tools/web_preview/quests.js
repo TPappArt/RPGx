@@ -177,6 +177,8 @@
       for (const [id, q] of Object.entries(QUESTS)) {
         if (this.stage(id) !== 'active' || q.goal.kind !== 'defeat') continue;
         if (q.goal.faction ? q.goal.faction !== group : q.goal.species !== kind) continue;
+        // (round 42: the last one is whoever leads them, `goal.leader`: the page sends them out and marks them)
+        if (q.goal.leader && this.count(id) >= q.goal.count - 1 && combatant.questLeader !== id) continue;
         this._step(id, q);
       }
     }
@@ -189,9 +191,20 @@
     // You came to a place (world.js Atlas): quests that want you there are met.
     onReach(placeId) {
       for (const [id, q] of Object.entries(QUESTS)) {
-        if (this.stage(id) === 'active' && q.goal.kind === 'reach' && q.goal.place === placeId) this._step(id, q);
+        if (this.stage(id) === 'active' && q.goal.kind === 'reach' && q.goal.place === placeId && !q.goal.clues) this._step(id, q);
       }
     }
+    // Round 42: a place with things to look at (goal.clues): you looked at the kth (each counts once). clues(id): those seen.
+    clues(id) { return (this.state[id] && this.state[id].clues) || []; }
+    onClue(id, k) {
+      const q = QUESTS[id], st = this.state[id];
+      if (!q || !q.goal.clues || !q.goal.clues[k] || this.stage(id) !== 'active' || this.clues(id).includes(k)) return false;
+      st.clues = this.clues(id).concat(k);
+      this._step(id, q);
+      return true;
+    }
+    // Round 42: how you took the job: 'more' (they pay more) or 'free' (they keep their coins): DATA.deals
+    deal(id, how) { if (this.state[id] && DATA.deals && DATA.deals[how]) this.state[id].deal = how; }
     // A dungeon's boss fell.
     onClear(dungeonId) {
       for (const [id, q] of Object.entries(QUESTS)) {
@@ -279,7 +292,8 @@
     // Round 24: the coins and experience a quest pays now; a reward with `per_level` grows with your level (the arena).
     reward(id) {
       const r = QUESTS[id].reward || {}, k = r.per_level || null, L = this.level || 1;
-      return { coins: Math.round((r.coins || 0) + (k ? (k.coins || 0) * L : 0)), xp: Math.round((r.xp || 0) + (k ? (k.xp || 0) * L : 0)) };
+      const how = this.state[id] && this.state[id].deal, pay = how && DATA.deals && DATA.deals[how] ? 1 + DATA.deals[how].coins : 1;       // (round 42)
+      return { coins: Math.round(((r.coins || 0) + (k ? (k.coins || 0) * L : 0)) * pay), xp: Math.round((r.xp || 0) + (k ? (k.xp || 0) * L : 0)) };
     }
     // Round 24 (owner: "make the arena a quest with a cooldown"): the arena's last wave fell.
     onArena() {
@@ -345,6 +359,12 @@
         const total = QUESTS[id].goal.count;
         log.state[id] = { stage: st.stage, count: Math.max(0, Math.min(total, Math.floor(Number(st.count) || 0))) };
         if (st.following && QUESTS[id].goal.kind === 'escort') log.state[id].following = true;       // (round 18)
+        if (st.deal && DATA.deals && DATA.deals[st.deal]) log.state[id].deal = st.deal;               // (round 42)
+        if (QUESTS[id].goal.clues) {
+          const seen = Array.isArray(st.clues) ? [...new Set(st.clues)].filter((k) => QUESTS[id].goal.clues[k]) : [];
+          log.state[id].clues = seen;
+          if (st.stage === 'active') log.state[id].count = seen.length;
+        }
         if (st.times) log.state[id].times = Math.max(0, Math.floor(Number(st.times) || 0));          // (round 19)
         if (['bad', 'neutral', 'good'].includes(st.outcome)) log.state[id].outcome = st.outcome;     // (round 32)
         if (st.stage === 'active' && TASKS.includes(QUESTS[id].goal.kind)) log.state[id].count = 0;          // (round 36: a fresh try)
