@@ -6,6 +6,13 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-23 — The intro is quick and first person (round 45)
+- **Why:** owner (2026-12-23): "make the intro much quicker first person, introduces you faster to everything. add a bit of
+  saturation to the intro, very dark".
+- **Decided:** eight walking shots at eye height, one short line each, about 26 s. "Very dark" was read as: keep it moody, but
+  let the colours show.
+- **Alternatives:** a bright, cheerful picture (tried; it lost the mood); cutting old shots only (still slow).
+
 ## 2026-12-23 — The opening: defend Oswin and Lissa, who fight beside you (round 44)
 - **Why:** owner (2026-12-23): "break the cariage not destroy it and not kill the first quest guy ... defend them from the waves
   from the portal. they help you in the fight each does 20% of your damage. boss has 20% less hp".

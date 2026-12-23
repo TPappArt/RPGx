@@ -6703,12 +6703,13 @@ varying vec3 vDetailPos;
     const introEl = $('intro');
     // each shot's light: the picture's grade (a CSS filter on the view), the fog's colour and reach, the sky's tint, the
     // sun's strength: a warm ink for the day, a cold blue-black for the night, violet for the rift
+    // (round 45, owner: "add a bit of saturation to the intro, very dark": still dark, but the colours let through)
     const INTRO_LOOK = {
-      dawn: { f: 'sepia(0.55) saturate(0.7) contrast(1.42) brightness(0.8)', fog: [0.62, 0.52, 0.42], far: 190, sky: [0.92, 0.74, 0.58], sun: 0.85 },
-      day: { f: 'sepia(0.5) saturate(0.66) contrast(1.42) brightness(0.8)', fog: [0.66, 0.6, 0.5], far: 200, sky: [0.95, 0.88, 0.76], sun: 0.95 },
-      dusk: { f: 'sepia(0.6) saturate(0.62) contrast(1.48) brightness(0.72)', fog: [0.46, 0.34, 0.28], far: 160, sky: [0.72, 0.5, 0.4], sun: 0.62 },
-      night: { f: 'saturate(0.45) contrast(1.5) brightness(0.62) hue-rotate(-6deg)', fog: [0.1, 0.11, 0.17], far: 135, sky: [0.16, 0.18, 0.3], sun: 0.32 },
-      rift: { f: 'saturate(1.05) contrast(1.45) brightness(0.72)', fog: [0.18, 0.08, 0.24], far: 120, sky: [0.3, 0.16, 0.42], sun: 0.4 },
+      dawn: { f: 'sepia(0.18) saturate(1.12) contrast(1.26) brightness(0.8)', fog: [0.7, 0.5, 0.4], far: 200, sky: [0.9, 0.68, 0.56], sun: 0.85 },
+      day: { f: 'sepia(0.1) saturate(1.05) contrast(1.24) brightness(0.82)', fog: [0.6, 0.6, 0.6], far: 210, sky: [0.92, 0.88, 0.82], sun: 0.9 },
+      dusk: { f: 'sepia(0.12) saturate(1.15) contrast(1.3) brightness(0.74)', fog: [0.44, 0.26, 0.24], far: 160, sky: [0.7, 0.42, 0.36], sun: 0.6 },
+      night: { f: 'saturate(1.12) contrast(1.28) brightness(0.72)', fog: [0.07, 0.1, 0.22], far: 130, sky: [0.14, 0.19, 0.4], sun: 0.36 },
+      rift: { f: 'saturate(1.25) contrast(1.28) brightness(0.8)', fog: [0.2, 0.08, 0.3], far: 125, sky: [0.36, 0.17, 0.52], sun: 0.45 },
     };
     const introText = (b) => (INTRO.lines || {})[b.line] || '';
     function playIntro(done, fromMenu = false) {
@@ -6749,6 +6750,7 @@ varying vec3 vDetailPos;
         let o = null;
         if (pr.kind === 'rift') { o = makeRiftProp(); o.scale.setScalar(pr.scale || 1.6); }
         else if (pr.kind === 'wagon') { o = new THREE.Mesh(roadGeo('wagon'), envMaterial); o.castShadow = true; }
+        else if (pr.kind === 'beast') { o = introBeast(pr); scene.add(o); intro.props.push(o); continue; }
         else if (pr.kind === 'person') { intro.people.push(eventPerson(pr.id, pr.base, [pr.at[0], world.groundY(pr.at[0], pr.at[2]), pr.at[2]], pr.yaw || 0, pr.wear || {})); continue; }
         if (!o) continue;
         o.position.set(pr.at[0], world.groundY(pr.at[0], pr.at[2]) + (pr.lift || 0), pr.at[2]);
@@ -6756,15 +6758,64 @@ varying vec3 vDetailPos;
         scene.add(o); intro.props.push(o);
       }
     }
+    // (round 45) a beast running at you over the shot
+    function introBeast(pr) {
+      const vis = buildCreature(pr.species), o = vis.root, yaw = Math.atan2(pr.to[0] - pr.at[0], pr.to[2] - pr.at[2]);
+      o.rotation.y = yaw;
+      const put = () => {
+        const k = intro && !intro.warmBeat ? Math.min(1, intro.t / intro.dur) : 0, x = pr.at[0] + (pr.to[0] - pr.at[0]) * k, z = pr.at[2] + (pr.to[2] - pr.at[2]) * k;
+        o.position.set(x, world.groundY(x, z), z);
+        poseCreature(vis, pr.state || 'run', intro ? intro.t + pr.at[2] : 0, { speed: pr.state === 'walk' ? 1.2 : 5, act: 0, seed: 0.3 });
+      };
+      o.userData.tick = put; put();
+      return o;
+    }
+    // (round 45, owner: "first person") your own hand at the edge of the picture, with a torch or a sword in it
+    const introHands = {};
+    function introHand(kind) {
+      for (const k of Object.keys(introHands)) introHands[k].visible = k === kind;
+      if (!kind || introHands[kind]) return;
+      const g = new THREE.Group(), lam = (c) => new THREE.MeshLambertMaterial({ color: srgb(c), flatShading: true, emissive: srgb(c), emissiveIntensity: 0.28 });
+      const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(c)); m.position.set(x, y, z); g.add(m); return m; };
+      // the sleeve and the fist, reaching in from below
+      const arm = box(0.115, 0.42, 0.115, [0.2, 0.3, 0.42], 0.05, -0.27, 0.1); arm.rotation.set(0.5, 0, 0.18);
+      const cuff = box(0.135, 0.09, 0.135, [0.2, 0.13, 0.09], 0.015, -0.1, 0.03); cuff.rotation.set(0.5, 0, 0.18);
+      box(0.105, 0.115, 0.12, [0.27, 0.17, 0.11], 0, 0, 0);
+      for (let k = 0; k < 4; k++) box(0.03, 0.028, 0.05, [0.34, 0.22, 0.14], -0.05, 0.04 - k * 0.028, -0.045);
+      if (kind === 'torch') {
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.016, 0.52, 6), lam([0.36, 0.22, 0.12])); st.position.y = 0.16; g.add(st);
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.03, 0.12, 6), lam([0.2, 0.13, 0.09])); head.position.y = 0.42; g.add(head);
+        const f = new THREE.Mesh(shapeOf('flame').geo, fireMaterial); f.position.y = 0.45; f.scale.set(0.2, 0.24, 0.2); g.add(f);
+        const glow = glowSprite([0.62, 0.3, 0.1], 0.5); glow.position.y = 0.53; g.add(glow);
+      } else {
+        const hand = new THREE.Group(); hand.rotation.set(-Math.PI * 0.94, 0, 0); g.add(hand);
+        setWeaponVisual({ joints: { HandR: hand, HandL: hand }, weapon: null }, kind);
+      }
+      g.scale.setScalar(0.8);
+      g.traverse((o) => { o.frustumCulled = false; });
+      introHands[kind] = g; scene.add(g);
+    }
+    const handAt = new THREE.Vector3(), handTurn = new THREE.Euler(), handQ = new THREE.Quaternion();
+    function placeHand(steps, t) {
+      for (const [kind, g] of Object.entries(introHands)) {
+        if (!g.visible) continue;
+        const wide = Math.min(1, camera.aspect / 1.5), sway = Math.sin(steps * Math.PI), dip = Math.abs(Math.cos(steps * Math.PI));
+        handAt.set(0.16 + 0.2 * wide + sway * 0.012, (kind === 'torch' ? -0.3 : -0.27) - dip * 0.014 + Math.sin(t * 1.7) * 0.004, -0.62).applyQuaternion(camera.quaternion).add(camera.position);
+        handTurn.set(-0.12, 0.1, kind === 'torch' ? 0.1 : 0.42 + sway * 0.02);
+        g.position.copy(handAt); g.quaternion.copy(camera.quaternion).multiply(handQ.setFromEuler(handTurn));
+      }
+    }
+    function dropHands() { for (const k of Object.keys(introHands)) { scene.remove(introHands[k]); introHands[k].traverse((o) => { if (o.isMesh && o.material.isMeshLambertMaterial) { o.geometry.dispose(); o.material.dispose(); } }); delete introHands[k]; } }
     function introBeat(i) {
       if (!intro) return;
       const b = INTRO.beats[i];
       if (!b) { introTitle(); return; }
-      intro.i = i; intro.t = 0; intro.spoke = false; intro.fading = false;
+      intro.i = i; intro.t = 0; intro.spoke = false; intro.fading = false; intro.stepped = 0;
       const clip = b.line ? intro.clips[b.line] : null;
       const speak = b.line ? (clip ? clip.duration : 1 + introText(b).length * 0.062) : 0;
-      intro.lead = b.lead !== undefined ? b.lead : 1.1;                    // (the voice once the picture is half up)
-      intro.dur = intro.lead + speak + (b.pad !== undefined ? b.pad : 0.7) + (b.shot ? INTRO_FADE_OUT : 0);
+      intro.lead = b.lead !== undefined ? b.lead : 0.12;                   // (the voice with the picture: round 45, quick)
+      intro.dur = Math.max(b.dur || 0, intro.lead + speak + (b.pad !== undefined ? b.pad : -0.35) + (b.shot ? INTRO_FADE_OUT : 0));
+      introHand(b.shot ? b.hand : null);
       const L = INTRO_LOOK[b.look] || INTRO_LOOK.day;
       canvas.style.filter = L.f;
       intro.look = L;
@@ -6776,7 +6827,7 @@ varying vec3 vDetailPos;
       }
       introProps(b.props);
       intro.settle = b.shot ? { t: 0, still: 0, calls: -1, tris: -1 } : null;          // (round 41b: shown once it is all there)
-      introBlack(1, 0.9);
+      introBlack(1, 0.05);
       $('intro-line').classList.remove('on');
       if (b.boom) sound.boom(b.boom);
     }
@@ -6786,31 +6837,38 @@ varying vec3 vDetailPos;
       el.style.transition = `opacity ${secs}s ${on ? 'ease-in' : 'ease-out'}`;
       el.style.opacity = String(on);
     }
-    const INTRO_FADE_IN = 2.2, INTRO_FADE_OUT = 1.0;
+    const INTRO_FADE_IN = 0.4, INTRO_FADE_OUT = 0.22;          // (round 45: quick cuts; still only once the shot is all there)
     // a shot's camera at k (0..1 of its move)
     function introCamera(b, k) {
-      const f = b.shot.from, to = b.shot.to, e = ease(k), mix = (a, c) => a + (c - a) * e;
+      const f = b.shot.from, to = b.shot.to, e = b.walk ? Math.min(1, Math.max(0, k)) : ease(k), mix = (a, c) => a + (c - a) * e;
       const x = mix(f[0], to[0]), z = mix(f[2], to[2]), lx = mix(f[3], to[3]), lz = mix(f[5], to[5]);
       camera.position.set(x, world.groundY(x, z) + mix(f[1], to[1]), z);
       camera.lookAt(lx, world.groundY(lx, lz) + mix(f[4], to[4]), lz);
+      // (round 45: through your own eyes: every step dips and tips the picture a little; not with reduced motion)
+      const steps = b.walk ? Math.hypot(x - f[0], z - f[2]) / 0.95 : 0;
+      if (b.walk && !calmMotion) { camera.position.y += Math.abs(Math.sin(steps * Math.PI)) * 0.055 - 0.03; camera.rotateZ(Math.sin(steps * Math.PI) * 0.009); }
+      if (b.walk && intro && !intro.settle && !intro.hold && Math.floor(steps) > intro.stepped) { intro.stepped = Math.floor(steps); sound.step(b.look === 'dawn' || b.look === 'day' ? 'grass' : 'stone', 0.8); }
+      camera.updateMatrixWorld();
+      placeHand(steps, intro ? intro.t : 0);
     }
+    const calmMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     const ease = (k) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, k)));
     function updateIntro(dt) {
       if (!intro) return;
       const W = intro.warm;
-      if (W && !W.done) {                     // the visit under black: a third of a second at each shot
+      if (W && !W.done) {                     // the visit under black: a fifth of a second at each shot
         W.t += dt;
-        if (W.t > 0.35) {
+        if (W.t > 0.22) {
           W.t = 0; W.i++;
           const b = W.list[W.i];
           if (b) {
             const s = b.shot.to;
             teleport([s[3], world.groundY(s[3], s[5]) + 0.2, s[5]]);
             playerActor.prev = V.copy(player.position);
-            introProps(b.props);
             intro.warmBeat = b;
+            introProps(b.props); introHand(b.hand);
           } else {
-            W.done = true;
+            W.done = true; intro.warmBeat = null;
             introProps([]);
             try { renderer.compile(scene, camera); } catch (e) { /* only a head start */ }
           }
@@ -6824,7 +6882,7 @@ varying vec3 vDetailPos;
       }
       if (intro.title) {                       // the title: the logo on black, then the game
         intro.t += dt;
-        if (intro.t > 4.6 && !intro.ending) { intro.ending = true; endIntro(); }
+        if (intro.t > 2.6 && !intro.ending) { intro.ending = true; endIntro(); }
         return;
       }
       const b = INTRO.beats[intro.i];
@@ -6837,7 +6895,7 @@ varying vec3 vDetailPos;
         if (Math.abs(calls - S.calls) <= 1 && Math.abs(tris - S.tris) <= Math.max(200, S.tris * 0.01)) S.still += dt; else S.still = 0;
         S.calls = calls; S.tris = tris;
         if (b.shot) introCamera(b, 0);
-        if ((S.t > 0.5 && S.still > 0.4) || S.t > 3) { intro.settled = S; intro.settle = null; introBlack(0, INTRO_FADE_IN); }
+        if ((S.t > 0.25 && S.still > 0.22) || S.t > 1.4) { intro.settled = S; intro.settle = null; introBlack(0, INTRO_FADE_IN); }
         return;
       }
       if (!intro.hold) intro.t += dt;
@@ -6861,9 +6919,9 @@ varying vec3 vDetailPos;
     }
     function introTitle() {
       intro.title = true; intro.t = 0;
-      introBlack(1, 0.9);
+      introBlack(1, 0.2); introHand(null);
       $('intro-line').classList.remove('on');
-      setTimeout(() => { if (intro) { $('intro-title').classList.add('on'); sound.boom(1.2); } }, 350);
+      setTimeout(() => { if (intro) { $('intro-title').classList.add('on'); sound.boom(1.2); } }, 120);
       sound.drone(false);
     }
     function endIntro() {
@@ -6873,6 +6931,7 @@ varying vec3 vDetailPos;
       try { if (it.src) it.src.stop(); } catch (e) { /* done */ }
       for (const o of it.props) scene.remove(o);
       for (const id of it.people) removePerson(id);
+      dropHands();
       canvas.style.filter = '';
       moodOverride = null; moodClock = 0;
       introEl.hidden = true;
@@ -11691,10 +11750,11 @@ varying vec3 vDetailPos;
       const ps = O.lines.map((t) => { const p = document.createElement('p'); p.textContent = t; lines.appendChild(p); return p; });
       go.textContent = O.button || 'Begin';
       go.classList.remove('on');
+      const pace = (O.pace || 1.9) * 1000;                       // (round 45: the disaster's come quicker)
       el.hidden = false;
       freeMouse();
-      const timers = ps.map((p, i) => setTimeout(() => p.classList.add('on'), 400 + i * 1900));
-      timers.push(setTimeout(() => { go.classList.add('on'); if (!touchMode) go.focus({ preventScroll: true }); }, 400 + ps.length * 1900));
+      const timers = ps.map((p, i) => setTimeout(() => p.classList.add('on'), 400 + i * pace));
+      timers.push(setTimeout(() => { go.classList.add('on'); if (!touchMode) go.focus({ preventScroll: true }); }, 400 + ps.length * pace));
       const finish = () => {
         timers.forEach(clearTimeout);
         el.hidden = true;

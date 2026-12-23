@@ -24,16 +24,18 @@ const land = new FR.Land(W.frontier, D.world.frontier, D.world.nodes);
 const I = D.intro;
 {
   const ids = Object.keys(I.lines);
-  check(ids.length >= 8 && I.beats.length === ids.length && I.beats.every((b) => I.lines[b.line]), `the intro: ${I.beats.length} beats, each with a line of its own`);
+  check(ids.length >= 7 && I.beats.length === ids.length && I.beats.every((b) => I.lines[b.line]), `the intro: ${I.beats.length} beats, each with a line of its own`);
   const shots = I.beats.filter((b) => b.shot);
   // (over the frontier: the camera may hang over the lake by Millford; above the ground or the water it is over)
   const inLand = (x, z) => land.inside(x, z);
   const above = (s) => { const g = land.groundY(s[0], s[2]), w = land.waterAt(s[0], s[2]); return s[1] >= 0.4 && g + s[1] > (w === null ? -1e9 : w) + 0.3; };
-  check(shots.length >= 8 && shots.every((b) => [b.shot.from, b.shot.to].every((s) => inLand(s[0], s[2]) && inLand(s[3], s[5]) && above(s))),
+  check(shots.length >= 7 && shots.every((b) => [b.shot.from, b.shot.to].every((s) => inLand(s[0], s[2]) && inLand(s[3], s[5]) && above(s))),
     'every shot over the frontier (the camera and what it looks at), the camera above the ground or the water');
   // (round 41b, owner: "Use mostly closeups of the scenes")
-  const close = shots.filter((b) => Math.hypot(b.shot.to[0] - b.shot.to[3], b.shot.to[2] - b.shot.to[5]) < 12 && b.shot.to[1] < 2.5);
-  check(close.length >= shots.length - 2, `mostly close-ups: ${close.length} of ${shots.length} shots within 12 m of what they show, at eye height or lower`);
+  // (round 45, owner: "much quicker first person": through your eyes, walking, short lines)
+  check(shots.every((b) => [b.shot.from, b.shot.to].every((q) => q[1] >= 1.55 && q[1] <= 1.75)) && shots.filter((b) => b.walk).length >= shots.length - 1, 'every shot at eye height, and you walk in all but the one at the rift');
+  check(ids.reduce((n, k) => n + I.lines[k].split(' ').length, 0) <= 60, `few words (${ids.reduce((n, k) => n + I.lines[k].split(' ').length, 0)})`);
+  check(shots.filter((b) => b.hand).length >= 3 && shots.some((b) => (b.props || []).some((p) => p.kind === 'beast')), 'your own hand in some, beasts in some');
   check(shots.every((b) => Math.hypot(b.shot.from[0] - b.shot.to[0], b.shot.from[2] - b.shot.to[2]) < 40), 'each shot a slow move (under 40 m)');
   const looks = new Set(I.beats.map((b) => b.look).filter(Boolean));
   check(['dawn', 'day', 'dusk', 'night', 'rift'].every((l) => looks.has(l)), `the light goes from dawn to night and the rift (${[...looks].join(', ')})`);
@@ -41,7 +43,7 @@ const I = D.intro;
     I.beats.some((b) => (b.props || []).filter((p) => p.kind === 'person' && p.id.startsWith('event_')).length === 2),
     'a rift in one shot; the wagon with Oswin and Lissa in another (people kept in the world: event_ ids)');
   const last = I.beats[I.beats.length - 1];
-  check(!last.shot && /looking for you/.test(I.lines[last.line]), 'it ends on black: "The frontier... was looking for you."');
+  check(!last.shot, 'it ends on black');
   // the canon's order (wonder, then unease): nothing said of what is under the world but that it sleeps
   const all = ids.map((k) => I.lines[k]).join(' ').toLowerCase();
   check(!/formless|ancient|worldbound|protector|caretaker|restoration/.test(all), 'the narrator tells nothing a new player has not found (no Formless, no Ancients by name)');
@@ -50,8 +52,8 @@ const I = D.intro;
 {
   // (round 41b: "load the assets faster and fade from black slower so the loading is not visible")
   const fin = APP.match(/const INTRO_FADE_IN = ([\d.]+), INTRO_FADE_OUT = ([\d.]+);/);
-  check(fin && +fin[1] >= 2 && +fin[2] >= 0.9, `the shots fade in slowly (${fin && fin[1]} s) and out (${fin && fin[2]} s)`);
-  check(/intro\.warm = \{/.test(APP) && /renderer\.compile\(scene, camera\)/.test(APP) && /S\.still > 0\.4/.test(APP), 'every shot visited under black first; each shown once nothing more appears in it');
+  check(fin && +fin[1] <= 0.6 && +fin[2] <= 0.4, `round 45: quick cuts: the shots fade in (${fin && fin[1]} s) and out (${fin && fin[2]} s)`);
+  check(/intro\.warm = \{/.test(APP) && /renderer\.compile\(scene, camera\)/.test(APP) && /S\.still > 0\.22/.test(APP), 'every shot visited under black first; each shown once nothing more appears in it');
 }
 
 // ------------------------------------------------------------------ the narrator's voice

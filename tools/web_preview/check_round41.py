@@ -57,17 +57,17 @@ FROZEN = "(() => { const t = window.__rpgx.teachNow41(); return t ? t : null; })
 async def opening(page, mode, touch):
     R = lambda js: page.evaluate(js)
     st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.ready && s.line ? s : null; })()", 60, 200)
-    check(bool(st) and st['mode'] == 'intro' and st['clips'] == st['beats'] and 'frontier was empty' in st['line'] and 'sepia' in st['filter'],
+    check(bool(st) and st['mode'] == 'intro' and st['clips'] == st['beats'] and 'frontier was empty' in st['line'] and 'saturate(1.12)' in st['filter'],
           f"{mode}: a new game opens with the narrated intro: his voice for every line, the first line, the inked look ({st and st['clips']} voices)")
     # (round 41b, owner: "load the assets faster and and fade from black slower so the loading is not visible")
     w, se = (st or {}).get('warm') or {}, (st or {}).get('settled') or {}
-    check(w.get('done') and w.get('of') == 9 and w.get('at') == 9, f"{mode}: first, under black, a visit to every shot ({w})")
-    check(bool(se) and (se['still'] >= 0.4 or se['t'] >= 3) and '2.2s' in st['fade'], f"{mode}: the shot fades in (slowly, 2.2 s) only once nothing more appears in it ({se}, {st and st['fade']})")
+    check(w.get('done') and w.get('of') == 7 and w.get('at') == 7, f"{mode}: first, under black, a visit to every shot ({w})")
+    check(bool(se) and (se['still'] >= 0.2 or se['t'] >= 1.4), f"{mode}: the shot comes in only once nothing more appears in it ({se}, {st and st['fade']})")
     bars = await R("(() => { const b = document.querySelector('.intro-bars i'); const r = b.getBoundingClientRect(); return [r.height, getComputedStyle(b).backgroundColor, !document.getElementById('intro-skip').hidden]; })()")
     hud = await R("getComputedStyle(document.getElementById('vitals')).visibility")
     check(bars[0] > 20 and bars[1] == 'rgb(0, 0, 0)' and bars[2] and hud == 'hidden', f"{mode}: black bars, a Skip button, nothing of the game's screen over it ({bars}, {hud})")
     if mode == 'desk': await page.screenshot(path=str(OUT / f'{mode}_intro.jpg'), quality=70)
-    await R("window.__rpgx.introAt41(9, 0.85, false)")
+    await R("window.__rpgx.introAt41(7, 0.85, false)")
     st = await until(page, "(() => { const s = window.__rpgx.introNow41(); return s.logo ? s : null; })()", 30, 200)
     check(bool(st), f"{mode}: its last line, then the title on black")
     if mode == 'desk': await page.wait_for_timeout(1400); await page.screenshot(path=str(OUT / f'{mode}_title.jpg'), quality=70)

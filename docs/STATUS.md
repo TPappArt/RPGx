@@ -469,6 +469,11 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 45 (2026-12-23): a quick first-person intro
+- Eight short beats through your own eyes, walking (torch, then sword in hand), about half a minute instead of a minute and a
+  half; still dark, with more colour. The words before "Stand up" and the quiet before the quake are shorter too.
+- Data `content/r45.js`; tests `tests/round41.js`, `check_round41.py`.
+
 ## Round 44 (2026-12-23): the opening is a fight for Oswin and Lissa
 Owner: "break the cariage not destroy it and not kill the first quest guy ... defend them from the waves from the portal. they
 help you in the fight each does 20% of your damage. boss has 20% less hp".
@@ -651,7 +656,7 @@ the same time".
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
   `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
-  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`), `r44.js` (the opening's waves, helpers and texts; it also changes `data/world.json`; after `r42.js`; then
+  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`), `r44.js` (the opening's waves, helpers and texts; it also changes `data/world.json`; after `r42.js`), `r45.js` (the quick intro; after `r44.js`; then
   `art/make_voice41.py` for the narrator's voice); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
@@ -662,6 +667,7 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 45: is the intro quick enough, and dark or bright enough?
 0. Owner playtest of round 44: are the three waves the right length and danger for a new player, and is it clear who needs help?
 0. Owner playtest of round 43: is the painted look right in dungeons and fights, and does the phone stay as smooth and cool?
 0. Owner playtest of round 42: do the people and the UI look like the Wakelanders board? In a fight press ATTACK (click) in
