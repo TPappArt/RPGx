@@ -853,7 +853,9 @@
       c.despawn = true;
       c.encounter = this;
       if (!pocket.packState) pocket.packState = { alert: false, dart: null, dartUntil: 0 };     // (round 34b: a pack's shared state)
-      c.wild = { species, pocket, packState: pocket.packState, mood: null, anim: 'run', rest: 'idle', t: 0, timer: 0, act: 0, lastDart: -1e9, awake: true,
+      if (prof.size) c.size = prof.size;
+      // (round 46: `model`: without it a beast that wears another's body, a Thornspitter, came with none: "an invisible mob")
+      c.wild = { species, model: prof.model || species, pocket, packState: pocket.packState, mood: null, anim: 'run', rest: 'idle', t: 0, timer: 0, act: 0, lastDart: -1e9, awake: true,
         seed: this.cw.random(), wilds: this, summoned: true };
       this.cw.events.push({ type: 'spawn', ch, who: c, id: species });
       // (round 38, owner: "when he summons help ... should be in combat already": one called up to fight fights, even a

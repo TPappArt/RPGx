@@ -1800,9 +1800,10 @@ varying vec3 vDetailPos;
       // there is something to press from level 1)
       playerCombat.abilityFor = (slot, w) => {
         const own = progress.talents.ability(slot, w);
-        if (own || slot > 2 || !CD.breakers) return own;
+        // (round 46, owner: "I have it from level 1 ... on other classes too": from level 3, and your path's own, whatever you hold)
+        if (own || slot > 2 || !CD.breakers || !unlocked('skill') || !inventory.cls) return own;
         for (let k = 0; k < slot; k++) if (!progress.talents.ability(k, w)) return null;
-        const id = CD.breakers[(CD.weapons[w] || {}).kind === 'melee' ? 'melee' : w === 'staff' || w === 'wand' ? 'magic' : 'ranged'], spec = CD.specials[id];
+        const id = CD.breakers[inventory.cls], spec = CD.specials[id];
         return spec ? { id, spec, values: Object.assign({}, spec.params), name: spec.name, slot, cooldown: spec.cooldown, power: 1, refund: 0, free: true } : null;
       };
       playerCombat.bonusRegen = statRegen = e.regen;
@@ -2385,30 +2386,6 @@ varying vec3 vDetailPos;
       toast(`A runner takes word to ${QUEST_GIVERS[q.giver].name}, and brings back your reward.`);
       return true;
     }
-    // The way: a drift of small lights along the ground toward what you follow, out of a fight.
-    const WAY_N = 16;
-    let way = null;
-    function updateWay(t) {
-      const tgt = mode === 'play' && !den.active && !trial && !playerCombat.inCombat() && !playerCombat.dead ? trackTarget() : null;
-      const p = player.position, d = tgt && tgt.x !== undefined ? Math.hypot(tgt.x - p.x, tgt.z - p.z) : 0;
-      const on = d > 9;
-      if (!way) {
-        if (!on) return;
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WAY_N * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(WAY_N * 3), 3));
-        way = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.34, map: puffTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-        way.frustumCulled = false; scene.add(way);
-      }
-      way.visible = on;
-      if (!on) return;
-      const P = way.geometry.attributes.position, K = way.geometry.attributes.color, dx = (tgt.x - p.x) / d, dz = (tgt.z - p.z) / d, len = Math.min(d - 2, 15);
-      for (let k = 0; k < WAY_N; k++) {
-        const f = (k / WAY_N + t * 0.11) % 1, r = 1.6 + f * len, side = Math.sin(f * 9 + k) * 0.22, x = p.x + dx * r - dz * side, z = p.z + dz * r + dx * side, gl = Math.sin(f * Math.PI) * 0.85;
-        P.setXYZ(k, x, Math.max(world.groundY(x, z), (frontier.inside(x, z) && frontier.waterAt(x, z)) || -1e9) + 0.16 + 0.06 * Math.sin(t * 3 + k), z);
-        K.setXYZ(k, 1.0 * gl, 0.78 * gl, 0.36 * gl);
-      }
-      P.needsUpdate = K.needsUpdate = true;
-    }
-
     let questSpotsAt = 0;
     function updateQuestSpots(dt) {
       updateLeaders(dt);
@@ -2764,6 +2741,15 @@ varying vec3 vDetailPos;
       clearTimeout(zoneTimer); zoneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('on'); }, 5500);
       logEvent('place', `${name}: ${sub || ''}`);
     }
+    // (round 46) a dungeon quest's goal met, there at the bottom: a moment of its own, a purse, and the way out
+    function questFulfilled(q, name) {
+      const kick = $('quest-banner').querySelector('.qb-kicker'), D = DUNGEONS[q.goal.dungeon], xp = Math.round((q.reward.xp || 0) * 0.25);
+      kick.textContent = 'Task fulfilled';
+      questBanner({ name: q.name });
+      setTimeout(() => { kick.textContent = 'Quest complete'; }, 3600);
+      if (xp && !progress.atCap()) { progress.gain(xp); floatText(player.position, `+${xp} XP`, 'xp', 2.6); setTimeout(afterProgress, 0); }
+      setTimeout(() => toast(`${D ? D.name : 'It'} is done. ${name} is waiting to hear it: climb out by the light past the bottom.`), 3800);
+    }
     function questBanner(q) {
       const el = $('quest-banner');
       $('qb-name').textContent = q.name;
@@ -2773,6 +2759,7 @@ varying vec3 vDetailPos;
     const levelupEl = $('levelup');
     let levelupTimer = 0;
     function showLevelUp(level, talent) {
+      if (quiet()) { setTimeout(() => showLevelUp(level, talent), 1200); return; }        // (round 46: after the fight)
       $('levelup-text').textContent = `Level ${level}`;
       $('levelup-sub').textContent = progress.atCap() && !talent ? 'The cap for now' :
         talent ? `+1 stat point · +1 talent point · ${touchMode ? 'Talents (the branching icon)' : 'Talents (K)'}` :
@@ -2797,6 +2784,7 @@ varying vec3 vDetailPos;
     function afterProgress() {
       let up = false;
       for (const ev of progress.events) if (ev.type === 'level') { up = true; showLevelUp(ev.level, ev.talent); unlocksAt(ev.level); }
+      if (up) renderTracker();                              // (round 46: "first reach level 6 (you are 5)")
       progress.events.length = 0;
       syncClass(true);
       applyStats();
@@ -2804,7 +2792,7 @@ varying vec3 vDetailPos;
         playerCombat.health = playerCombat.maxHealth;          // a new level: back to full health
         floatText(player.position, 'Level up!', 'crit', 2.6);
         sound.levelUp();
-        setTimeout(() => narrate('level_up'), 1600);          // (round 41)
+        if (!quiet()) setTimeout(() => narrate('level_up'), 1600);          // (round 41)
       }
       syncProgress();
       saveGame();
@@ -3245,6 +3233,7 @@ varying vec3 vDetailPos;
         const b = tile(e || null, e ? e.n : 0, i >= CD.bag_size ? 'big-bag' : '');
         // round 14b: gear your path can't use is dimmed and says so
         if (e && !inventory.allowed(e.id)) { b.classList.add('barred'); b.title = `${itemName(e)}: not for a ${CD.talents.classes[inventory.cls].name}.`; }
+        if (e && teach && teach.item === e) b.classList.add('lesson');            // (round 46)
         if (e) {
           b.addEventListener('click', () => {
             const it = CD.items[e.id];
@@ -3783,7 +3772,7 @@ varying vec3 vDetailPos;
           if (d < 4 && (!best || d < bestD + 0.6)) { best = { kind: 'cave', dungeon: id }; bestD = d; }    // (a wide opening)
         }
       }
-      inReach = playerCombat.dead || travelling ? null : best;
+      inReach = playerCombat.dead || travelling || (quiet() && best && !['quest', 'exit'].includes(best.kind)) ? null : best;       // (round 46: nothing to pick up in the middle of it)
       interactEl.hidden = !inReach;
       // (round 28: a dungeon's Heroic door, for a gear score of its top level)
       const hero = inReach && inReach.kind === 'cave' ? DUNGEONS[inReach.dungeon] : null;
@@ -3797,7 +3786,7 @@ varying vec3 vDetailPos;
       if (inReach) {
         const html = inReach.kind === 'trader' ? `Talk to ${inReach.trader.name.split(' ')[0]}` :
           inReach.kind === 'quest' ? `Talk to ${QUEST_GIVERS[inReach.giver].name.split(' ')[0]}` :
-          inReach.kind === 'cave' ? `Enter ${DUNGEONS[inReach.dungeon].name}<small>levels ${DUNGEONS[inReach.dungeon].levels.join('-')}</small>` :
+          inReach.kind === 'cave' ? `Enter ${DUNGEONS[inReach.dungeon].name}<small>${unlocked('dungeon') ? `levels ${DUNGEONS[inReach.dungeon].levels.join('-')}` : `opens at level ${unlockOf('dungeon').level}`}</small>` :
           inReach.kind === 'exit' ? inReach.exit.text :
           inReach.kind === 'stone' ? (atlas.knowsStone(inReach.stone.id) ? `Travel<small>${inReach.stone.name}</small>` : `Touch the waystone<small>${inReach.stone.name}</small>`) :
           inReach.kind === 'gathering' ? `Stop<small>${nodeVerb(gathering.n)}: ${gathering.hits} / ${BU.NODES[gathering.n.type].hits}</small>` :
@@ -3917,6 +3906,42 @@ varying vec3 vDetailPos;
     let calledFrom = null;          // (round 44) he called over to you from further off: the talk stays until you walk away from here
     function callOver(giver, id) { openDialog(giver, null, id); if (dialogGiver === giver) calledFrom = V.copy(player.position); }
     const speciesName = (id) => (CD.wildlife[id] || CD.enemies[id] || { name: id }).name;
+    // Round 46 (owner: "Dungeons should open at level 6 quests that send you to a dungeon should be aware and have a
+    // fulfilment thing"): how a quest into a dungeon stands: null for any other; else {locked (its way in is not open to you
+    // yet), need (the level that opens it), low (you may go in, but its foes are above you), best, D}.
+    function denGate(q) {
+      const D = q && q.goal.kind === 'clear' ? DUNGEONS[q.goal.dungeon] : null, u = unlockOf('dungeon');
+      if (!D) return null;
+      return { D, need: u ? u.level : 1, locked: !unlocked('dungeon'), best: D.levels[0], low: progress.level < D.levels[0] - 1 };
+    }
+    // its line in your list: getting ready, on your way, and inside: the chambers, the chief, the beast
+    function denTask(q) {
+      const g = denGate(q);
+      if (!g) return null;
+      if (g.locked) return { text: `First reach level ${g.need} (you are ${progress.level})`, k: denReady(g.need) };
+      if (den.active && den.id === g.D.id) {
+        const p = den.progress();
+        if (g.D.raid) return null;
+        const beast = CD.beasts[g.D.beast];
+        if (!p.chief) return p.cleared < p.total ? { text: `Chambers cleared: ${p.cleared} / ${p.total}`, k: p.cleared / (p.total + 2) } : { text: `Bring down ${CD.enemies[g.D.chief].name}`, k: p.total / (p.total + 2) };
+        return { text: `Bring down ${beast ? beast.name : 'what lives at the bottom'}`, k: (p.total + 1) / (p.total + 2) };
+      }
+      return g.low ? { text: `${g.D.name}: best from level ${g.best} (you are ${progress.level})` } : { text: `Go into ${g.D.name} (levels ${g.D.levels.join('\u2013')})` };
+    }
+    // how far you are from level 1 to `need`, by experience
+    function denReady(need) { const all = PR.Progress.xpToReach(need) || 1, now = PR.Progress.xpToReach(progress.level) + (progress.xp || 0); return Math.max(0.04, Math.min(1, now / all)); }
+    // while a dungeon is shut to you, its quest's marker leads to work for your level instead
+    let readyWork = null, readyAt = -9;
+    function workMeanwhile() {
+      if (cw.time - readyAt > 2 || cw.time < readyAt) { readyAt = cw.time; readyWork = whereToGo().find((w) => w.kind === 'quests') || null; }
+      return readyWork ? { x: readyWork.x, z: readyWork.z, label: 'Work for your level' } : null;
+    }
+    function dungeonsWaiting() {
+      const w = Object.keys(CD.quests).filter((id) => questLog.stage(id) === 'active' && denGate(CD.quests[id]));
+      if (!w.length) return '';
+      atlas.track('quest:' + w[0]); setTimeout(renderTracker, 0);
+      return ` You are ready for ${CD.quests[w[0]].name}: the gold marker leads there now.`;
+    }
     // What a quest asks, in a line: "Defeat 3 Thornhounds.", "Go to the Drowned Shrine.", "Defeat Corran Mirewater in Mirewater Grotto."
     function goalText(q) {
       const g = q.goal;
@@ -3926,7 +3951,9 @@ varying vec3 vDetailPos;
       if (g.kind === 'clear') {
         const D = DUNGEONS[g.dungeon];
         if (D && D.raid) return `Clear ${D.name}: past its six guardians, down to the bottom.`;
-        return D ? `Clear ${D.name}: get past ${CD.enemies[D.chief].name} and down to the bottom.` : g.label;
+        const dg = denGate(q), first = dg && dg.locked ? ` Dungeons open to you at level ${dg.need} (you are ${progress.level}): take other work until then, the marker shows some.` :
+          dg && dg.low ? ` Best from level ${dg.best} (you are ${progress.level}).` : '';
+        return D ? `Clear ${D.name}: get past ${CD.enemies[D.chief].name} and down to the bottom.${first}` : g.label;
       }
       if (g.kind === 'talk') return `Talk to ${QUEST_GIVERS[g.giver] ? QUEST_GIVERS[g.giver].name : g.giver}.`;
       if (g.kind === 'arena') return `Clear the arena: ${CD.arena.waves.length} waves, ${CD.arena.waves.reduce((n, w) => n + w.length, 0)} fighters at your level.`;
@@ -3998,7 +4025,7 @@ varying vec3 vDetailPos;
         const where = q.where ? ' ' + q.where + '.' : WD.questSpot(id) ? ' ' + WD.questSpot(id).near : '';      // (round 18: its spot)
         const goal = stage === 'offered' ? `${goalText(q)}${where}` :
           stage === 'ready' && !handsIn ? `${goalText(q)}${where} The marker shows the way.` :
-          stage === 'ready' ? 'Done: collect your reward.' : q.goal.count > 1 ? `${q.goal.label}: ${questLog.count(id)} / ${q.goal.count}` : q.goal.label;
+          stage === 'ready' ? 'Done: collect your reward.' : q.goal.count > 1 ? `${q.goal.label}: ${questLog.count(id)} / ${q.goal.count}` : denGate(q) ? goalText(q) : q.goal.label;
         const reward = questLog.rewardItems(id, inventory).map((x) => `${IC.iconOf(x)}<span class="${rarityCls(x)}">${itemName(x)}${INV.modOf(x) && (INV.modOf(x).r !== 'grey' || INV.modOf(x).u) ? ' (' + INV.statText(INV.statsOf(x)) + ')' : ''}</span>`).join('') +
           (questLog.reward(id).coins ? `<span class="coin">${questLog.reward(id).coins}</span>` : '') + (questLog.reward(id).xp ? `<span>${questLog.reward(id).xp} experience</span>` : '');
         const chain = q.repeat ? `<small>Bounty · on offer again a while after you hand it in${questLog.times(id) ? ` · done ${questLog.times(id)}×` : ''}</small>` :
@@ -4261,6 +4288,7 @@ varying vec3 vDetailPos;
         if (ev.what === 'progress') note(`${q.goal.label} ${ev.count} / ${q.goal.count}`);
         if (ev.what === 'ready') {
           const to = QL.QuestLog.handInTo(ev.id), name = QUEST_GIVERS[to] ? QUEST_GIVERS[to].name : giver;
+          if (q.goal.kind === 'clear') questFulfilled(q, name);           // (round 46)
           if (q.goal.kind === 'talk') toast(`${q.name}: go to ${name}. The gold marker shows the way.`);
           else { toast(`${q.name}: done. ${QL.QuestLog.handInTo(ev.id) === q.giver ? 'Go back to' : 'Go to'} ${name}.`); sound.quest(false); }
           // (round 26: some goals end on a sight: a card over the land, once)
@@ -4286,14 +4314,15 @@ varying vec3 vDetailPos;
       if (onTouch()) list.sort((a, b) => atlas.isTracked('quest:' + b.id) - atlas.isTracked('quest:' + a.id));   // (28a: the followed one first)
       // (round 33) a road event on now: a row of its own at the top
       const ev = roadEvent && roadEvent.state === 'live' ? `<button type="button" class="q event${atlas.isTracked('event:road') ? ' on' : ''}" data-ev="1"><b>${roadEvent.K.name}</b><span>${roadEvent.kind === 'rift' ? 'Close the rift' : roadEvent.kind === 'runner' ? 'Save the runner' : 'Drive off the bandits'}${roadEvent.foes.length ? ` · ${roadEvent.foes.filter((c) => c.dead || cw.combatants.indexOf(c) < 0).length} / ${roadEvent.foes.length}` : ''}</span></button>` : '';
-      const dr = dis && dis.row && dis.stage !== 'done' && dis.stage !== 'closed' ? `<div class="q event on"><b>${dis.stage === 'boss' ? 'Together' : 'Defend Oswin and Lissa'}</b><span>${dis.row}</span></div>` : '';     // (round 44)
+      const dr = dis && dis.row && dis.stage !== 'done' && dis.stage !== 'closed' ? `<div class="q event on"><b>Defend Oswin and Lissa</b><span>${dis.row}</span></div>` : '';     // (round 44)
       trackerEl.hidden = !list.length && !ev && !dr;
       trackerEl.classList.toggle('folded', trackerFolded);
       const head = `<button type="button" class="qhead" data-fold aria-expanded="${!trackerFolded}" title="${trackerFolded ? 'Show' : 'Hide'} your quests">` +
         `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
       // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
       trackerEl.innerHTML = (dr && !list.length ? '' : head) + dr + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
-        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}${task && task.qid === t.id && task.kind === 'rescue' && task.state === 'clock' ? ` · ${TR.clock(task.clock)}` : ''}</span>` +
+        `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : (denTask(CD.quests[t.id]) || { text: t.label }).text}${task && task.qid === t.id && task.kind === 'rescue' && task.state === 'clock' ? ` · ${TR.clock(task.clock)}` : ''}</span>` +
+        (!t.ready && (denTask(CD.quests[t.id]) || {}).k ? `<i class="qbar"><i style="width:${Math.round(denTask(CD.quests[t.id]).k * 100)}%"></i></i>` : '') +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
         (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>' + (canSend(t.id) ? `<button type="button" class="qsend" data-send="${t.id}">Send word, get paid here</button>` : '')).join(''));
       fitTracker();
@@ -4339,8 +4368,16 @@ varying vec3 vDetailPos;
 
     let toastTimer = 0;
     // A longer message stays up longer (round 14b: the dungeon and story toasts went before you read them).
-    function toast(message) {
-      const el = $('toast');
+    // Round 46 (owner: "The text geta in your way when you are fiting the first boss. So distracting"): in a boss's fight and
+    // in the opening's waves the screen keeps quiet: no speech, no story lines, no pick-up button; only what is short (or
+    // `must` be said), small, at the top.
+    var bossActive = null;            // (var: a line may be said before the bosses are set up)
+    const quiet = () => mode === 'play' && !playerCombat.dead && ((!!bossActive && !bossActive.dead && bossActive.state === 'hostile') || (!!dis && (dis.stage === 'hounds' || dis.stage === 'boss')));
+    const QUIET_MAX = 44;
+    function toast(message, must = false) {
+      const el = $('toast'), hush = quiet();
+      if (hush && !must && String(message).length > QUIET_MAX) { logEvent('unsaid', String(message)); return; }
+      el.classList.toggle('small', hush);
       el.textContent = message;
       el.classList.add('show');
       if (touchMode && typeof placeFloaters === 'function') placeFloaters();      // (round 33: where nothing else is)
@@ -5002,6 +5039,7 @@ varying vec3 vDetailPos;
       return { x: (projected.x + 1) / 2 * app.clientWidth, y: (1 - projected.y) / 2 * app.clientHeight };
     }
     function floatText(pos, text, cls, lift = 2.0) {
+      if (cls === 'note' && quiet()) return;                     // (round 46)
       const el = document.createElement('div');
       el.className = 'floater ' + (cls || '');
       el.textContent = text;
@@ -5032,6 +5070,7 @@ varying vec3 vDetailPos;
       return { pos: a.vis.root.position, h: a.ch.def.capsule_height + (tagged ? 1.25 : 0.62) };
     }
     function bubble(who, text, name = '', time = STY.lineTime(text), cls = '') {
+      if (quiet()) return;                                       // (round 46)
       for (const b of bubbles.slice()) if (b.who === who) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
       const el = document.createElement('div');
       el.className = 'bubble' + (cls ? ' ' + cls : '');
@@ -5793,7 +5832,8 @@ varying vec3 vDetailPos;
     }
     function notYet(id) {
       const u = unlockOf(id);
-      if (u) toast(`${u.title} opens at level ${u.level} (you are ${progress.level}).`);
+      if (u) toast(id === 'dungeon' ? `Dungeons open to you at level ${u.level} (you are ${progress.level}). The marker shows work for your level.` : `${u.title} opens at level ${u.level} (you are ${progress.level}).`);
+      if (id === 'dungeon' && !(atlas.tracked || '').startsWith('quest:')) { const w = whereToGo().find((x) => x.kind === 'quests'); if (w) atlas.track(w.id); }
       uiSound('deny');                                 // (round 41)
     }
     const unlockQueue = [];
@@ -5813,9 +5853,12 @@ varying vec3 vDetailPos;
     function showUnlock(now = false) {
       unlockTimer = 0;
       // (round 44: not in the middle of the opening's fight, nor over what Oswin asks after it)
-      if (now !== true && dis && (dis.stage !== 'done' || !dis.asked || dialogGiver)) { unlockTimer = setTimeout(showUnlock, 1500); return; }
-      const u = unlockQueue.shift();
-      if (!u) return;
+      if ((now !== true && dis && (dis.stage !== 'done' || !dis.asked || dialogGiver)) || (now !== true && quiet())) { unlockTimer = setTimeout(showUnlock, 1500); return; }
+      const u0 = unlockQueue.shift();
+      if (!u0) return;
+      const u = Object.assign({}, u0, (u0.paths || {})[inventory.cls] || {});      // (round 46: your path's own words)
+      if (u.id === 'dungeon') u.text += dungeonsWaiting();
+      syncAbilityButtons();
       const el = $('unlock');
       const next = UNLOCKS.find((x) => x.level > progress.level);
       $('unlock-title').textContent = u.title;
@@ -6263,7 +6306,7 @@ varying vec3 vDetailPos;
     // come down (rings to get out of), the wagon goes over the edge; tear: the rift opens; hounds: rift-touched
     // thornhounds; boss: the Riftborn (a world boss of its own); closed: the rift folds shut, the beacon is the first quest.
     var disasterOn = !LAB;                  // (the Lab's checks start as before, unless `disaster40` turns it on)
-    let dis = null;
+    var dis = null;
     const DIS = CD.opening && CD.opening.disaster;
     function startDisaster() {
       const O = DIS;
@@ -6277,9 +6320,10 @@ varying vec3 vDetailPos;
       scene.add(wagon); dis.props.push(wagon); dis.wagon = wagon;
       dis.people.push(eventPerson('event_o40_oswin', 'human_male', O.oswin, O.wagon.yaw, { chest: 'leather', boots: 'leather' }));
       dis.people.push(eventPerson('event_o40_lissa', 'human_female', O.lissa, O.wagon.yaw + 2.4, { chest: 'cloth', boots: 'leather' }));
-      showOpening(O, () => { dis.stage = 'calm'; dis.t = 0; });
+      const mine = dis;
+      showOpening(O, () => { if (dis === mine) { dis.stage = 'calm'; dis.t = 0; } });
     }
-    const disSay = (k, line) => { if (dis.said.has(k)) return; dis.said.add(k); toast(line || DIS.say[k]); };
+    const disSay = (k, line) => { if (dis.said.has(k)) return; dis.said.add(k); toast(line || DIS.say[k], k === 'hounds'); };
     function updateDisaster(dt) {
       if (!dis || dis.stage === 'card' || dis.stage === 'done') return;
       const O = DIS, p = player.position;
@@ -6335,7 +6379,6 @@ varying vec3 vDetailPos;
         if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnWave(0); disSay('hounds', touchMode ? DIS.say.hounds_touch || DIS.say.hounds : DIS.say.hounds); }
       }
       if (dis.stage === 'hounds') {
-        if (!dis.said.has('parry') && (cueStars.size || dis.t > 2.5)) disSay('parry', touchMode ? DIS.say.parry_touch : DIS.say.parry);
         updateWaves(dt);
       }
       // ('boss': the world boss is out (worldBosses.allow) until it falls: disasterBossDown)
@@ -6360,11 +6403,11 @@ varying vec3 vDetailPos;
           renderTracker();
           // (round 44) and Oswin himself asks you to light the beacon
           const mine = dis;
-          setTimeout(() => {
+          setTimeout(() => lootLesson(mine, () => {
             mine.asked = true;
             if (dis !== mine || dialogGiver || teach || mode !== 'play' || playerCombat.dead || questLog.stage(CD.opening.first) !== 'offered') return;
             if (questActors[CD.opening.giver]) callOver(CD.opening.giver, CD.opening.first);
-          }, 2200);
+          }), 1400);
           saveGame();
         }
       }
@@ -6415,7 +6458,11 @@ varying vec3 vDetailPos;
     }
     // (another game is loaded, or a new one begun, in the middle of it)
     function dropDisaster() {
-      if (!dis) return;
+      // (round 46: the last game's Riftborn came along into a new one)
+      worldBosses.drop();
+      bossActive = null;
+      if (!dis) { handleCombatEvents(); return; }
+      if (dis.stage === 'card') $('opening').hidden = true;
       for (const c of dis.hounds) if (cw.combatants.indexOf(c) >= 0) cw.remove(c);
       if (dis.stage !== 'done') { dis.stage = 'done'; standDown(); }
       for (const o of dis.props) scene.remove(o);
@@ -6436,7 +6483,7 @@ varying vec3 vDetailPos;
         puff({ x, y: c.ch.position.y + 0.8, z }, 'shadow', 6, 1.4);
       });
       sound.whoosh({ x: r[0], z: r[2] });
-      if (n > 0) toast(O.say.wave.replace('{n}', n + 1).replace('{of}', O.waves.length));
+      if (n > 0) toast(O.say.wave.replace('{n}', n + 1).replace('{of}', O.waves.length), true);
       dis.barkAt = cw.time + 1.5;
       handleCombatEvents();
     }
@@ -6481,7 +6528,7 @@ varying vec3 vDetailPos;
     }
     // the row at the top of your quests: which wave, and how they are doing
     function disasterRow() {
-      const r = dis && (dis.stage === 'hounds' || dis.stage === 'boss') ? (dis.stage === 'boss' ? 'Bring down the Riftborn' : `Wave ${dis.wave + 1} of ${DIS.waves.length}`) +
+      const r = dis && dis.stage === 'hounds' ? `Wave ${dis.wave + 1} of ${DIS.waves.length}` +
         dis.helpers.map((h) => ` \u00b7 ${h.name} ${h.dead ? 'down' : Math.max(5, Math.ceil(h.health / h.maxHealth * 20) * 5) + '%'}`).join('') : '';
       if (dis && r !== dis.row) { dis.row = r; renderTracker(); }
     }
@@ -6565,13 +6612,16 @@ varying vec3 vDetailPos;
         $('teach-title').textContent = fillIn(t.title || spec.title, t.vars);
         $('teach-text').textContent = fillIn(t.text || spec.text, t.vars);
         $('teach-how').innerHTML = kbdHtml(fillIn(t.how || (touchMode ? spec.touch : spec.desk) || '', t.vars));
-        $('teach-ok').hidden = teach.wait !== 'ok';
+        const skips = teach.wait === 'bag' || teach.wait === 'wear';           // (round 46: a way out, for anyone who is stuck)
+        $('teach-ok').hidden = teach.wait !== 'ok' && !skips;
+        $('teach-ok').textContent = skips ? 'Later' : 'Got it';
+        teachCard.classList.toggle('low', teach.wait === 'bag'); app.classList.toggle('teach-bag', teach.wait === 'wear');
         teachCard.hidden = false;
         teachCard.style.animation = 'none'; void teachCard.offsetWidth; teachCard.style.animation = '';
       }
       teachWrap.hidden = false;
       app.classList.add('teaching');
-      if (teach.wait === 'ok') freeMouse();
+      if (teach.wait === 'ok' || teach.wait === 'bag' || teach.wait === 'wear') freeMouse();
       sound.freeze();
       logEvent('teach', `${t.id || 'moment'} (${teach.wait})`);
       updateTeach(0);
@@ -6583,15 +6633,15 @@ varying vec3 vDetailPos;
       teach = null;
       teachWrap.hidden = true; teachCard.hidden = true;
       for (const r of teachRings) r.hidden = true;
-      app.classList.remove('teaching');
+      app.classList.remove('teaching', 'teach-bag');
       if (t.card) { t.card.classList.remove('held'); t.card.hidden = true; }
       sound.unfreeze();
       const spec = TEACH[t.kind || t.id] || {};
-      if (spec.after && !t.card) toast(fillIn(spec.after, t.vars));
-      if (t.after) t.after();
+      if (spec.after && !t.card && !t.skipped) toast(fillIn(spec.after, t.vars));
+      if (t.after) t.after(!!t.skipped);
       if (teachQueue.length) { const n = teachQueue.shift(); setTimeout(() => { if (!startTeach(n) && n.after) n.after(); }, 300); }
     }
-    $('teach-ok').addEventListener('click', (e) => { e.currentTarget.blur(); if (teach && teach.wait === 'ok') endTeach(); });
+    $('teach-ok').addEventListener('click', (e) => { e.currentTarget.blur(); if (teach && (teach.wait === 'bag' || teach.wait === 'wear')) { teach.skipped = true; endTeach(); } else if (teach && teach.wait === 'ok') endTeach(); });
     $('unlock-ok').addEventListener('click', (e) => { e.currentTarget.blur(); if (teach && teach.wait === 'ok') endTeach(); });
     // (a tap on the card does what it asks, for anyone who cannot find the button)
     teachCard.addEventListener('pointerdown', (e) => {
@@ -6648,6 +6698,12 @@ varying vec3 vDetailPos;
         });
         for (let i = holes.length; i < teachRings.length; i++) teachRings[i].hidden = true;
       }
+      // (round 46: the bag open; the thing in your hand)
+      if (teach.wait === 'bag' && !bagEl.hidden) { endTeach(); return; }
+      if (teach.wait === 'wear') {
+        if (inventory.worn('weapon') === teach.item || !inventory.bag.includes(teach.item)) { endTeach(); return; }
+        if (bagEl.hidden) { teach.skipped = true; endTeach(); return; }              // (closed it: later, then)
+      }
       // move: a fresh press of a way to go (or dash, or jump), the stick, the pad
       if (teach.wait === 'move' && teach.t > 0.3) {
         for (const k of [...teach.keys0]) if (!input.keys.has(k)) teach.keys0.delete(k);
@@ -6662,12 +6718,45 @@ varying vec3 vDetailPos;
       if (e.repeat) return;
       if (teach.wait === 'ok' && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape' || e.code === 'NumpadEnter')) { endTeach(); return; }
       if (teach.wait === 'parry' && e.code === 'KeyE') { doParry(); return; }
+      if (teach.wait === 'bag' && e.code === 'KeyI') { openPanel('bag'); return; }
+      if ((teach.wait === 'bag' || teach.wait === 'wear') && e.code === 'Escape') { teach.skipped = true; endTeach(); return; }
       if (teach.wait === 'move' && MOVE_KEYS.has(e.code)) {
         input.keys.add(e.code);
         if (e.code === 'KeyQ') input.dashQueued = true;
         if (e.code === 'Space') input.jumpQueued = true;
       }
     }
+    // Round 46 (owner: "The tutorial should also show you your inventory after the boss dies and make you equip the loot"):
+    // what the Riftborn leaves is your path's own weapon, a better one; time stops: open your bag, take it up; then Oswin.
+    function lootLesson(mine, then) {
+      const Z = DIS.prize && DIS.prize[inventory.cls];
+      if (!Z || dis !== mine || story.flags.has('prize:o40')) { then(); return; }
+      if (teach || mode !== 'play' || playerCombat.dead || travelling) { setTimeout(() => lootLesson(mine, then), 700); return; }
+      story.flags.add('prize:o40');
+      inventory.stampIl = INV.clampIl(Math.max(2, progress.level + 1));
+      const it = JSON.parse(JSON.stringify(Z)), had = inventory.bag.slice();
+      inventory.add(it, 1); inventory.coins += DIS.prize.coins || 0;
+      const got = inventory.bag.find((e) => e && e.id === Z.id && !had.includes(e));
+      afterInventory();
+      lootPop({ items: [got || it], coins: DIS.prize.coins || 0 }, 'The Riftborn left');
+      sound.loot(3);
+      if (!got || !teachOn) { then(); return; }
+      const vars = { item: itemName(got), stats: INV.statText(INV.statsOf(got)) || 'better than the one you hold' };
+      const done = () => { setTimeout(() => { if (openName === 'bag') openPanel(null); then(); }, 1300); };
+      const wear = () => {
+        openPanel('bag'); setTab('bag', 'gear');
+        const ok = startTeach({ id: 'loot_wear', wait: 'wear', item: got, vars, holes: [{ el: '#bag-grid .tile.lesson' }], after: (skipped) => (skipped ? then() : done()) });
+        if (!ok) { then(); return; }
+        renderBag();
+        // (a phone: the bag covers the card, so the words stand in the bag's own corner, and the weapon is scrolled into sight)
+        const how = touchMode ? 'Tap it, then tap it again to put it in your hand.' : 'Click it to put it in your hand.';
+        $('item-detail').innerHTML = `<p class="lesson-say"><b>Take it up</b>${vars.item}: ${vars.stats}. Better gear is how you grow stronger.<em>${how}</em></p>`;
+        const tileEl = document.querySelector('#bag-grid .tile.lesson');
+        if (tileEl) tileEl.scrollIntoView({ block: 'center' });
+      };
+      setTimeout(() => { if (!startTeach({ id: 'loot_bag', wait: 'bag', vars, holes: [{ el: '#me-face' }], after: (skipped) => (skipped ? then() : setTimeout(wear, 60)) })) then(); }, 900);
+    }
+
     // the first blow of a boss that can be parried: parry it (the blow is held until you do)
     function teachParry(w) {
       if (teach || !teachOn || teachSeen('parry')) return;
@@ -6957,7 +7046,7 @@ varying vec3 vDetailPos;
     const narrEl = $('narr');
     function narrate(key) {
       const N = CD.narrator, K = N && N.keys[key];
-      if (!K || !narrOn || intro) return false;
+      if (!K || !narrOn || intro || (quiet() && key !== 'knocked_out')) return false;
       if (K.once && story.flags.has('narr:' + key)) return false;
       const now = performance.now() / 1000;
       if (narrBusy || now - narrAt < (N.gap || 40)) return false;
@@ -7059,7 +7148,6 @@ varying vec3 vDetailPos;
 
     // A boss's bar at the top of the screen while you fight it (Old Greyhorn, Vesh Sandscar).
     // Events may carry their own line to show (dungeon.js).
-    let bossActive = null;
     let shake = 0;
     let immuneShown = 0;             // when "No effect" last floated over an untouchable boss
     function handleBossEvent(e) {
@@ -7198,7 +7286,7 @@ varying vec3 vDetailPos;
     function handleCombatEvents() {
       for (const e of cw.events) {
         if (e.type === 'problem') { noteProblem(e.part, e.msg, e.stack); continue; }                 // (round 34b: a creature that broke)
-        try { handleCombatEvent(e); } catch (err) { console.error('combat event', e.type, err); }    // one bad event never stops the game
+        try { handleCombatEvent(e); } catch (err) { console.error('combat event', e.type, err); noteProblem('fight: ' + e.type, (err && err.message) || String(err), err && err.stack); }    // one bad event never stops the game
         try { sound41Event(e); } catch (err) { console.error('combat sound', e.type, err); }          // (round 41)
       }
       cw.events.length = 0;
@@ -7700,6 +7788,7 @@ varying vec3 vDetailPos;
       if (den.active) leaveDen(true);
       travel(heroic ? `${D.name}: Heroic` : D.name, D.lines[denLine++ % D.lines.length], () => {
         den.enter(id, heroic);
+        renderTracker();
         if (heroic) setTimeout(() => toast(`Heroic: everything in here is ${DN.HEROIC} levels tougher, and so is what it drops.`), 4200);
         handleCombatEvents();                // their bodies, before the screen lifts
         setDenLook(true, id);
@@ -7751,6 +7840,7 @@ varying vec3 vDetailPos;
         const D = DUNGEONS[ev.id || den.id];
         if (ev.what === 'wake') { note(`${D.faction_name}!`); sound.shout(player.position); }
         else if (ev.what === 'cleared') {
+          renderTracker();                                       // (round 46: chambers cleared, in your list)
           if (D.raid) toast('Chamber cleared. The way down goes on.');
           else toast(ev.left ? `Chamber cleared. ${ev.left} more, then ${CD.enemies[D.chief].name}.` : `Every chamber cleared. ${CD.enemies[D.chief].name} waits in the last hall.`);
         } else if (ev.what === 'boss_down') {
@@ -7782,6 +7872,7 @@ varying vec3 vDetailPos;
           if (questLog.events.length) afterQuest();
         } else if (ev.what === 'chief_down') {
           toast(ev.line || `${CD.enemies[D.chief].name} falls.`); sound.quest(true);
+          renderTracker();
           // round 9: the chief's treasure stands in the hall now, in a golden chest
           if (D.chest) {
             const c = D.chest, at = V.make(D.origin[0] + c.pos[0], D.origin[1], D.origin[2] + c.pos[2]);    // (the floor is flat)
@@ -7937,6 +8028,7 @@ varying vec3 vDetailPos;
         const qid = id.slice(6);
         const things = (clueThings.get(qid) || []).filter((t) => t.group.visible).sort((a, b) => Math.hypot(a.x - player.position.x, a.z - player.position.z) - Math.hypot(b.x - player.position.x, b.z - player.position.z));
         if (things.length) return { x: things[0].x, z: things[0].z, label: CD.quests[qid].goal.clues[things[0].k].name };       // (round 42)
+        if (questLog.stage(qid) === 'active' && (denGate(CD.quests[qid]) || {}).locked) { const w = workMeanwhile(); if (w) return w; }      // (round 46)
         return WD.targetOf(CD.quests[qid], questLog.stage(qid), player.position, giverAt, questLog.following(qid));
       }
       if (id.startsWith('ws:')) {                               // round 15c: a waystone
@@ -8330,7 +8422,8 @@ varying vec3 vDetailPos;
           if (g) out.push({ id: 'giver:' + q.giver, kind: 'story', title: `Story: ${q.name}`, sub: `Talk to ${who}${q.level && q.level > L + 1 ? ` (best at level ${q.level})` : ''}`, x: g.x, z: g.z });
         } else {
           const g = WD.targetOf(q, st, pos, giverAt, questLog.following(main));
-          if (g) out.push({ id: 'quest:' + main, kind: 'story', title: `Story: ${q.name}`, sub: st === 'ready' ? `Go back to ${(CD.quest_givers[QuestLogHandIn(main)] || {}).name || 'them'}` : q.goal.label, x: g.x, z: g.z });
+          const dl = st === 'active' ? denTask(q) : null;
+          if (g) out.push({ id: 'quest:' + main, kind: 'story', title: `Story: ${q.name}`, sub: dl ? dl.text : st === 'ready' ? `Go back to ${(CD.quest_givers[QuestLogHandIn(main)] || {}).name || 'them'}` : q.goal.label, x: g.x, z: g.z });
         }
       }
       // the region that fits your level (the newest one you are ready for)
@@ -10672,12 +10765,17 @@ varying vec3 vDetailPos;
     function applyGame(data) {
       labReal = null;
       dropDisaster();                                       // (round 44)
+      // (round 46: the last game's cards do not come up in this one)
+      unlockQueue.length = 0; clearTimeout(unlockTimer); unlockTimer = 0; $('unlock').hidden = true; teachQueue.length = 0;
+      if (teach) { teach.after = null; teach.skipped = true; endTeach(); }
+      levelupEl.hidden = true;
       if (trial) leaveTrial(true, true);                    // (round 36: out of a trial, and any quest under way, first)
       if (task) endTask(true);
       const TS = data.trials || {};
       trialStats = { tried: Math.max(0, Math.floor(+TS.tried || 0)), won: Math.max(0, Math.floor(+TS.won || 0)), best: Math.max(0, Math.round(+TS.best || 0)) };
       if (den.active) {                    // out of the cave first (a slot that is inside goes back in below)
         den.leave();
+        setTimeout(renderTracker, 0);
         handleCombatEvents();
         setDenLook(false);
         removeSealLook();                  // (round 14d: the raid's seal)
@@ -10918,113 +11016,146 @@ varying vec3 vDetailPos;
     const PATHS = CD.talents.classes || {};
     const PATH_LOOK = { melee: 'warrior', ranged: 'ranger', magic: 'mage' };
     let pathPick = null, pathView = null, pathLook = false;          // (pathLook: the Lab tools' look at the cards, nothing chosen)
+    // Round 46 (owner: "new game chose a path make it look better please"): your three selves stand on the beacon's hill at
+    // dusk, dressed in the best of each path. Touch one (or its name) and it steps forward into the light, and the panel says
+    // what it is about. Drawn by the game's own renderer: the second one the cards used was shut down after its first use and
+    // came back as a white sheet over the whole screen on the next new game.
     for (const [cid, P] of Object.entries(PATHS)) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'pp-card ' + (PATH_LOOK[cid] || ''); b.dataset.path = cid;
+      b.type = 'button'; b.className = 'pp-tab ' + (PATH_LOOK[cid] || ''); b.dataset.path = cid;
       b.setAttribute('aria-pressed', 'false');
-      b.innerHTML = `<span class="pp-stage"></span><span class="pp-plate"><b>${P.name}</b><i>${P.role || ''}</i></span><span class="pp-text">${P.text}</span>`;
+      b.innerHTML = `<span class="pp-ico">${IC.treeIcon ? IC.treeIcon(P.trees[0]) : ''}</span><b>${P.name}</b>`;
       b.addEventListener('click', () => { choosePath(cid); });
       ppCards.appendChild(b);
     }
     function choosePath(cid) {
       pathPick = cid;
-      const P = PATHS[cid];
+      const P = PATHS[cid], T = CD.talents.trees, first = CD.breakers && CD.specials[CD.breakers[cid]], at = unlockOf('skill');
       for (const c of ppCards.children) c.setAttribute('aria-pressed', String(c.dataset.path === cid));
-      ppCards.classList.add('picked');
+      pathEl.dataset.path = PATH_LOOK[cid];
       ppBegin.disabled = false;
       ppBegin.textContent = pathLook ? 'Close (Lab: a look only)' : `Set out as a ${P.name}`;
-      const best = P.best || {}, SET_WORD = { steel: 'steel plate', iron: 'iron mail', leather: 'leather', cloth: 'cloth robes' };
-      $('pp-note').textContent = `Shown in the best a ${P.name} can have: ${SET_WORD[best.set] || best.set} and a ${itemName(best.weapon || P.starter)}. ` +
-        `You start with a ${itemName(P.starter)} and earn the rest. The path is yours for good.`;
+      $('pp-name').textContent = P.name; $('pp-line').textContent = P.line || P.role || ''; $('pp-about').textContent = P.about || P.text;
+      $('pp-bars').innerHTML = Object.entries(P.bars || {}).map(([k, n]) => `<span class="pp-bar"><em>${k}</em><i role="img" aria-label="${n} of 5">${[1, 2, 3, 4, 5].map((q) => `<u class="${q <= n ? 'on' : ''}"></u>`).join('')}</i></span>`).join('');
+      $('pp-arms').innerHTML = P.weapons.map((w) => `<span title="${itemName(w)}">${IC.iconOf(w)}</span>`).join('');
+      $('pp-grow').innerHTML = (first ? `<span>${IC.abilityIcon(CD.breakers[cid])}<b>${first.name}</b> at level ${at ? at.level : 1}</span>` : '') +
+        `<span>${IC.treeIcon ? IC.treeIcon(P.trees[0]) : ''}Grows into a <b>${T[P.trees[0]].name}</b> or a <b>${T[P.trees[1]].name}</b></span>`;
+      const pn = $('pp-panel'); pn.style.animation = 'none'; void pn.offsetWidth; pn.style.animation = '';
     }
     function openPathPick(look = false) {
       pathLook = look;
       openPanel(null);
       pathEl.hidden = false;
-      pathPick = null;
-      for (const c of ppCards.children) c.setAttribute('aria-pressed', 'false');
-      ppCards.classList.remove('picked');
-      ppBegin.disabled = true;
-      ppBegin.textContent = 'Pick a path';
-      $('pp-note').textContent = 'Each path shown in the best it can wear. You start with its plain weapon and earn the rest.';
+      app.classList.add('picking');
+      $('pp-note').textContent = `Shown in the best each path can wear. You start with its plain weapon and earn the rest. The path is yours for good.`;
       startPathView();
+      choosePath(Object.keys(PATHS)[0]);
       if (!touchMode) ppCards.firstChild.focus({ preventScroll: true });
     }
+    // touch one of them where they stand
+    pathEl.addEventListener('pointerdown', (e) => {
+      if (!pathView || e.target.closest('button, .pp-panel')) return;
+      const R = app.getBoundingClientRect(), v = new THREE.Vector3();
+      let best = null, bd = 1e9;
+      for (const f of pathView.figs) { v.set(f.root.position.x, 1.1, f.root.position.z).project(pathView.cam); const d = Math.abs((v.x + 1) / 2 * R.width - (e.clientX - R.left)); if (d < bd) { bd = d; best = f; } }
+      if (best && bd < R.width * 0.16) choosePath(best.cid);
+    });
     function closePathPick() {
       pathEl.hidden = true;
+      app.classList.remove('picking');
       stopPathView();
+    }
+    const PATH_LIGHT = { melee: [1.0, 0.56, 0.26], ranged: [0.52, 0.9, 0.5], magic: [0.62, 0.5, 1.0] };
+    function pathSky() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+      const g = c.getContext('2d'), s = g.createLinearGradient(0, 0, 0, 256);
+      s.addColorStop(0, '#0d1230'); s.addColorStop(0.42, '#2a2a5c'); s.addColorStop(0.7, '#7a4a6c'); s.addColorStop(0.88, '#d98a5c'); s.addColorStop(1, '#f0b878');
+      g.fillStyle = s; g.fillRect(0, 0, 512, 256);
+      let seed = 46; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let k = 0; k < 150; k++) { g.fillStyle = `rgba(255,240,220,${0.2 + rnd() * 0.6})`; g.fillRect(rnd() * 512, rnd() * 110, 1, 1); }
+      // brushed bands of cloud
+      for (let k = 0; k < 60; k++) {
+        const y = 70 + rnd() * 160, x = rnd() * 560 - 40, w = 50 + rnd() * 130, warm = y > 150;
+        g.strokeStyle = warm ? `rgba(255,${150 + rnd() * 60 | 0},${110 + rnd() * 40 | 0},${0.06 + rnd() * 0.12})` : `rgba(${110 + rnd() * 60 | 0},${100 + rnd() * 50 | 0},190,${0.06 + rnd() * 0.12})`;
+        g.lineWidth = 3 + rnd() * 9; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + w / 2, y - 6 - rnd() * 10, x + w, y + rnd() * 5); g.stroke();
+      }
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
     }
     function startPathView() {
       stopPathView();
-      let r2;
-      try { r2 = new THREE.WebGLRenderer({ canvas: $('pp-view'), alpha: true, antialias: true }); } catch (e) { return; }      // (no second view: the cards alone)
-      r2.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      r2.outputEncoding = THREE.sRGBEncoding;
-      r2.toneMapping = THREE.ACESFilmicToneMapping;
-      r2.setClearColor(0x000000, 0);
-      const sc = new THREE.Scene();
-      sc.add(new THREE.HemisphereLight(srgb([1.0, 0.93, 0.82]), srgb([0.16, 0.24, 0.26]), 1.0));
-      const sun = new THREE.DirectionalLight(srgb([1.0, 0.95, 0.86]), 1.5);
-      sun.position.set(-2.5, 4, 5);
-      sc.add(sun);
+      const sc = new THREE.Scene(), own = [];
+      const keep = (o) => { own.push(o); return o; };
+      sc.fog = new THREE.Fog(srgb([0.3, 0.2, 0.32]), 9, 34);
+      const back = new THREE.Mesh(keep(new THREE.PlaneGeometry(74, 34)), keep(new THREE.MeshBasicMaterial({ map: keep(pathSky()), fog: false, toneMapped: false })));
+      back.position.set(0, 12, -26); sc.add(back);
+      sc.add(new THREE.HemisphereLight(srgb([0.62, 0.6, 0.86]), srgb([0.3, 0.2, 0.18]), 0.62));
+      const key = new THREE.DirectionalLight(srgb([1.0, 0.88, 0.74]), 1.7);
+      key.position.set(-3.5, 5, 5.5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+      Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -3, near: 0.5, far: 20 }); key.shadow.bias = -0.001; sc.add(key);
+      const rim = new THREE.PointLight(srgb(PATH_LIGHT.melee), 1.5, 7, 1.6); sc.add(rim);
+      const fill = new THREE.PointLight(srgb([1.0, 0.86, 0.72]), 1.1, 6, 1.2); sc.add(fill);
+      const stone = keep(new THREE.MeshStandardMaterial({ color: srgb([0.33, 0.31, 0.36]), roughness: 0.95, flatShading: true }));
+      const far = keep(new THREE.MeshStandardMaterial({ color: srgb([0.2, 0.18, 0.28]), roughness: 1, flatShading: true }));
+      const put = (geo, mat, x, y, z, ry = 0, rz = 0) => { const m = new THREE.Mesh(keep(geo), mat); m.position.set(x, y, z); m.rotation.set(0, ry, rz); m.receiveShadow = true; m.castShadow = mat === stone; sc.add(m); return m; };
+      put(new THREE.CylinderGeometry(4.6, 5.0, 0.5, 14), stone, 0, -0.25, 0, 0.2);
+      put(new THREE.CylinderGeometry(30, 30, 0.4, 24), far, 0, -0.75, -6);
+      // the ring of old stones behind them, the hills behind those
+      for (const [x, z, h, w, rz] of [[-4.4, -3.2, 3.4, 0.9, 0.05], [-2.4, -4.6, 4.3, 1.0, -0.03], [2.5, -4.6, 4.0, 1.0, 0.04], [4.6, -3.0, 3.0, 0.9, -0.09]]) put(new THREE.CylinderGeometry(w * 0.44, w * 0.6, h, 5), stone, x, h / 2 - 0.4, z, x, rz);
+      put(new THREE.BoxGeometry(6.2, 0.62, 0.95), stone, 0.05, 4.05, -4.6, 0, -0.03);
+      for (const [x, z, r, h] of [[-13, -19, 9, 6.5], [-3, -22, 10, 8], [9, -21, 11, 7], [18, -18, 8, 5]]) put(new THREE.ConeGeometry(r, h, 6), far, x, h / 2 - 1.2, z, x);
+      const glow = glowSprite(PATH_LIGHT.melee, 4.6); glow.position.set(0, 1.4, -1.2); glow.material.opacity = 0.5; sc.add(glow);
+      // embers going up
+      const N = 46, ep = new Float32Array(N * 3), es = [];
+      for (let k = 0; k < N; k++) es.push([(Math.random() - 0.5) * 9, Math.random() * 5, (Math.random() - 0.5) * 5 - 0.6, 0.15 + Math.random() * 0.35]);
+      const eg = keep(new THREE.BufferGeometry()); eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+      const em = keep(new THREE.PointsMaterial({ size: 0.075, map: puffTexture(), color: srgb([1.0, 0.72, 0.4]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      const embers = new THREE.Points(eg, em); embers.frustumCulled = false; sc.add(embers);
       const base = playerActor.look, figs = [];
-      const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
       Object.entries(PATHS).forEach(([cid, P], k) => {
-        const best = P.best || { set: P.armour[P.armour.length - 1], weapon: P.starter };
-        const armour = {};
+        const best = P.best || { set: P.armour[P.armour.length - 1], weapon: P.starter }, armour = {};
         for (const sl of CD.armour_slots) if (CD.items[best.set + '_' + sl]) armour[sl] = best.set;
         const vis = buildLook({ base: base.base, skin: base.skin || 0, overrides: base.overrides, armour });
         setWeaponVisual(vis, best.weapon);
-        vis.root.position.set(k * 4, 0, 0);
         sc.add(vis.root);
-        const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), shadowMat);
-        blob.rotation.x = -Math.PI / 2; blob.position.set(k * 4, 0.01, 0);
-        sc.add(blob);
-        const ch = new S.GameCharacter(Object.assign({}, player.def), [k * 4, 0, 0], new S.ScriptedController());
+        const ch = new S.GameCharacter(Object.assign({}, player.def), [0, 0, 0], new S.ScriptedController());
         ch.onFloor = true;
-        const anim = new S.CharacterAnimator(ch, vis.joints, vis.hipsY);
-        const cam = new THREE.PerspectiveCamera(24, 0.7, 0.1, 50);
-        figs.push({ cid, vis, ch, anim, cam, x: k * 4, blob });
+        figs.push({ cid, vis, root: vis.root, anim: new S.CharacterAnimator(ch, vis.joints, vis.hipsY), x: (k - 1) * 1.55, k: 0, weapon: best.weapon });
       });
-      let last = performance.now();
-      const view = { r2, sc, figs, raf: 0 };
-      const draw = () => {
-        view.raf = requestAnimationFrame(draw);
-        const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
-        last = now;
-        const W = window.innerWidth, H = window.innerHeight;
-        if (r2.domElement.width !== Math.round(W * r2.getPixelRatio()) || r2.domElement.height !== Math.round(H * r2.getPixelRatio())) r2.setSize(W, H, false);
-        r2.setScissorTest(false);
-        r2.clear();
-        r2.setScissorTest(true);
-        for (const f of figs) {
-          const card = ppCards.querySelector(`[data-path="${f.cid}"] .pp-stage`);
-          if (!card) continue;
-          const rc = card.getBoundingClientRect();
-          if (rc.width < 4 || rc.height < 4) continue;
-          f.anim.process(dt);
-          const picked = pathPick === f.cid;
-          // (a slow turn to show the gear; the one picked turns to face you)
-          f.vis.visual.rotation.y = picked ? f.vis.visual.rotation.y * 0.9 : 0.42 * Math.sin(t * 0.55 + f.x);
-          const h = 2.15, aspect = rc.width / rc.height, dist = (h / 2) / Math.tan(f.cam.fov * Math.PI / 360) * Math.max(1, 0.62 / aspect);
-          f.cam.aspect = aspect;
-          f.cam.position.set(f.x, 1.02, dist);
-          f.cam.lookAt(f.x, 0.98, 0);
-          f.cam.updateProjectionMatrix();
-          const x = rc.left, y = H - rc.bottom;
-          r2.setViewport(x, y, rc.width, rc.height);
-          r2.setScissor(x, y, rc.width, rc.height);
-          r2.render(sc, f.cam);
-        }
-      };
-      draw();
-      pathView = view;
+      pathView = { sc, cam: new THREE.PerspectiveCamera(30, 1, 0.1, 80), figs, own, rim, fill, glow, embers, es, look: 0, tint: srgb(PATH_LIGHT.melee) };
+    }
+    function drawPathView(dt, t) {
+      const V0 = pathView, W = app.clientWidth, H = app.clientHeight, wide = W > H, cam = V0.cam;
+      const pick = V0.figs.find((f) => f.cid === pathPick) || V0.figs[0], go = 1 - Math.exp(-5 * dt);
+      for (const f of V0.figs) {
+        f.k += ((f === pick ? 1 : 0) - f.k) * go;
+        f.root.position.set(f.x * (1 - 0.35 * f.k) * (wide ? 1 : 0.78), 0, -0.9 + 1.7 * f.k);
+        const turn = f === pick ? 0.16 * Math.sin(t * 0.7) : -f.x * 0.22;
+        f.vis.visual.rotation.y += (turn - f.vis.visual.rotation.y) * go;
+        f.anim.process(dt);
+      }
+      const want = srgb(PATH_LIGHT[pick.cid]);
+      V0.tint.lerp(want, go); V0.rim.color.copy(V0.tint); V0.glow.material.color.copy(V0.tint);
+      V0.look += (pick.root.position.x * 0.55 - V0.look) * go;
+      V0.rim.position.set(pick.root.position.x + 0.9, 2.3, pick.root.position.z - 1.3);
+      V0.fill.position.set(pick.root.position.x - 0.7, 1.9, pick.root.position.z + 2.2);
+      V0.glow.position.set(pick.root.position.x, 1.25, pick.root.position.z - 1.0);
+      const P = V0.embers.geometry.attributes.position;
+      V0.es.forEach((e, k) => { e[1] += e[3] * dt; if (e[1] > 5) e[1] = 0; P.setXYZ(k, e[0] + 0.25 * Math.sin(t + k), e[1], e[2]); });
+      P.needsUpdate = true;
+      // the panel takes the right of a wide screen, the foot of an upright one: the picture moves over for it
+      const pr = $('pp-panel').getBoundingClientRect();
+      if (!wide) { const top = Math.round(pr.top - app.getBoundingClientRect().top + 8) + 'px'; if (V0.top !== top) { V0.top = top; pathEl.style.setProperty('--pp-top', top); } }
+      cam.aspect = W / H; cam.fov = wide ? 30 : 34;
+      const dist = wide ? 7.2 : 10.2;
+      cam.position.set(V0.look, 1.55, dist); cam.lookAt(V0.look * 0.9, wide ? 1.02 : 1.0, 0);
+      if (wide) cam.setViewOffset(W, H, Math.min(W * 0.24, pr.width / 2), 0, W, H); else cam.setViewOffset(W, H, 0, Math.min(H * 0.3, pr.height / 2 - 14), W, H);
+      cam.updateProjectionMatrix();
+      renderer.render(V0.sc, cam);
     }
     function stopPathView() {
       if (!pathView) return;
-      cancelAnimationFrame(pathView.raf);
-      pathView.r2.dispose();
-      if (pathView.r2.forceContextLoss) pathView.r2.forceContextLoss();
+      for (const o of pathView.own) if (o.dispose) o.dispose();
       pathView = null;
     }
     ppBegin.addEventListener('click', () => { if (pathLook) { closePathPick(); return; } if (pathPick) startGame(pathPick); });
@@ -11883,6 +12014,15 @@ varying vec3 vDetailPos;
     }
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // (round 46: a phone short of memory can take the picture away; it left a white or black screen: save, say so, come back)
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      try { if (mode === 'play') saveGame(); } catch (err) { /* nothing more to do */ }
+      noteProblem('picture', 'the graphics were taken away (memory)', '');
+      $('gl-lost').hidden = false;
+    });
+    canvas.addEventListener('webglcontextrestored', () => { $('gl-lost').hidden = true; });
+    $('gl-lost').querySelector('button').addEventListener('click', () => location.reload());
     canvas.addEventListener('pointerdown', (e) => {
       canvas.focus({ preventScroll: true });
       const rect = app.getBoundingClientRect();
@@ -13912,7 +14052,7 @@ varying vec3 vDetailPos;
         // round 23: a quest's state and whether it is open to you; the quest bosses out in the world now
         q23: (id) => ({ stage: questLog.stage(id), open: questLog.open(id), path: questLog.path, level: questLog.level, marker: CD.quests[id] ? questLog.marker(CD.quests[id].giver) : null }),
         qbosses: () => worldBosses.spots.filter((s) => s.spec.quest).map((s) => [s.spec.id, !!s.fight, s.fight && s.fight.boss ? Math.round(s.fight.boss.maxHealth) : 0, s.fight && s.fight.boss ? s.fight.boss.name : null]),
-        setLevel: (n) => { progress.level = n; afterInventory(); },
+        setLevel: (n) => { progress.level = n; afterInventory(); renderTracker(); },
         // round 25: what is in reach and its label, your target, the castle lords up on their keeps, the opening's state
         r25: () => {
           const lords = worldBosses.spots.filter((sp) => sp.spec.high).map((sp) => ({ id: sp.spec.id, up: !!(sp.fight && sp.fight.boss && !sp.fight.boss.dead),
@@ -13989,6 +14129,17 @@ varying vec3 vDetailPos;
           shake: +tremorLeft.toFixed(1), beacon: questLog.stage('o25_1'), flag: story.flags.has('disaster:done'), auras: auras.size,
           up: (() => { const r = landRespawn(player.position); return [Math.round(r.x), Math.round(r.z)]; })() } : null,
         killDis40: () => { if (!dis) return 0; let n = 0; for (const c of dis.hounds) if (!c.dead) { cw.kill(c, playerCombat); n++; } const sp = worldBosses.at(DIS.boss); if (dis.stage === 'boss' && sp && sp.fight && !sp.fight.boss.dead) { cw.kill(sp.fight.boss, playerCombat); n++; } handleCombatEvents(); return n; },
+        // round 46
+        menu46: () => { openMenu(); return mode; },
+        skills46: () => { const b = [0, 1, 2].map((k) => playerCombat.ability(k)).find((a) => a && a.free); return { cls: inventory.cls, held: playerCombat.weaponId, first: b ? b.name : null }; },
+        bodies46: () => (dis ? dis.foes : []).filter((c) => !c.dead).map((c) => { const a = creatureActors.find((x) => x.combatant === c); return { id: c.id, body: !!(a && a.vis && a.vis.root.visible && a.vis.root.parent) }; }),
+        say46: (t) => { toast(t); return true; },
+        quiet46: () => ({ quiet: quiet(), bubbles: bubbles.length, interact: !interactEl.hidden, toast: $('toast').classList.contains('show') ? $('toast').textContent : '' }),
+        held46: () => { const w = inventory.worn('weapon'), m = INV.modOf(w); return { id: typeof w === 'string' ? w : w && w.id, r: m ? m.r : null }; },
+        den46: (qid) => { const g = denGate(CD.quests[qid]), t = trackTarget(), row = document.querySelector(`#quest-tracker [data-q="${qid}"]`); return { locked: g.locked, low: g.low, tracker: row ? row.textContent : '', bar: !!(row && row.querySelector('.qbar')), target: t && t.label, tracked: atlas.tracked }; },
+        track46: (id) => { atlas.track(id); renderTracker(); return atlas.tracked; }, enter46: (id) => { enterDen(id); return true; },
+        inDen46: () => !!den.active,
+        denClear46: () => { let n = 0; for (const r of den.rooms) for (const m of r.members) if (!m.dead) { cw.kill(m, playerCombat); n++; } if (den.chief && !den.chief.dead) cw.kill(den.chief, playerCombat); handleCombatEvents(); setTimeout(() => { const b = den.beastFight && den.beastFight.beast; if (b && !b.dead) { cw.kill(b, playerCombat); handleCombatEvents(); } }, 1500); return n; },
         bossHp44: () => { const sp = DIS && worldBosses.at(DIS.boss); return sp && sp.fight ? sp.fight.boss.health : null; },
         hurt44: (id, n) => { const h = dis && dis.helpers.find((x) => x.helper.id === id); if (h) { cw.dealDamage(dis.foes.find((c) => !c.dead) || playerCombat, h, n, { roll: false }); handleCombatEvents(); } return !!h; },
         wagon44: () => ({ broken: !!wagonLook, block: !!wagonBlock, people: ['o25_oswin', 'o44_lissa', 'event_o40_oswin', 'event_o40_lissa'].filter((id) => areaPeople.has(id)) }),
@@ -14053,7 +14204,7 @@ varying vec3 vDetailPos;
         },
         // (a quest put on, whatever comes before it; `left` < 0: that many still to do)
         forceQuest42: (id, left) => { questLog.state[id] = { stage: 'active', count: left < 0 ? CD.quests[id].goal.count + left : 0 }; atlas.track('quest:' + id); questSpotsAt = 0; afterQuest(); return true; },
-        send42: (id) => sendWord(id), canSend42: (id) => canSend(id), way42: () => !!(way && way.visible), interact42: () => { interact(); return true; }, talk42: (g) => { openDialog(g); return [...dialogActions.querySelectorAll('button')].map((b) => b.textContent); },
+        send42: (id) => sendWord(id), canSend42: (id) => canSend(id), interact42: () => { interact(); return true; }, talk42: (g) => { openDialog(g); return [...dialogActions.querySelectorAll('button')].map((b) => b.textContent); },
         towns40: () => TOWNS40.map((t) => ({ id: t.id, area: t.area, state: townState(t), look: townLooks.has(t.id) ? townLooks.get(t.id).userData.state : null, parts: townLooks.has(t.id) ? townLooks.get(t.id).children.length : 0,
           d: Math.round(Math.hypot(t.pos[0] - player.position.x, t.pos[1] - player.position.z)), x: t.pos[0], z: t.pos[1] })).sort((a, b) => a.d - b.d).slice(0, 4),
         chapter40: (area, on = true) => { if (on) story.flags.add('chapter:' + area); else story.flags.delete('chapter:' + area); townClock = 0; return true; },
@@ -14264,7 +14415,6 @@ varying vec3 vDetailPos;
       const t = now / 1000;
       wind.time.value = t;
       guard('plants', () => updateLod(t));
-      guard('way', () => updateWay(t));
       guard('grass', () => { waterTime.value = t; updateGrass(); });      // (round 42)
       guard('air', () => { updateMotes(fdt, t); updateFlies(t); updateClouds(t); });
       guard('loot', () => updatePickupVisuals(fdt, t));
@@ -14282,7 +14432,7 @@ varying vec3 vDetailPos;
       guard('lights', () => updateDenLights(t, rp));
       if (playing || mode === 'play') guard('minimap', () => updateMinimap(dt));
 
-      renderer.render(scene, camera);
+      if (pathView) guard('paths', () => drawPathView(dt, t)); else renderer.render(scene, camera);
       drawInfo.calls = renderer.info.render.calls; drawInfo.triangles = renderer.info.render.triangles;
       guard('resolution', () => adaptResolution(dt, t));
       guard('hud', () => updateHud(dt));

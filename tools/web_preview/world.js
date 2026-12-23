@@ -348,6 +348,14 @@
       s.downAt = 0;
     }
 
+    // Round 46: out of the world now, fighting or not (another game begins, or is loaded).
+    drop(id) {
+      for (const s of this.spots) {
+        if ((id && s.spec.id !== id) || !s.fight) continue;
+        s.fight.clear(); s.fight = null;
+      }
+    }
+
     // For the save slot: when each fell (it stays down until its time is up).
     save() {
       const out = {};

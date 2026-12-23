@@ -2,7 +2,7 @@
 ... make the questlines more interactive and with a better player experience. fix the combat loop too"):
   - level 1 has something to press: the guard breaker on the first button; a click (ATTACK on a phone) strikes, held it
     makes combos (the pips); the foe's guard shows under its life, wears down and breaks; then Execute;
-  - a place you are sent to see: three glimmers, each looked at (G), then ready; the lights lead the way;
+  - a place you are sent to see: three glimmers, each looked at (G), then ready;
   - the last of a "defeat" quest is its leader (elite, named), and only it finishes the quest;
   - a finished job paid where you stand (Send word); asking for more, or nothing, for a job;
   - grass round you out in the land, none in a dungeon; no problems logged, no page errors.
@@ -30,7 +30,9 @@ async def play(page, mode, touch):
     await shot('land')
     # ---- the fight, at level 1
     lab = await R("(() => { const b = document.querySelector('%s'); return [b.textContent, b.classList.contains('locked')]; })()" % ('#t-abil .tbtn' if touch else '#abil-row .sp-btn'))
-    check('Shoulder Charge' in lab[0] and not lab[1], f"{mode}: level 1: the first button holds something to press ({lab[0].strip()})")
+    await R("window.__rpgx.setLevel(3)"); await page.wait_for_timeout(700)
+    lab = await R("(() => { const b = document.querySelector('%s'); return [b.textContent, b.classList.contains('locked')]; })()" % ('#t-abil .tbtn' if touch else '#abil-row .sp-btn'))
+    check('Shoulder Charge' in lab[0] and not lab[1], f"{mode}: level 3: Shoulder Charge on the first button ({lab[0].strip()})")
     await R("window.__rpgx.foes(1, 'brute')")
     await until(page, "window.__rpgx.foe()", 8)
     await R("window.__rpgx.strike42()")
@@ -39,8 +41,9 @@ async def play(page, mode, touch):
     q = await until(page, "(() => { window.__rpgx.strike42(); const g = window.__rpgx.guard42(); return g && g.poise > 10 ? g : null; })()", 40, 120)
     check(bool(q) and q['bar'] and q['max'] == 80, f"{mode}: its guard shows and wears down ({q})")
     await shot('fight')
+    await R("window.__rpgx.stagger(20)")                     # (round 46: only a weakened foe)
     b = await until(page, "(() => { const b = document.getElementById('finish-btn'), g = window.__rpgx.guard42(); if (!b.hidden) return g || { gone: true }; if (!g) return { fell: true }; window.__rpgx.strike42(); return null; })()", 60, 120)
-    check(bool(b) and not b.get('fell'), f"{mode}: it breaks (or it is worn down): it reels, Execute ({b})")
+    check(bool(b) and not b.get('fell'), f"{mode}: worn down, it reels: Execute ({b})")
     await shot('broken')
     if touch: await page.tap('#finish-btn')
     else: await page.keyboard.press('KeyF')
@@ -97,8 +100,6 @@ async def play(page, mode, touch):
     after = await R("window.__rpgx.coins39()")
     check(bool(can) and after > coins, f"{mode}: paid where you stand ({can}; {coins} to {after} coins)")
     await R("window.__rpgx.teleport(0, 0, 0)"); await R(f"window.__rpgx.forceQuest42('{bid}', -2)")
-    way = await until(page, "window.__rpgx.way42()", 60, 500)          # (once the fight is well over)
-    check(bool(way), f"{mode}: small lights lead the way")
     ic = await R("[...document.querySelectorAll('[data-ui]')].map((e) => !!e.querySelector('svg.ico'))")
     check(len(ic) == 9 and all(ic), f"{mode}: the page's own buttons have their painted icons ({len(ic)})")
     # ---- a deal

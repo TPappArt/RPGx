@@ -58,7 +58,7 @@ check(tPress < tAuto * 0.8 && tPress > tAuto * 0.35, `pressing is worth it, and 
   const A = arena([['bandit', [0, 0, 1.6]]]), f = A.list[0];
   f.maxHealth = f.health = 1e5;
   for (let k = 0; k < 20 && !f.broken(); k++) A.cw.dealDamage(A.pc, f, 5, { basic: true, strike: true });
-  check(f.broken() && f.staggered() && A.pc.finishable() === f, 'an ordinary foe whose guard breaks reels, at any health, and can be executed');
+  check(f.broken() && f.stunLeft > 0 && !f.staggered() && !A.pc.finishable(), 'an ordinary foe whose guard breaks reels and stands open; at full health nobody is executed (round 46)');
   const E = arena([['bandit', [0, 0, 1.6]]]), e = E.list[0];
   C.makeElite(e); e.maxHealth = e.health = 1e5;
   for (let k = 0; k < 60 && !e.broken(); k++) E.cw.dealDamage(E.pc, e, 5, { basic: true, strike: true });

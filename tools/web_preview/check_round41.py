@@ -113,11 +113,11 @@ async def opening(page, mode, touch):
     got = await until(page, f"(() => {{ const p = window.__rpgx.parried39(); return p.parries > {before} ? p : null; }})()", 12, 100)
     check(bool(got) and await R("window.__rpgx.teachNow41()") is None, f"{mode}: {'PARRY' if touch else 'E'}: time goes on and the blow is parried ({got})")
     # a new thing opens: time stops, the card and the hammer button in colour; Got it
-    await R("window.__rpgx.setLevel(6)"); await R("window.__rpgx.unlocksAt39(6)")
+    await R("window.__rpgx.setLevel(5)"); await R("window.__rpgx.unlocksAt39(5)")
     t = await until(page, FROZEN, 10, 150)
     if t and t['id'] == 'unlock_gather':                 # (round 44: the waves took you to level 2: that card waited its turn)
         await R("document.getElementById('unlock-ok').click()"); await page.wait_for_timeout(700)
-        await R("window.__rpgx.unlocksAt39(6)")            # (the next one waits for the fight's end by itself)
+        await R("window.__rpgx.unlocksAt39(5)")            # (the next one waits for the fight's end by itself)
         t = await until(page, "(() => { const t = window.__rpgx.teachNow41(); return t && t.id === 'unlock_build' ? t : null; })()", 12, 150)
     hole = t and t['holes'] and t['holes'][0]
     btn = await R("(() => { const r = document.getElementById('build-btn').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return [r.left - a.left + r.width / 2, r.top - a.top + r.height / 2]; })()")

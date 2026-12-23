@@ -22,7 +22,7 @@ const land = new FR.Land(W.frontier, D.world.frontier, D.world.nodes);
 // ------------------------------------------------------------------ the disaster
 const O = D.opening, X = O.disaster;
 {
-  check(!!X && X.lines.length >= 3 && X.button && X.say && ['quake', 'wagon', 'tear', 'hounds', 'parry', 'boss', 'closed', 'beacon'].every((k) => X.say[k]),
+  check(!!X && X.lines.length >= 3 && X.button && X.say && ['quake', 'wagon', 'tear', 'hounds', 'boss', 'closed', 'beacon'].every((k) => X.say[k]),
     'a new game opens with the disaster: its words, and a line for each moment');
   const beacon = [478, 0, -44];
   check(flat(X.start, beacon) < 40 && flat(X.rift, beacon) < 40 && Math.abs(X.start[1] - land.groundY(478, -44)) < 4, 'up on the beacon\'s shoulder, by the beacon');

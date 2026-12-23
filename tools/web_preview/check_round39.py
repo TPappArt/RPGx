@@ -62,9 +62,9 @@ async def player_view(page, mode, touch):
     if not touch:
         await page.keyboard.press('KeyB'); await page.wait_for_timeout(300)
         t = await R("document.getElementById('toast').textContent")
-        check('Building opens at level 6' in t, f"{mode}: B says when building opens ({t})")
-    got = await R("(() => { window.__rpgx.setLevel(6); return window.__rpgx.unlocksAt39(6); })()")
-    check(got['shown'] and got['title'] == 'Building' and 'Rift Trials at level 10' in got['next'], f"{mode}: at level 6 a banner: Building is new; next, Rift Trials at 10 ({got})")
+        check('Building opens at level 5' in t, f"{mode}: B says when building opens ({t})")
+    got = await R("(() => { window.__rpgx.setLevel(5); return window.__rpgx.unlocksAt39(5); })()")
+    check(got['shown'] and got['title'] == 'Building' and 'Dungeons at level 6' in got['next'], f"{mode}: at level 5 a banner: Building is new; next, Dungeons at 6 ({got})")
     check(await R("window.__rpgx.count('builders_hammer')") == 1, f"{mode}: ... and the hammer is in your bag")
     await page.screenshot(path=str(OUT / f'{mode}_unlock.png'))
 

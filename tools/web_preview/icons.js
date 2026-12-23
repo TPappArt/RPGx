@@ -287,6 +287,10 @@
   const ringOf = (r, t, w = 1.6, extra = '') => dot(16, 16, r, 'none', t.glow, w) + extra;
   const spark4 = (x, y, r, fill) => path(`M${x} ${y - r} L${x + r * 0.28} ${y - r * 0.28} L${x + r} ${y} L${x + r * 0.28} ${y + r * 0.28} L${x} ${y + r} L${x - r * 0.28} ${y + r * 0.28} L${x - r} ${y} L${x - r * 0.28} ${y - r * 0.28} Z`, fill, 'none', 0);
   const ABILITY = {
+    // ---- round 46: each path's first skill has its own picture
+    r42_shoulder: (t) => shield(18, 16, 0.7, '#b0b6c0', t.d) + line('M2.6 10 H9 M1.8 16 H7.6 M2.6 22 H9', t.glow, 1.7) + spark4(27, 7, 3.4, '#ffe27a'),
+    r42_heelshot: (t) => at(0.6, 10, 12, WEAPON.bow(), 0) + line('M12 14 L25 25', t.ink, 1.7) + arrowHead(26, 26, 135, t.ink, t.d) + spark4(24, 11, 3.2, t.glow),
+    r42_force: (t) => [6, 10, 14].map((r, k) => line(`M${8 + k * 6} ${16 - r} Q${14 + k * 6} 16 ${8 + k * 6} ${16 + r}`, k === 2 ? t.ink : t.glow, 1.9)).join(''),
     // ---- round 21: the new trees' abilities
     lunge: (t) => at(0.82, 18, 15, WEAPON.spear(), 45) + line('M3 20 H11 M4 24 H12 M6 16 H12', t.glow, 1.3, ' opacity="0.85"'),
     riposte: (t) => at(0.62, 15, 17, WEAPON.sword(), -20) + [6, 12, 18].map((y) => line(`M20 ${y} L28 ${y - 3}`, t.glow, 1.3)).join(''),
@@ -421,6 +425,8 @@
     return at(0.72, 13.4, 17.6, (TREE[tree] || TREE.melee)(t)) + up;
   }
   const treeOfAbility = (id) => {
+    if (id === 'r42_heelshot') return 'sharpshooter';
+    if (id === 'r42_force') return 'stormcaller';
     const T = C.DATA.talents;
     for (const [tid, tr] of Object.entries(T ? T.trees : {})) for (const tal of tr.talents) if (tal.forms && Object.values(tal.forms).includes(id)) return tid;
     return C.DATA.specials && C.DATA.specials[id] && /bolt|volley|scatter|shot/.test(id) ? 'ranged' : /lightning|fire|meteor/.test(id) ? 'magic' : 'melee';

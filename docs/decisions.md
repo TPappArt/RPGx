@@ -6,6 +6,15 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-23 — Execute is earned; dungeons from level 6; quiet in boss fights (round 46)
+- **Why:** owner (2026-12-23): "everything is so easy with that execute", "Dungeons should open at level 6", "The text geta in
+  your way when you are fiting the first boss".
+- **Decided:** a broken guard opens a foe but does not let you execute it (this undoes part of round 42); weakened foes only,
+  every 12 s at most. The two lowest dungeons moved up so none is below its door. Building opens at 5 to keep one new thing a
+  level. In a boss's fight only short lines show.
+- **Alternatives:** a weaker Execute at any health (still the answer to everything); leaving the Den at 3 to 5 behind a level 6
+  door (it would be trivial).
+
 ## 2026-12-23 — The intro is quick and first person (round 45)
 - **Why:** owner (2026-12-23): "make the intro much quicker first person, introduces you faster to everything. add a bit of
   saturation to the intro, very dark".

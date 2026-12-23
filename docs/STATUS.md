@@ -469,6 +469,15 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 46 (2026-12-23): the owner's list after playing
+- Fixed: the invisible foe (borrowed-body beasts called into a fight), the white screen on "Start over", the old boss in a new
+  game, Shoulder Charge on other paths.
+- Execute only on a foe at a fifth of its health, never from a guard breaker, at most every 12 s. First skill at level 3.
+- Dungeons open at 6 (the Den is 6 to 7, the Dig 7 to 9); their quests say what is missing, count the chambers, and end with
+  "Task fulfilled". Building opens at 5.
+- A quiet screen in boss fights; a lesson in taking up the Riftborn's weapon; a new path screen; no trail of lights.
+- Details: the session note. Tests: `tests/round46.js`, `check_round46.py`.
+
 ## Round 45 (2026-12-23): a quick first-person intro
 - Eight short beats through your own eyes, walking (torch, then sword in hand), about half a minute instead of a minute and a
   half; still dark, with more colour. The words before "Stand up" and the quiet before the quake are shorter too.
@@ -656,7 +665,7 @@ the same time".
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
   `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
-  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`), `r44.js` (the opening's waves, helpers and texts; it also changes `data/world.json`; after `r42.js`), `r45.js` (the quick intro; after `r44.js`; then
+  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`), `r44.js` (the opening's waves, helpers and texts; it also changes `data/world.json`; after `r42.js`), `r45.js` (the quick intro; after `r44.js`), `r46.js` (what opens when, Execute, the low dungeons, the prize, the paths' words; after `r45.js`; then
   `art/make_voice41.py` for the narrator's voice); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
@@ -667,6 +676,7 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 46: are fights hard enough now without the easy Execute, and is level 6 for dungeons reached in good time?
 0. Owner playtest of round 45: is the intro quick enough, and dark or bright enough?
 0. Owner playtest of round 44: are the three waves the right length and danger for a new player, and is it clear who needs help?
 0. Owner playtest of round 43: is the painted look right in dungeons and fights, and does the phone stay as smooth and cool?

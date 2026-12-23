@@ -41,6 +41,7 @@ Rules: AGENTS.md section 2. Claim a task here before you start.
 | claude | Round 43: the painted look (paint.js, Soft) on everything, with a setting | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 44: the opening: a broken wagon, three waves, Oswin and Lissa fight beside you | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 45: a quick first-person intro, darker mood with more colour | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
+| claude | Round 46: the owner's list: bugs, Execute, dungeons at 6, the bag lesson, the path screen | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 31: traders' badges, calm and fierce beasts, the build bar in tabs (palisade, floors, stairs, tiles, crenellations, a campfire, beds), meat and cooking, beds as homes to get up at | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 30: the map (towns, waystones, dungeons, your quests, Where to go, levels by fit), the fog of war, shores and deep water, ruins in the water; part 2: the regions in a loop, the story following it | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |
 | claude | Round 29: Fury, Focus and Arcana (a bar for each path that pays for abilities), hit-stop and view kicks, stagger and finishers for all three paths | `ai/claude/combat-polish` | Lab and `tools/android`; pushed |

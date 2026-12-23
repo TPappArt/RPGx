@@ -2,8 +2,7 @@
 disaster like you mentioned"):
   - a new game as a player starts it (#test&nolab): the disaster's words, then on the beacon's shoulder by the wagon,
     Oswin and Lissa; the ground heaves (the view shakes, rocks fall in rings); the wagon goes over the edge; a rift
-    tears open (the sky darkens); rift-touched thornhounds (with a violet glow) come for you, and a line says how to
-    parry; then the Riftborn comes out; when it falls the rift folds shut, the sky clears, the beacon is your quest;
+    tears open (the sky darkens); rift-touched thornhounds (with a violet glow) come for you, and then the Riftborn comes out; when it falls the rift folds shut, the sky clears, the beacon is your quest;
   - a rift scar: open, it shows (the tear, dark crystals) and its riftsworn guards come out; beaten, it folds shut and
     pays, and the ground heals (a closed look);
   - a town while things are bad: barricades and smoke; once its region's chapter is done: banners and lanterns;
@@ -65,8 +64,6 @@ async def disaster(page, mode, touch):
     check(bool(d) and d['houndsAll'] == 2, f"{mode}: the first wave (round 44: two) of rift-touched thornhounds, glowing violet ({d})")
     check(bool(d) and d['up'] == [495, -49], f"{mode}: knocked out now, you would get up on the shoulder ({d and d['up']})")
     if mode == 'desk': await page.screenshot(path=str(OUT / f'{mode}_hounds.png'))
-    tip = await until(page, "(() => { const t = document.getElementById('toast').textContent; return /gold star/.test(t) ? t : null; })()", 30, 150)
-    check(bool(tip) and (('PARRY' in tip) if touch else ('Press E' in tip)), f"{mode}: a line says how to parry ({tip})")
     for n in (1, 2):                                     # (round 44: three waves; check_round44.py plays them)
         await R("window.__rpgx.killDis40()")
         await until(page, f"(() => {{ const d = window.__rpgx.dis40(); return d && d.wave === {n} && d.foes.length ? d : null; }})()", 90, 250)

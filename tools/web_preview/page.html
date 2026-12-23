@@ -354,49 +354,54 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
   #loading .ld-bar span { animation: none; width: 100%; opacity: 0.6; } #loading { transition: none; }
 }
 
-/* Round 20 (owner: "ask the player what class he wants to be melee range or caster, have the character stand on a long
-   graphic ... Have the character dressed in the best gear they can have in each class"): three tall cards under a copper
-   ribbon; your character stands on each in that path's best gear (drawn on #pp-view, over the cards' upper parts). */
-.pathpick { position: absolute; inset: 0; z-index: 30; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: clamp(8px, 2.4vh, 22px);
-  padding: clamp(10px, 3vh, 34px) var(--edge) clamp(10px, 3vh, 28px); background: linear-gradient(180deg, rgba(10, 16, 31, 0.86), rgba(10, 16, 31, 0.62) 55%, rgba(10, 16, 31, 0.88)); }
-.pp-ribbon { position: relative; margin: 0 34px; }
-.pp-ribbon h2 { position: relative; z-index: 1; margin: 0; padding: 9px 46px 11px; font: 400 clamp(20px, 4.2vmin, 32px)/1 var(--display); letter-spacing: 0.025em; color: #fff3e0;
-  text-shadow: 0 2px 0 rgba(70, 30, 8, 0.65); background: linear-gradient(180deg, #e2a065, #b8693a 58%, #9c5428);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%, 14px 50%); }
-.pp-ribbon::before, .pp-ribbon::after { content: ''; position: absolute; top: 9px; width: 52px; height: 100%; background: #7b3f1d;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 16px 50%); }
-.pp-ribbon::before { left: -30px; }
-.pp-ribbon::after { right: -30px; transform: scaleX(-1); }
-.pp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 2.2vw, 26px); align-self: center;
-  width: min(940px, 100%); height: min(100%, 560px); min-height: 0; }
-.pp-card { position: relative; display: grid; grid-template-rows: 1fr auto auto; min-height: 0; padding: 0; border: 0; border-radius: 16px; cursor: pointer; text-align: center;
-  color: var(--text); font: inherit; background: var(--card-bg); box-shadow: inset 0 0 0 2px var(--card-rim), 0 10px 30px rgba(0, 0, 0, 0.45);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease; }
-.pp-card::before { content: ''; position: absolute; inset: 8px 8px auto; height: 64%; border-radius: 10px; pointer-events: none;
-  background: radial-gradient(ellipse 60% 55% at 50% 58%, var(--card-glow), transparent 72%); }
-.pp-card.warrior { --card-bg: linear-gradient(180deg, #8c3b22 0%, #5a2111 62%, #2e1009 100%); --card-rim: #d07a46; --card-glow: rgba(255, 170, 110, 0.42); }
-.pp-card.ranger { --card-bg: linear-gradient(180deg, #364a83 0%, #202d54 62%, #10182e 100%); --card-rim: #7fbf8c; --card-glow: rgba(190, 240, 170, 0.36); }
-.pp-card.mage { --card-bg: linear-gradient(180deg, #4d45a3 0%, #2c2768 62%, #16133a 100%); --card-rim: #a69bf0; --card-glow: rgba(200, 185, 255, 0.42); }
-.pp-card .pp-stage { display: block; min-height: 0; }
-.pp-card .pp-plate { position: relative; margin: 0 -6px; padding: 7px 10px 8px; border-radius: 8px; background: linear-gradient(180deg, rgba(255, 236, 205, 0.16), rgba(0, 0, 0, 0.32));
-  box-shadow: inset 0 0 0 1px var(--card-rim), 0 4px 10px rgba(0, 0, 0, 0.35); }
-.pp-card .pp-plate b { display: block; font: 400 clamp(18px, 3.6vmin, 26px)/1.05 var(--display); letter-spacing: 0.025em; color: #fff3e0; }
-.pp-card .pp-plate i { display: block; margin-top: 2px; font: 600 13px/1.1 var(--ui); font-style: normal; letter-spacing: 0.05em; color: var(--card-rim); }
-.pp-card .pp-text { display: block; min-height: calc(2 * 1.35em + 20px); padding: 8px 12px 12px; font: 500 13px/1.35 var(--ui); color: rgba(241, 232, 216, 0.82); }
-.pp-card:hover { transform: translateY(-3px); }
-.pp-card:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
-.pp-card[aria-pressed="true"] { transform: translateY(-6px); box-shadow: inset 0 0 0 3px #ffe2b0, 0 0 0 2px var(--card-rim), 0 0 34px var(--card-glow), 0 14px 34px rgba(0, 0, 0, 0.5); }
-.pp-cards.picked .pp-card[aria-pressed="false"] { filter: saturate(0.6) brightness(0.72); }
-.pathpick .pp-foot { display: grid; justify-items: center; gap: 8px; }
-.pathpick .pp-note { margin: 0; max-width: 620px; text-align: center; font: 500 14px/1.4 var(--ui); color: var(--muted); }
-.pathpick .pp-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-#pp-view { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-@media (max-height: 520px) {
-  .pp-card .pp-text { display: none; }
-  .pathpick .pp-note { font-size: 12px; }
-  .pp-ribbon h2 { padding: 6px 34px 8px; }
+/* Round 46 (owner: "new game chose a path make it look better please"): your three selves on the hill at dusk (drawn on the
+   game's own view under this); three names to touch, a panel with what the one in front is about */
+#app.picking #view { filter: none; }
+.pathpick { --pc: #ff9a55; position: absolute; inset: 0; z-index: 30; cursor: pointer; touch-action: manipulation;
+  background: linear-gradient(90deg, transparent 52%, rgba(8, 10, 24, 0.72) 82%), linear-gradient(180deg, rgba(8, 10, 24, 0.62), transparent 24%, transparent 74%, rgba(8, 10, 24, 0.7)); }
+.pathpick.ranger { --pc: #8fe08a; } .pathpick[data-path="ranger"] { --pc: #8fe08a; } .pathpick[data-path="mage"] { --pc: #b3a0ff; }
+.pathpick h2 { position: absolute; left: 0; width: 56%; top: max(12px, env(safe-area-inset-top)); margin: 0; text-align: center; font: 700 clamp(24px, 5vmin, 44px)/1 var(--display); color: #fff1d6; text-shadow: 0 2px 0 #1a1030, 0 4px 18px rgba(0, 0, 0, 0.7); pointer-events: none; }
+.pp-cards { position: absolute; left: 0; width: 56%; bottom: max(20px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 10px; }
+.pp-tab { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 5px 18px 5px 7px; border: 2px solid #0a0e1d; border-radius: 14px; cursor: pointer; color: #d8d6ea;
+  background: linear-gradient(180deg, rgba(52, 64, 109, 0.94), rgba(28, 36, 68, 0.94)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.4); transition: transform 0.16s ease, box-shadow 0.16s ease; }
+.pp-tab b { font: 700 20px/1 var(--display); letter-spacing: 0.01em; }
+.pp-tab .pp-ico, .pp-tab .pp-ico svg { display: block; width: 38px; height: 38px; }
+.pp-tab:hover { transform: translateY(-2px); }
+.pp-tab:focus-visible { outline: 3px solid #ffe2b0; outline-offset: 2px; }
+.pp-tab[aria-pressed="true"] { color: #fff6e2; transform: translateY(-5px); box-shadow: inset 0 0 0 2px var(--pc), 0 0 22px color-mix(in srgb, var(--pc) 55%, transparent), 0 6px 16px rgba(0, 0, 0, 0.5); }
+.pp-panel { position: absolute; right: max(26px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); width: min(372px, 40vw); max-height: calc(100% - 28px); overflow: auto; cursor: default; display: grid; gap: 12px; padding: 22px 22px 18px;
+  border: 2px solid #0a0e1d; border-radius: 20px; color: #ebe8f6; background: linear-gradient(180deg, rgba(44, 54, 98, 0.95), rgba(20, 25, 52, 0.96)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pc) 45%, transparent), 0 14px 40px rgba(0, 0, 0, 0.5); animation: ppin 0.32s ease-out; }
+@keyframes ppin { from { opacity: 0.35; margin-right: -14px; } to { opacity: 1; margin-right: 0; } }
+.pp-panel h3 { margin: 0; font: 700 clamp(32px, 6vmin, 46px)/0.95 var(--display); color: var(--pc); text-shadow: 0 2px 0 rgba(8, 8, 24, 0.6); }
+.pp-line { margin: -4px 0 0; font: 600 17px/1.25 var(--display); color: #fff1d6; }
+.pp-about { margin: 0; font: 500 14.5px/1.42 var(--ui); color: #cfcde6; }
+.pp-bars { display: grid; gap: 6px; }
+.pp-bar { display: grid; grid-template-columns: 66px 1fr; align-items: center; font: 600 13px/1 var(--ui); color: #b9b6d8; }
+.pp-bar em { font-style: normal; } .pp-bar i { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pp-bar u { height: 9px; border-radius: 5px; background: rgba(8, 10, 24, 0.6); } .pp-bar u.on { background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 70%, #fff), var(--pc)); }
+.pp-arms { display: flex; gap: 6px; } .pp-arms span, .pp-arms svg { display: block; width: 36px; height: 36px; }
+.pp-grow { display: grid; gap: 6px; font: 500 13.5px/1.25 var(--ui); color: #cfcde6; } .pp-grow span { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .pp-grow b { color: #fff1d6; font-weight: 700; }
+.pp-grow svg { flex: none; width: 28px; height: 28px; }
+.pp-grow span { flex-wrap: nowrap; } .pp-grow span b { white-space: nowrap; }
+.pathpick .pp-note { margin: 0; font: 500 12px/1.35 var(--ui); color: #a9a6c8; }
+.pathpick .pp-actions { display: grid; gap: 8px; } .pathpick .pp-actions .btn { width: 100%; min-height: 46px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .pp-panel { gap: 7px; padding: 12px 16px; width: min(350px, 43vw); top: 0; bottom: 0; right: max(8px, env(safe-area-inset-right)); transform: none; margin-block: 8px; max-height: none; align-content: center; }
+  .pp-panel h3 { font-size: 28px; } .pp-line { font-size: 14.5px; margin-top: -3px; } .pp-about { font-size: 12.5px; line-height: 1.3; } .pathpick .pp-note { display: none; }
+  .pp-bars { gap: 4px; } .pp-bar { font-size: 11.5px; } .pp-bar u { height: 7px; } .pp-arms span, .pp-arms svg { width: 28px; height: 28px; } .pp-grow { font-size: 12px; gap: 3px; } .pp-grow svg { width: 22px; height: 22px; }
+  .pathpick .pp-actions { grid-template-columns: 1.5fr 1fr; } .pathpick .pp-actions .btn { min-height: 44px; padding-inline: 8px; font-size: 12.5px; }
+  .pp-tab { min-height: 46px; padding-right: 12px; } .pp-tab b { font-size: 16px; } .pp-tab .pp-ico, .pp-tab .pp-ico svg { width: 32px; height: 32px; } .pp-cards { bottom: 10px; gap: 7px; }
 }
-@media (prefers-reduced-motion: reduce) { .pp-card { transition: none; } }
+@media (orientation: portrait) {
+  .pathpick { background: linear-gradient(180deg, rgba(8, 10, 24, 0.62), transparent 20%, transparent 44%, rgba(8, 10, 24, 0.85) 70%); }
+  .pp-panel { left: 10px; right: 10px; top: auto; bottom: max(10px, env(safe-area-inset-bottom)); transform: none; width: auto; gap: 9px; padding: 62px 16px 14px; max-height: 60%; }
+  .pp-panel h3 { font-size: 30px; } .pp-line { font-size: 16px; } .pp-about { font-size: 13.5px; }
+  .pathpick h2 { width: 100%; }
+  .pp-cards { left: 20px; right: 20px; width: auto; bottom: auto; top: var(--pp-top, 50%); z-index: 1; gap: 7px; }
+  .pp-tab { flex: 1; min-width: 0; justify-content: center; padding: 4px 8px 4px 4px; min-height: 48px; gap: 5px; } .pp-tab b { font-size: 16px; } .pp-tab .pp-ico, .pp-tab .pp-ico svg { width: 30px; height: 30px; }
+  .pathpick .pp-actions { grid-template-columns: 1.5fr 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .pp-panel { animation: none; } .pp-tab { transition: none; } }
 /* level up: a moment in the upper middle of the screen */
 .levelup { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; z-index: 4;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8); animation: levelup 3.2s ease-out forwards; }
@@ -1827,6 +1832,21 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
 .intro-skip { bottom: calc(8% + 12px); }
 .intro-line { transition-duration: 0.2s; bottom: 10.5%; color: #fff1d6; }
 .intro-title { transition: opacity 0.45s ease, transform 2.6s ease-out; }
+/* round 46: a quiet screen in a boss's fight; a bar under a dungeon quest; the lesson in your bag */
+#toast.small, #app.touch #toast.small, #app:not(.touch) #toast.small { top: calc(var(--boss-foot, 74px)); bottom: auto; border: 0; background: none; box-shadow: none; padding: 2px 8px; font-size: 13px; color: #fff1d6; text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.9); max-width: min(46%, 420px); }
+.boss-bar .boss-phase span { display: none; }
+#quest-tracker .qbar { display: block; height: 5px; margin: 3px 0 1px auto; width: min(150px, 100%); border-radius: 3px; background: rgba(8, 10, 24, 0.65); overflow: hidden; } #quest-tracker .qbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #d99a3c, #ffd98a); }
+#app.teaching .teach-wrap { z-index: 40; }
+.teach-card.low { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); }
+#app.teach-bag #bag { z-index: 41; } #app.teach-bag .teach-ring { display: none; }
+#app.teach-bag .teach-card { left: max(14px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); animation: none; width: min(330px, 34vw); padding-inline: 14px; }
+@media (orientation: portrait) { #app.teach-bag .teach-card { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); transform: none; left: 12px; right: 12px; width: auto; z-index: 42; } }
+.lesson-say { margin: 0; display: grid; gap: 6px; font: 500 14px/1.4 var(--ui); color: #efe4cf; } .lesson-say b { font: 700 20px/1 var(--display); color: #ffe2b8; } .lesson-say em { font-style: normal; font-weight: 700; color: #ffd27a; }
+#app.touch.teach-bag .teach-card { display: none; }
+.boss-head b { background: none; -webkit-text-fill-color: currentColor; color: #fff1d6; text-shadow: 0 2px 0 #1a1030, 0 0 12px rgba(0, 0, 0, 0.85); }
+.tile.lesson { animation: lessonpulse 0.8s ease-in-out infinite alternate; } @keyframes lessonpulse { to { box-shadow: 0 0 0 5px #ffe2a0, 0 0 30px rgba(255, 210, 120, 1); } }
+.gl-lost { position: absolute; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 14px; background: #0a0e1d; color: #fff1d6; font: 600 17px/1.4 var(--ui); } .gl-lost[hidden] { display: none; }
+.tile.lesson { box-shadow: 0 0 0 3px #ffd27a, 0 0 18px rgba(255, 200, 100, 0.8); }
 </style>
 
 <div id="app">
@@ -2533,17 +2553,23 @@ h3.carried .drop-toggle { margin-left: auto; padding: 3px 12px; font-size: 12px;
     <div class="t-pots" id="t-pots"></div>
   </div>
 
+  <div class="gl-lost" id="gl-lost" hidden><p>The picture stopped. Your game is saved.</p><button class="btn primary" type="button">Carry on</button></div>
   <section class="pathpick" id="path-pick" hidden aria-label="Choose your path">
-    <div class="pp-ribbon"><h2>Choose your path</h2></div>
+    <h2>Choose your path</h2>
     <div class="pp-cards" id="pp-cards" role="group" aria-label="Paths"></div>
-    <div class="pp-foot">
-      <p class="pp-note" id="pp-note">Each path shown in the best it can wear. You start with its plain weapon and earn the rest.</p>
+    <div class="pp-panel" id="pp-panel" aria-live="polite">
+      <h3 id="pp-name"></h3>
+      <p class="pp-line" id="pp-line"></p>
+      <p class="pp-about" id="pp-about"></p>
+      <div class="pp-bars" id="pp-bars"></div>
+      <div class="pp-arms" id="pp-arms"></div>
+      <div class="pp-grow" id="pp-grow"></div>
       <div class="pp-actions">
         <button class="btn primary" id="pp-begin" type="button" disabled>Pick a path</button>
         <button class="btn" id="pp-back" type="button">Back to your looks</button>
       </div>
+      <p class="pp-note" id="pp-note"></p>
     </div>
-    <canvas id="pp-view" aria-hidden="true"></canvas>
   </section>
 
   <section class="menu" id="menu" hidden aria-label="Main menu">

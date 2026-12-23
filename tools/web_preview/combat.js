@@ -529,6 +529,7 @@
           const t = a.target;
           if (!once(v.hit_at) || !t || t.dead) break;
           t.staggerUntil = 0;
+          this.executeAt = cw.time + (WT.finish_every || 0);
           cw.dealDamage(this, t, t.health + t.maxHealth, { roll: false, kind: 'finisher' });
           cw.heal(this, this.maxHealth * ((RES && RES.finish_heal) || 0.1));
           this.gain((RES && RES.finish_gain) || 0);
@@ -1044,11 +1045,13 @@
       } else if (src && src.isPlayer && kind !== 'bleed' && kind !== 'burn' &&
         this.wearGuard(tgt, riposted ? 'riposte' : opts.heavy ? 'heavy' : opts.strike ? 'strike' : opts.basic ? 'auto' : 'ability', src, opts.breaker)) {
         // (round 42: its guard gave way: wearGuard has done the rest)
-      } else if (WT && src && src.isPlayer && !tgt.isPlayer && !tgt.isDummy && !tgt.boss && kind !== 'bleed' && kind !== 'burn') {
+      } else if (WT && src && src.isPlayer && !tgt.isPlayer && !tgt.isDummy && !tgt.boss && !tgt.bossFight && kind !== 'bleed' && kind !== 'burn') {
         // round 29: weight. A crit throws an ordinary foe back; a weakened one hit hard staggers (and can be finished).
         if (crit && !tgt.elite && tgt.ch.applyKnockback) tgt.ch.applyKnockback(V.sub(tgt.ch.position, src.ch.position), WT.crit_push);
         const frac = tgt.health / tgt.maxHealth, at = tgt.elite ? WT.stagger_elite : WT.stagger_at;
-        if (frac <= at && (crit || !opts.basic || frac <= WT.stagger_always) && !tgt.staggered(now)) {
+        // (round 46, owner: "shouldercharge triggers execute ... everything is so easy with that execute": not from a guard
+        // breaker, and not again for `finish_every` s after the last one)
+        if (!opts.breaker && now >= (src.executeAt || 0) && frac <= at && (crit || opts.heavy || !opts.basic || frac <= WT.stagger_always) && !tgt.staggered(now)) {
           tgt.staggerUntil = now + WT.stagger_time;
           this.stun(tgt, WT.stagger_time);
           this.events.push({ type: 'stagger', who: tgt, by: src });
@@ -1067,10 +1070,9 @@
       c.guardHitAt = now;
       c.poise = (c.poise || 0) + (G.wear[how] || 0) + (extra || 0);
       if (c.poise < max) return false;
-      const big = c.boss || c.bossFight || c.elite, T = big ? G.open_time : WT ? WT.stagger_time : 3;
+      const big = c.boss || c.bossFight || c.elite, T = big ? G.open_time : G.open_small || 3;
       c.poise = 0; c.brokenFor = T; c.brokenUntil = now + T; c.guardBackAt = now + T + G.again;
-      if (!big) c.staggerUntil = now + T;
-      this.stun(c, big ? G.stun : T);
+      this.stun(c, big ? G.stun : G.stun_small || 1.1);           // (round 46: it stands open; only a weakened foe can be executed)
       this.events.push({ type: 'broken', who: c, by });
       return true;
     }
