@@ -1194,13 +1194,15 @@
     }
     return m;
   }
-  function wagonShape() {
+  // Round 44: `broken`: a wheel and the shaft gone, the cover torn open (the page leans it on that corner; wagonBits lie round it).
+  function wagonShape(broken = false) {
     const m = Mesh();
     box(m, -0.75, 0.75, 0.55, 0.75, -1.4, 1.4, WOOD, 'planks');                                    // the bed
     for (const x of [-0.78, 0.78]) box(m, x - 0.04, x + 0.04, 0.75, 1.1, -1.4, 1.4, WOOD_D, 'planks');
     for (const z of [-1.42, 1.42]) box(m, -0.78, 0.78, 0.75, 1.0, z - 0.04, z + 0.04, WOOD_D, 'planks');
     // wheels: an eight-sided disc each side, front and back
     for (const x of [-0.86, 0.86]) for (const z of [-0.9, 0.9]) {
+      if (broken && x < 0 && z < 0) continue;
       const R = 0.52, n = 8, col = [96, 64, 38];
       for (let k = 0; k < n; k++) {
         const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2, y0 = 0.52;
@@ -1210,17 +1212,48 @@
         quad(m, p(a0, 0.07), p(a0, -0.07), p(a1, -0.07), p(a1, 0.07), [70, 46, 28], 'planks');
       }
     }
-    box(m, -0.06, 0.06, 0.5, 0.62, -2.3, -1.4, WOOD_D, 'planks');                                  // the shaft
+    box(m, -0.06, 0.06, 0.5, 0.62, broken ? -1.75 : -2.3, -1.4, WOOD_D, 'planks');                                  // the shaft
     // the hooped cover
     const cloth = [214, 202, 170];
+    if (broken) for (const z of [-1.2, 0, 1.2]) for (let k = 0; k < 6; k++) {              // the bare hoops
+      const a = ((k + 0.5) / 6) * Math.PI, x = Math.cos(a) * 0.8, y = 1.0 + Math.sin(a) * 0.72;
+      box(m, x - 0.05, x + 0.05, y - 0.2, y + 0.2, z - 0.03, z + 0.03, WOOD_D, 'planks');
+    }
     for (let k = 0; k < 6; k++) {
+      if (broken && (k < 2 || k === 3)) continue;
       const a0 = (k / 6) * Math.PI, a1 = ((k + 1) / 6) * Math.PI, R = 0.8, y = 1.0;
       const p = (a, z) => [Math.cos(a) * R, y + Math.sin(a) * R * 0.9, z];
       quad(m, p(a0, -1.2), p(a1, -1.2), p(a1, 1.2), p(a0, 1.2), k % 2 ? cloth : [204, 190, 156], 'flat');
       quad(m, p(a0, 1.2), p(a1, 1.2), p(a1, -1.2), p(a0, -1.2), [150, 136, 106], 'flat');
     }
+    if (broken) return m;
     box(m, -0.5, 0.1, 0.75, 1.25, 1.45, 2.0, [140, 100, 60], 'planks');                            // crates spilled behind
     box(m, 0.2, 0.7, 0, 0.45, 1.9, 2.4, [126, 90, 54], 'planks');
+    return m;
+  }
+
+  // what lies round it: the wheel, the snapped shaft, boards, crates, a sack, the boulder that did it
+  function wagonBits() {
+    const m = Mesh();
+    const R = 0.52, n = 8, cx = -1.9, cz = -0.6, y = 0.14, col = [96, 64, 38];
+    for (let k = 0; k < n; k++) {
+      const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2, p = (a, dy) => [cx + Math.cos(a) * R, y + dy + Math.cos(a) * 0.07, cz + Math.sin(a) * R];
+      tri(m, [cx, y + 0.07, cz], p(a1, 0.07), p(a0, 0.07), col, 'planks');
+      quad(m, p(a0, -0.07), p(a0, 0.07), p(a1, 0.07), p(a1, -0.07), [70, 46, 28], 'planks');
+    }
+    box(m, -0.75, -0.63, 0.02, 0.14, -3.1, -1.9, WOOD_D, 'planks');
+    for (const [x, z, w, d] of [[-1.5, 0.7, 0.22, 1.1], [1.2, 2.3, 0.9, 0.2], [1.5, -1.2, 0.2, 0.9]]) box(m, x - w / 2, x + w / 2, 0.02, 0.09, z - d / 2, z + d / 2, WOOD, 'planks');
+    box(m, -0.9, -0.3, 0, 0.6, 2.0, 2.6, [140, 100, 60], 'planks');
+    box(m, -1.8, -1.35, 0, 0.45, 1.3, 1.75, [126, 90, 54], 'planks');
+    // the boulder, by the corner it broke: a squat six-sided stone
+    const bx = -1.35, bz = -1.95, rock = [118, 112, 106], H = 6;
+    for (let k = 0; k < H; k++) {
+      const a0 = (k / H) * Math.PI * 2, a1 = ((k + 1) / H) * Math.PI * 2, r = (q) => 0.42 + 0.1 * Math.sin(q * 2.3 + 1);
+      const p = (a, s, yy) => [bx + Math.cos(a) * r(a) * s, yy, bz + Math.sin(a) * r(a) * s];
+      if (k === H - 1) { const q0 = p(a0, 1, 0), q1 = p(0, 1, 0), u0 = p(a0, 0.75, 0.5), u1 = p(0, 0.75, 0.5); quad(m, q0, u0, u1, q1, rock, 'flat'); tri(m, [bx, 0.72, bz], u1, u0, [134, 128, 121], 'flat'); continue; }
+      quad(m, p(a0, 1, 0), p(a0, 0.75, 0.5), p(a1, 0.75, 0.5), p(a1, 1, 0), rock, 'flat');
+      tri(m, [bx, 0.72, bz], p(a1, 0.75, 0.5), p(a0, 0.75, 0.5), [134, 128, 121], 'flat');
+    }
     return m;
   }
 
@@ -1235,7 +1268,7 @@
     return { pos: [n.pos[0], groundY + 0.5 * s, n.pos[1]], size: [1.7 * s, 1.0 * s, 1.5 * s], rot: [0, (n.yaw || 0) * DEG, 0] };
   }
 
-  const api = { boardShape, wagonShape, Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, TABS: BD.tabs || [{ id: 'all', name: 'All', pieces: BD.order }], GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
+  const api = { boardShape, wagonShape, wagonBits, Nodes, Builds, SPOTS, spot: (id) => SPOT_BY_ID.get(id) || null, NODES, PIECES, ORDER: BD.order, TABS: BD.tabs || [{ id: 'all', name: 'All', pieces: BD.order }], GRID: G, WALL_H: H, ROOF_RISE: RISE, DOOR_H,
     hOf, isFloor, isTile, isStairs, isRoof, cellsOf, sizeOf, RISE_DIR,
     toolOf, radiusOf, smashLoot, blocksOf, probesOf, overlapsPlayer, roomFor, costText, shortOf, pieceShape, nodeShape, nodeBlock, roadDist, BD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

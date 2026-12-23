@@ -2473,7 +2473,8 @@ varying vec3 vDetailPos;
     }
 
     let peopleTimer = 0;
-    const personShown = (n) => (!n.after || questLog.stage(n.after) === 'done') && (!n.until || questLog.stage(n.until) !== 'done');
+    // (round 44: `before`: only while that quest has not been taken; and nobody by the wagon but the disaster's own people)
+    const personShown = (n) => !(n.place === 'o25_wreck' && (mode === 'intro' || (dis && dis.stage !== 'done'))) && (!n.before || questLog.stage(n.before) === 'offered') && (!n.after || questLog.stage(n.after) === 'done') && (!n.until || questLog.stage(n.until) !== 'done');
     function updatePeople(dt) {
       peopleTimer -= dt;
       if (peopleTimer > 0) return;
@@ -3704,7 +3705,7 @@ varying vec3 vDetailPos;
       for (const [gid, a] of Object.entries(questActors)) {
         if (!a) continue;
         const d = Math.hypot(a.ch.position.x - player.position.x, a.ch.position.z - player.position.z);
-        if (dialogGiver === gid && d > 4.5) closeDialog();
+        if (dialogGiver === gid && d > 4.5 && !(calledFrom && Math.hypot(player.position.x - calledFrom.x, player.position.z - calledFrom.z) < 3)) closeDialog();
         // round 14d: someone who trades too (the raid's keeper): the quest when there is one to give or
         // hand in (the conversation has a Trade button), else straight to the trade
         if (traderOf.has(a) && !'!?'.includes(questLog.marker(gid) || '-')) continue;
@@ -3913,6 +3914,8 @@ varying vec3 vDetailPos;
     // stage. The tracker under your frame shows the quests you are on.
     const dialogEl = $('dialog'), dialogQuest = $('dialog-quest'), dialogActions = $('dialog-actions');
     let dialogGiver = null;
+    let calledFrom = null;          // (round 44) he called over to you from further off: the talk stays until you walk away from here
+    function callOver(giver, id) { openDialog(giver, null, id); if (dialogGiver === giver) calledFrom = V.copy(player.position); }
     const speciesName = (id) => (CD.wildlife[id] || CD.enemies[id] || { name: id }).name;
     // What a quest asks, in a line: "Defeat 3 Thornhounds.", "Go to the Drowned Shrine.", "Defeat Corran Mirewater in Mirewater Grotto."
     function goalText(q) {
@@ -4114,7 +4117,7 @@ varying vec3 vDetailPos;
       freeMouse();
       if (first && !touchMode) first.focus({ preventScroll: true });
     }
-    function closeDialog() { dialogEl.hidden = true; dialogGiver = null; persuasion = null; if (typeof voice !== 'undefined') voice.stop(); }
+    function closeDialog() { dialogEl.hidden = true; dialogGiver = null; calledFrom = null; persuasion = null; if (typeof voice !== 'undefined') voice.stop(); }
 
     // ---- Round 32 (owner, 2026-12-01: "add a bunch of social type quests where you try to convince someone to do something
     // and depending on your answers gain or lose morale ... The npc that you try to convince has kind of 3 question lines
@@ -4283,12 +4286,13 @@ varying vec3 vDetailPos;
       if (onTouch()) list.sort((a, b) => atlas.isTracked('quest:' + b.id) - atlas.isTracked('quest:' + a.id));   // (28a: the followed one first)
       // (round 33) a road event on now: a row of its own at the top
       const ev = roadEvent && roadEvent.state === 'live' ? `<button type="button" class="q event${atlas.isTracked('event:road') ? ' on' : ''}" data-ev="1"><b>${roadEvent.K.name}</b><span>${roadEvent.kind === 'rift' ? 'Close the rift' : roadEvent.kind === 'runner' ? 'Save the runner' : 'Drive off the bandits'}${roadEvent.foes.length ? ` · ${roadEvent.foes.filter((c) => c.dead || cw.combatants.indexOf(c) < 0).length} / ${roadEvent.foes.length}` : ''}</span></button>` : '';
-      trackerEl.hidden = !list.length && !ev;
+      const dr = dis && dis.row && dis.stage !== 'done' && dis.stage !== 'closed' ? `<div class="q event on"><b>${dis.stage === 'boss' ? 'Together' : 'Defend Oswin and Lissa'}</b><span>${dis.row}</span></div>` : '';     // (round 44)
+      trackerEl.hidden = !list.length && !ev && !dr;
       trackerEl.classList.toggle('folded', trackerFolded);
       const head = `<button type="button" class="qhead" data-fold aria-expanded="${!trackerFolded}" title="${trackerFolded ? 'Show' : 'Hide'} your quests">` +
         `Quests (${list.length}) <i aria-hidden="true">${trackerFolded ? '▸' : '▾'}</i></button>`;
       // 2026-10-26: a star for the story, and a picture of what each asks (fight, go, clear, talk)
-      trackerEl.innerHTML = head + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
+      trackerEl.innerHTML = (dr && !list.length ? '' : head) + dr + (trackerFolded ? '' : ev + list.map((t) => `<button type="button" class="q${t.ready ? ' ready' : ''}${t.main ? ' main' : ''}${atlas.isTracked('quest:' + t.id) ? ' on' : ''}" data-q="${t.id}"><b>${t.main ? IC.goalIcon('main', 'qi') : ''}${t.name}</b>` +
         `<span>${IC.goalIcon(t.ready ? 'talk' : t.kind, 'qi')}${t.kind === 'talk' ? 'Talk to ' + t.giver : t.ready ? (t.back ? 'Go back to ' : 'Go to ') + t.giver : t.total > 1 ? `${t.label}: ${t.count} / ${t.total}` : t.label}${task && task.qid === t.id && task.kind === 'rescue' && task.state === 'clock' ? ` · ${TR.clock(task.clock)}` : ''}</span>` +
         // (round 26, owner: "quests need some urgency": what is at stake, under the story's step)
         (t.main && CD.quests[t.id].urgent ? `<em class="urgent">${CD.quests[t.id].urgent}</em>` : '') + '</button>' + (canSend(t.id) ? `<button type="button" class="qsend" data-send="${t.id}">Send word, get paid here</button>` : '')).join(''));
@@ -4421,7 +4425,7 @@ varying vec3 vDetailPos;
       cave: { pos: DUNGEONS.sandscar_den.mouth.out.slice(), yaw: Math.PI, label: `The way into the ${DUNGEONS.sandscar_den.name}: walk up to the dark and press G.` },
     };
     // round 25: where a new game opens (the wagon on its side), and the door of a castle keep
-    if (CD.opening) PLACES.wreck = { pos: CD.opening.start.slice(), yaw: CD.opening.yaw, label: 'The wagon on its side: where a new game opens. Oswin Tarry has the first quest.' };
+    if (CD.opening) PLACES.wreck = { pos: CD.opening.start.slice(), yaw: CD.opening.yaw, label: 'The broken wagon on the beacon\'s shoulder: where a new game opens. Oswin Tarry has the first quest.' };
     // (round 26: the two capitals, by the palace's and the Spire's doors; the nearest Ancients who talk)
     for (const [key, id, spot, label] of [['cap_tidemark', 'fr_tidemark', 'palace_door', 'Tidemark, the Crown\'s city: the Regent\'s Hall is in front of you; the harbour and the Sea Gate are behind.'],
       ['cap_brightwater', 'fr_brightwater', 'spire_door', 'Brightwater, the Spire City: the Spire\'s door; the Conclave tower is to its right.']]) {
@@ -5210,7 +5214,7 @@ varying vec3 vDetailPos;
         const r = actor.vis.root.position;
         const dist = Math.hypot(r.x - player.position.x, r.z - player.position.z);
         // (2026-10-26: not the boss you are fighting, whose bar is at the top, nor a beast under the ground)
-        const show = !c.dead && c !== bossActive && !c.hidden && (c === playerCombat.target || c.state === 'hostile' || c.health < c.maxHealth || (c.isDummy && dist < 16) || dist < 9);
+        const show = (!!c.helper || !c.dead) && c !== bossActive && !c.hidden && (!!c.helper || c === playerCombat.target || c.state === 'hostile' || c.health < c.maxHealth || (c.isDummy && dist < 16) || dist < 9);
         if (!show) { if (plates.has(actor)) plates.get(actor).el.style.display = 'none'; continue; }
         const p = plateFor(actor);
         const s = screenOf(r, actor.ch.def.capsule_height + 0.35);
@@ -5218,12 +5222,12 @@ varying vec3 vDetailPos;
         p.el.style.display = '';
         p.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
         // (round 31: a passive one's name is yellow until you provoke it, an aggressive one's red)
-        p.el.className = 'nameplate' + (c.state === 'neutral' ? ' neutral' : '') + (c.isDummy ? '' : c.calm() ? ' passive' : c.state !== 'hostile' ? ' aggressive' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
+        p.el.className = 'nameplate' + (c.helper ? ' ally' + (c.dead ? ' down' : '') : '') + (c.state === 'neutral' ? ' neutral' : '') + (c.isDummy || c.helper ? '' : c.calm() ? ' passive' : c.state !== 'hostile' ? ' aggressive' : '') + (c === playerCombat.target ? ' targeted' : '') + (c.elite ? ' elite' : '');
         if (p.name.textContent !== c.name) p.name.textContent = c.name;
-        const ck = c.isDummy || !c.level ? '' : c.level + ':' + progress.level;
+        const ck = c.isDummy || c.helper || !c.level ? '' : c.level + ':' + progress.level;
         if (p.chipKey !== ck) { p.chipKey = ck; p.chip.innerHTML = ck ? levelChip(c.level) : ''; }
         p.fill.style.width = Math.max(0, c.health / c.maxHealth * 100) + '%';
-        p.extra.textContent = c.isDummy ? dpsText(c) : '';
+        p.extra.textContent = c.isDummy ? dpsText(c) : c.helper && c.dead ? 'Down: stand close' : '';
       }
     }
 
@@ -5806,8 +5810,10 @@ varying vec3 vDetailPos;
       }
       if (unlockQueue.length) { afterInventory(); if (!unlockTimer) unlockTimer = setTimeout(showUnlock, 3400); }
     }
-    function showUnlock() {
+    function showUnlock(now = false) {
       unlockTimer = 0;
+      // (round 44: not in the middle of the opening's fight, nor over what Oswin asks after it)
+      if (now !== true && dis && (dis.stage !== 'done' || !dis.asked || dialogGiver)) { unlockTimer = setTimeout(showUnlock, 1500); return; }
       const u = unlockQueue.shift();
       if (!u) return;
       const el = $('unlock');
@@ -6261,7 +6267,9 @@ varying vec3 vDetailPos;
     const DIS = CD.opening && CD.opening.disaster;
     function startDisaster() {
       const O = DIS;
-      dis = { stage: 'card', t: 0, rocks: [], hounds: [], props: [], people: [], rift: null, nextRock: 0, said: new Set(), wagon: null };
+      dropDisaster();
+      dis = { stage: 'card', t: 0, rocks: [], hounds: [], props: [], people: [], rift: null, nextRock: 0, said: new Set(), wagon: null, broken: false, helpers: [], wave: 0, foes: [], rest: 0, barkAt: 0, row: '' };
+      peopleTimer = 0; updatePeople(0);        // (the Oswin and Lissa who stand there afterwards are not there yet)
       teleport(O.start, O.yaw);
       cw.respawnPoint = V.make(...O.start);
       const wagon = new THREE.Mesh(roadGeo('wagon'), envMaterial);
@@ -6298,21 +6306,16 @@ varying vec3 vDetailPos;
           spawnFx({ type: 'fx', fx: 'ring', at: r.at, radius: Q.radius, color: 'stone' });
           puff({ x: r.at.x, y: r.at.y, z: r.at.z }, 'stone', 5, 1.2);
           sound.thump(r.at);
+          if (r.wagon) breakWagon();
           if (Math.hypot(p.x - r.at.x, p.z - r.at.z) < Q.radius + 0.3) { cw.hurt(playerCombat, playerCombat.maxHealth * Q.hurt, 'rock'); floatText(p, 'Rockfall', 'note', 2.4); handleCombatEvents(); }
         }
-        // the wagon goes over the edge, with Oswin; Lissa runs after it
-        if (dis.t > 4.5 && !dis.said.has('wagon')) {
-          disSay('wagon'); sound.bellow(dis.wagon.position);
-          for (const id of dis.people) removePerson(id);
-          dis.people = [];
-          dis.wagonFrom = dis.wagon.position.clone(); dis.wagonT = 0;
-        }
-        if (dis.wagonFrom && dis.wagon.parent) {
-          dis.wagonT += dt;
-          const f = Math.min(1, dis.wagonT / 2.2), e = O.wagon.edge;
-          dis.wagon.position.set(dis.wagonFrom.x + (e[0] - dis.wagonFrom.x) * f, dis.wagonFrom.y + (e[1] - 3 - dis.wagonFrom.y) * f * f, dis.wagonFrom.z + (e[2] - dis.wagonFrom.z) * f);
-          dis.wagon.rotation.z = f * 1.8; dis.wagon.rotation.x = f * 0.6;
-          if (f >= 1) { scene.remove(dis.wagon); puff({ x: e[0], y: e[1], z: e[2] }, 'sand', 10, 2.4); }
+        // (round 44, owner: "break the cariage not destroy it") a boulder comes down on the wagon: it breaks where it stands
+        if (dis.t > 3.4 && !dis.boulder) {
+          const w = O.wagon.at, at = V.make(w[0], world.groundY(w[0], w[2]), w[2]);
+          dis.boulder = true;
+          dis.rocks.push({ at, due: dis.t + 1.4, wagon: true });
+          cw.events.push({ type: 'telegraph', shape: 'ring', at: V.copy(at), radius: Q.radius, time: 1.4, who: null }, { type: 'fx', fx: 'fall', at: V.copy(at), color: 'rocks', time: 1.4 });
+          handleCombatEvents();
         }
         if (dis.t > O.quake.time) { dis.stage = 'tear'; dis.t = 0; }
       }
@@ -6326,18 +6329,20 @@ varying vec3 vDetailPos;
           sound.tremor(); sound.whoosh({ x: r[0], z: r[2] });
           puff({ x: r[0], y: r[1] + 2, z: r[2] }, 'shadow', 18, 2.6);
           disSay('tear');
+          armFriends();
         }
         dis.rift.scale.setScalar(Math.min(1.8, 0.05 + dis.t * 1.2));
-        if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnRiftHounds(); disSay('hounds', touchMode ? DIS.say.hounds_touch || DIS.say.hounds : DIS.say.hounds); }
+        if (dis.t > 2.6) { dis.stage = 'hounds'; dis.t = 0; spawnWave(0); disSay('hounds', touchMode ? DIS.say.hounds_touch || DIS.say.hounds : DIS.say.hounds); }
       }
       if (dis.stage === 'hounds') {
         if (!dis.said.has('parry') && (cueStars.size || dis.t > 2.5)) disSay('parry', touchMode ? DIS.say.parry_touch : DIS.say.parry);
-        if (dis.hounds.every((c) => c.dead || cw.combatants.indexOf(c) < 0)) { dis.stage = 'boss'; dis.t = 0; disSay('boss'); }
+        updateWaves(dt);
       }
       // ('boss': the world boss is out (worldBosses.allow) until it falls: disasterBossDown)
       // (round 41: it comes for you wherever you stand on the shoulder, not only inside its ring)
       if (dis.stage === 'boss') {
         const sp = worldBosses.at(DIS.boss), c = sp && sp.fight && sp.fight.boss;
+        if (playerCombat.dead) for (const h of dis.helpers) if (h.dead || h.health < h.maxHealth) cw.helperUp(h);
         if (c && !c.dead && c.state !== 'hostile' && Math.hypot(c.ch.position.x - p.x, c.ch.position.z - p.z) < 30 && !playerCombat.dead) c.engage(playerCombat);
       }
       if (dis.stage === 'closed') {
@@ -6348,24 +6353,159 @@ varying vec3 vDetailPos;
         }
         if (dis.t > 3.2) {
           disSay('beacon');
-          if (questLog.stage('o25_1') === 'offered') { questLog.accept('o25_1'); afterQuest(); }
           dis.stage = 'done';
           story.flags.add('disaster:done');
+          standDown();
           for (const o of dis.props) scene.remove(o);
+          renderTracker();
+          // (round 44) and Oswin himself asks you to light the beacon
+          const mine = dis;
+          setTimeout(() => {
+            mine.asked = true;
+            if (dis !== mine || dialogGiver || teach || mode !== 'play' || playerCombat.dead || questLog.stage(CD.opening.first) !== 'offered') return;
+            if (questActors[CD.opening.giver]) callOver(CD.opening.giver, CD.opening.first);
+          }, 2200);
           saveGame();
         }
       }
     }
-    function spawnRiftHounds() {
-      const O = DIS, H = O.hounds, r = O.rift;
-      const pocket = { level: H.level, members: [], species: H.species, pos: [r[0], r[1], r[2]], r: 10, packState: { alert: true, dart: null, dartUntil: 0 } };
-      for (let k = 0; k < H.count; k++) {
-        const a = k / H.count * Math.PI * 2, x = r[0] + Math.cos(a) * 2.2, z = r[2] + Math.sin(a) * 2.2;
-        const c = wilds.summon(pocket, H.species, [x, 0, z], playerCombat);
-        c.struck = true; c.riftTouched = true; c.name = H.name; c.task = true;
-        dis.hounds.push(c);
+    // ---- round 44 (owner, 2026-12-23: "you have to defend them from the waves from the portal. they help you in the fight
+    // each does 20% of your damage"): Oswin and Lissa beside you (combat.js addHelper), three waves (CD.opening.disaster.waves)
+    const friendActor = (k) => areaPeople.get('event_o40_' + k);
+    function breakWagon() {
+      if (dis.broken) return;
+      dis.broken = true;
+      scene.remove(dis.wagon);
+      wagonTimer = 0; updateWagon(0);
+      disSay('wagon');
+      const w = DIS.wagon.at;
+      sound.smash(); sound.bellow({ x: w[0], y: w[1], z: w[2] });
+      for (let k = 0; k < 3; k++) puff({ x: w[0] + (k - 1) * 0.8, y: w[1] + 0.8, z: w[2] + (k - 1) }, k === 1 ? 'stone' : 'sand', 9, 2.2);
+      shake = Math.max(shake, 0.3);
+      for (const h of DIS.helpers) {
+        const a = friendActor(h.id);
+        if (a) a.ch.applyKnockback(V.norm(V.make(a.ch.position.x - w[0], 0, a.ch.position.z - w[2])), 1.6);
       }
+    }
+    function armFriends() {
+      for (const h of DIS.helpers) {
+        const a = friendActor(h.id);
+        if (!a || a.combatant) continue;
+        a.combatant = cw.addHelper(a.ch, Object.assign({ face: [DIS.rift[0], DIS.rift[2]] }, h));
+        setWeaponVisual(a.vis, h.weapon);
+        dis.helpers.push(a.combatant);
+      }
+    }
+    // they are ordinary people again, where they stand: the ones who give you the opening's quests take their places
+    function standDown() {
+      const at = {};
+      for (const h of DIS.helpers) {
+        const a = friendActor(h.id);
+        if (!a) continue;
+        at[h.id] = [V.copy(a.ch.position), a.ch.facingYaw];
+        if (a.combatant) { cw.dismiss(a.combatant); a.combatant = null; dropPlate(a); }
+        removePerson('event_o40_' + h.id);
+      }
+      dis.people = []; dis.helpers = [];
+      peopleTimer = 0; updatePeople(0);
+      for (const [k, id] of [['oswin', CD.opening.giver], ['lissa', 'o44_lissa']]) {
+        const a = areaPeople.get(id);
+        if (a && at[k]) { a.ch.position = V.copy(at[k][0]); a.ch.facingYaw = at[k][1]; a.prev = V.copy(at[k][0]); }
+      }
+    }
+    // (another game is loaded, or a new one begun, in the middle of it)
+    function dropDisaster() {
+      if (!dis) return;
+      for (const c of dis.hounds) if (cw.combatants.indexOf(c) >= 0) cw.remove(c);
+      if (dis.stage !== 'done') { dis.stage = 'done'; standDown(); }
+      for (const o of dis.props) scene.remove(o);
+      moodBoost = 0;
+      dis = null;
       handleCombatEvents();
+    }
+    function spawnWave(n) {
+      const O = DIS, V0 = O.wave, r = O.rift, list = O.waves[n];
+      dis.wave = n; dis.foes = []; dis.rest = 0;
+      list.forEach(([species, whom], k) => {
+        const a = k / list.length * Math.PI * 2, x = r[0] + Math.cos(a) * 2.2, z = r[2] + Math.sin(a) * 2.2;
+        const friend = dis.helpers.find((h) => h.helper.id === whom && !h.dead);
+        const pocket = { level: V0.level, members: [], species, pos: [r[0], r[1], r[2]], r: 10, packState: { alert: true, dart: null, dartUntil: 0 } };
+        const c = wilds.summon(pocket, species, [x, 0, z], friend || playerCombat);
+        c.struck = true; c.riftTouched = true; c.name = V0.names[species] || c.name; c.task = true;
+        dis.foes.push(c); dis.hounds.push(c);
+        puff({ x, y: c.ch.position.y + 0.8, z }, 'shadow', 6, 1.4);
+      });
+      sound.whoosh({ x: r[0], z: r[2] });
+      if (n > 0) toast(O.say.wave.replace('{n}', n + 1).replace('{of}', O.waves.length));
+      dis.barkAt = cw.time + 1.5;
+      handleCombatEvents();
+    }
+    // the same wave again after a breath (you fell, or both of them did)
+    function againWave() {
+      for (const c of dis.foes) if (cw.combatants.indexOf(c) >= 0) cw.remove(c);
+      dis.foes = [];
+      for (const h of dis.helpers) cw.helperUp(h);
+      dis.rest = DIS.wave.pause; dis.next = dis.wave;
+      handleCombatEvents();
+    }
+    function updateWaves(dt) {
+      const W0 = DIS.wave, me = playerCombat, p = player.position;
+      if (me.dead) { if (dis.foes.length) againWave(); return; }
+      if (dis.rest > 0) { dis.rest -= dt; if (dis.rest <= 0) spawnWave(dis.next); }
+      else {
+        const alive = dis.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0);
+        if (!alive.length) {
+          for (const h of dis.helpers) if (h.dead || h.health < h.maxHealth) cw.helperUp(h);
+          if (dis.wave + 1 >= DIS.waves.length) { dis.stage = 'boss'; dis.t = 0; disSay('boss'); dis.foes = []; handleCombatEvents(); disasterRow(); return; }
+          dis.rest = W0.pause; dis.next = dis.wave + 1;
+          toast(DIS.say.breath);
+          handleCombatEvents();
+        } else {
+          cw.findFight(alive, [me, ...dis.helpers]);
+          for (const c of alive) c.struck = true;
+          const down = dis.helpers.filter((h) => h.dead);
+          if (down.length && down.length === dis.helpers.length) { toast(DIS.say.both); againWave(); }
+          else for (const h of down) {
+            const near = Math.hypot(h.ch.position.x - p.x, h.ch.position.z - p.z) < W0.help_reach;
+            h.helpT = near ? (h.helpT || 0) + dt : 0;
+            if (h.helpT >= W0.help) { h.helpT = 0; cw.helperUp(h, W0.help_share); toast(DIS.say.up.replace('{name}', h.name)); handleCombatEvents(); }
+          }
+        }
+      }
+      if (cw.time > (dis.barkAt || 0)) {
+        dis.barkAt = cw.time + 6 + Math.random() * 4;
+        const up = dis.helpers.filter((h) => !h.dead && h.engaged), h = up[Math.floor(Math.random() * up.length)];
+        if (h) { const L = DIS.barks[h.helper.id]; bubble(h, L[Math.floor(Math.random() * L.length)], h.name, 2.4); }
+      }
+      disasterRow();
+    }
+    // the row at the top of your quests: which wave, and how they are doing
+    function disasterRow() {
+      const r = dis && (dis.stage === 'hounds' || dis.stage === 'boss') ? (dis.stage === 'boss' ? 'Bring down the Riftborn' : `Wave ${dis.wave + 1} of ${DIS.waves.length}`) +
+        dis.helpers.map((h) => ` \u00b7 ${h.name} ${h.dead ? 'down' : Math.max(5, Math.ceil(h.health / h.maxHealth * 20) * 5) + '%'}`).join('') : '';
+      if (dis && r !== dis.row) { dis.row = r; renderTracker(); }
+    }
+    // The broken wagon on the shoulder: there from the moment it breaks, and for good (not in the intro, whose wagon is whole).
+    let wagonTimer = 0, wagonLook = null, wagonBlock = null;
+    function updateWagon(dt) {
+      if (!DIS || (wagonTimer -= dt) > 0) return;
+      wagonTimer = 0.5;
+      const w = DIS.wagon, B0 = w.broken, near = Math.hypot(player.position.x - w.at[0], player.position.z - w.at[2]) < 230;
+      const want = near && !den.active && mode !== 'intro' && !(dis && dis.stage !== 'done' && !dis.broken);
+      if (want && !wagonLook) {
+        wagonLook = new THREE.Group();
+        const body = new THREE.Mesh(roadGeo('wagon_broken'), envMaterial), bits = new THREE.Mesh(roadGeo('wagon_bits'), envMaterial);
+        // (down on the corner nearest you, across the line between the two wheels next to it)
+        body.setRotationFromAxisAngle(new THREE.Vector3(0.691, 0, -0.723), -B0.tilt);
+        body.castShadow = bits.castShadow = true;
+        wagonLook.add(body, bits);
+        wagonLook.position.set(w.at[0], world.groundY(w.at[0], w.at[2]), w.at[2]); wagonLook.rotation.y = w.yaw;
+        scene.add(wagonLook);
+        wagonBlock = world.addBlock({ pos: [w.at[0], wagonLook.position.y + B0.block[1] / 2, w.at[2]], size: B0.block, rot: [0, w.yaw / S.DEG, 0], cam: false });
+      } else if (!want && wagonLook) {
+        scene.remove(wagonLook); wagonLook = null;
+        world.removeBlock(wagonBlock); wagonBlock = null;
+      }
     }
     function disasterBossDown() {
       if (!dis || dis.stage === 'done') return;
@@ -7024,7 +7164,7 @@ varying vec3 vDetailPos;
             const t = e.target;
             hitFx(e);
             weightOf(e);                                     // (round 29: the hit's weight)
-            const cls = e.target === playerCombat ? 'hurt' : (e.kind === 'bleed' || e.kind === 'burn') ? 'dot' : e.crit ? 'crit' : e.kind === 'special' ? 'special' : '';
+            const cls = e.target === playerCombat ? 'hurt' : (e.kind === 'bleed' || e.kind === 'burn') ? 'dot' : t.helper ? 'hurt' : e.source && e.source.helper ? 'ally' : e.crit ? 'crit' : e.kind === 'special' ? 'special' : '';
             floatText(t.ch.position, (e.target === playerCombat ? '−' : '') + e.amount + (e.crit ? '!' : ''), cls, t.ch.def.capsule_height + 0.1);
             if (e.riposte) { floatText(t.ch.position, 'Riposte!', 'crit', t.ch.def.capsule_height + 0.75); hitStop = Math.max(hitStop, 0.09); }      // (round 39)
             if (e.target === playerCombat) sound.hit(false);
@@ -7034,6 +7174,8 @@ varying vec3 vDetailPos;
           }
           case 'heal': floatText(e.who.ch.position, '+' + e.amount, 'heal', 2.1); break;
           case 'aggro': if (e.target === playerCombat) banditBark(e.who, 'aggro'); break;     // (round 14)
+          case 'helper_down': floatText(e.who.ch.position, 'Down!', 'hurt', 1.9); sound.thump(e.who.ch.position); if (dis && dis.stage === 'hounds') toast(DIS.say.down.replace('{name}', e.who.name)); break;    // (round 44)
+          case 'helper_up': puff({ x: e.who.ch.position.x, y: e.who.ch.position.y + 1, z: e.who.ch.position.z }, 'sand', 4, 1); break;
           case 'yield': onYield(e); floatText(e.who.ch.position, 'Gives up', 'note', e.who.ch.def.capsule_height + 0.5); break;
           case 'proc':        // a legendary's extra (2026-10-26); a named weapon's trick (round 18)
             if (e.kind !== 'leech' || e.amount) floatText(e.at, PROC_WORD[e.kind] || 'Burst', 'special', 2.2);
@@ -7818,7 +7960,7 @@ varying vec3 vDetailPos;
       for (const c of cw.combatants) {
         if (c.dead || c.isPlayer || c.isDummy || Math.abs(c.ch.position.x - p.x) > span || Math.abs(c.ch.position.z - p.z) > span) continue;
         const boss = !!(c.profile && c.profile.boss);
-        const fill = c.state === 'hostile' ? '#ff5b4a' : c.wild ? '#e9dfc6' : '#f2b64e';
+        const fill = c.helper ? '#7fdc8f' : c.state === 'hostile' ? '#ff5b4a' : c.wild ? '#e9dfc6' : '#f2b64e';
         dot(c.ch.position.x, c.ch.position.z, boss ? 5.5 : c.wild ? 3 : 3.6, fill);
       }
       ctx.font = '700 17px "Marcellus SC", Georgia, serif';
@@ -10470,6 +10612,7 @@ varying vec3 vDetailPos;
     // Put a game into the world: a slot's, or a fresh one (saves.js fresh()).
     function applyGame(data) {
       labReal = null;
+      dropDisaster();                                       // (round 44)
       if (trial) leaveTrial(true, true);                    // (round 36: out of a trial, and any quest under way, first)
       if (task) endTask(true);
       const TS = data.trials || {};
@@ -11531,7 +11674,12 @@ varying vec3 vDetailPos;
       saves.setLast(activeSlot);
       if (O) showOpening(O, () => {
         toast(`${name} the ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
-        setTimeout(() => { if (questActors[O.giver] && questLog.stage(O.first) === 'offered') openDialog(O.giver, null, O.first); }, 900);
+        // (round 44: a slow phone may take a moment to put him there: try again a few times)
+        const ask = (n) => setTimeout(() => {
+          if (questLog.stage(O.first) !== 'offered' || dialogGiver || mode !== 'play') return;
+          if (questActors[O.giver]) callOver(O.giver, O.first); else if (n > 0) ask(n - 1);
+        }, n === 12 ? 900 : 400);
+        ask(12);
       });
       else toast(`${name} sets out as a ${P ? P.name : 'wanderer'}. The game saves itself as you play (slot ${ROMAN[activeSlot]}).`);
     }
@@ -12668,7 +12816,7 @@ varying vec3 vDetailPos;
       logEvent('event', `${ev.kind} at ${Math.round(ev.x)}, ${Math.round(ev.z)} (${ev.area}, level ${L})`);
     }
     const roadGeos = {};
-    const roadGeo = (k) => roadGeos[k] || (roadGeos[k] = shapeGeo(k === 'wagon' ? BU.wagonShape() : BU.boardShape(3)));
+    const roadGeo = (k) => roadGeos[k] || (roadGeos[k] = shapeGeo(k === 'wagon' ? BU.wagonShape() : k === 'wagon_broken' ? BU.wagonShape(true) : k === 'wagon_bits' ? BU.wagonBits() : BU.boardShape(3)));
     function eventPerson(id, base, pos, yaw, wear) {
       if (areaPeople.has(id)) removePerson(id);
       addPerson({ id, role: 'event', place: null, base, skin: Math.floor(cw.random() * 3), wear, pos, yaw });
@@ -12686,6 +12834,7 @@ varying vec3 vDetailPos;
     }
     // what they say as you come by
     const EVENT_LINES = {
+      o44_lissa: { always: ['He says it doesn\'t hurt. It hurts.', 'What were they? Did you see their eyes?', 'I hit one. I really hit one.', 'I keep listening for that humming.'] },     // (round 44)
       event_merchant: { live: ['Help! They\u2019re taking everything!', 'Bandits! Please, drive them off!', 'My wagon! Somebody help!'],
         won: ['Thank you, friend. Take what\u2019s in the chest.', 'I\u2019d have lost it all without you.', 'Safe roads to you. Safer than mine, I hope.'] },
       event_runner: { live: ['Beasts! Right behind me!', 'Help! I can\u2019t outrun them!', 'Run! No, wait, help me!'],
@@ -12693,7 +12842,7 @@ varying vec3 vDetailPos;
     };
     function eventLine(id) {
       const E = roadEvent, L = EVENT_LINES[id];
-      const set = E && L && (E.state === 'won' ? L.won : E.state === 'live' ? L.live : null);
+      const set = E && L && (E.state === 'won' ? L.won : E.state === 'live' ? L.live : null) || (L && L.always);
       return set ? set[Math.floor(cw.random() * set.length)] : null;
     }
     // Round 38 (owner, 2026-12-08: "rift portals look bad glitchy"): the rift, drawn anew. The old one was three flat
@@ -13775,10 +13924,14 @@ varying vec3 vDetailPos;
         // round 40: the disaster (on for a new game: `disaster40`), the world's mood, the rifts, the towns
         disaster40: (on) => { disasterOn = !!on; return disasterOn; },
         dis40: () => dis ? { stage: dis.stage, t: +dis.t.toFixed(1), rocks: dis.rocks.length, hounds: dis.hounds.filter((c) => !c.dead).length, houndsAll: dis.hounds.length,
-          rift: !!dis.rift, wagon: !!(dis.wagon && dis.wagon.parent), people: dis.people.length, boss: (() => { const sp = worldBosses.at(DIS.boss); return sp && sp.fight ? { state: sp.fight.boss.state, dead: sp.fight.boss.dead, phase: sp.fight.phase } : null; })(),
+          rift: !!dis.rift, wagon: !!(dis.wagon && dis.wagon.parent), people: dis.people.length, broken: dis.broken, wave: dis.wave, foes: dis.foes.filter((c) => !c.dead && cw.combatants.indexOf(c) >= 0).map((c) => ({ id: c.id, on: c.target === playerCombat ? 'you' : c.target && c.target.helper ? c.target.helper.id : null })),
+          helpers: dis.helpers.map((h) => ({ id: h.helper.id, hp: h.health, max: h.maxHealth, down: h.dead, engaged: h.engaged, blow: +h.attack().damage.toFixed(1), at: [+h.ch.position.x.toFixed(1), +h.ch.position.z.toFixed(1)] })), row: dis.row, boss: (() => { const sp = worldBosses.at(DIS.boss); return sp && sp.fight ? { state: sp.fight.boss.state, dead: sp.fight.boss.dead, phase: sp.fight.phase } : null; })(),
           shake: +tremorLeft.toFixed(1), beacon: questLog.stage('o25_1'), flag: story.flags.has('disaster:done'), auras: auras.size,
           up: (() => { const r = landRespawn(player.position); return [Math.round(r.x), Math.round(r.z)]; })() } : null,
         killDis40: () => { if (!dis) return 0; let n = 0; for (const c of dis.hounds) if (!c.dead) { cw.kill(c, playerCombat); n++; } const sp = worldBosses.at(DIS.boss); if (dis.stage === 'boss' && sp && sp.fight && !sp.fight.boss.dead) { cw.kill(sp.fight.boss, playerCombat); n++; } handleCombatEvents(); return n; },
+        bossHp44: () => { const sp = DIS && worldBosses.at(DIS.boss); return sp && sp.fight ? sp.fight.boss.health : null; },
+        hurt44: (id, n) => { const h = dis && dis.helpers.find((x) => x.helper.id === id); if (h) { cw.dealDamage(dis.foes.find((c) => !c.dead) || playerCombat, h, n, { roll: false }); handleCombatEvents(); } return !!h; },
+        wagon44: () => ({ broken: !!wagonLook, block: !!wagonBlock, people: ['o25_oswin', 'o44_lissa', 'event_o40_oswin', 'event_o40_lissa'].filter((id) => areaPeople.has(id)) }),
         mood40: (dread, hope) => { if (typeof dread === 'number') { moodOverride = { dread, hope: hope || 0 }; moodClock = 0; } else if (dread === null) { moodOverride = null; moodClock = 0; }
           return { dread: +moodShown.dread.toFixed(2), hope: +moodShown.hope.toFixed(2), target: moodNow, ash: ash.visible, fogFar: Math.round(scene.fog.far), sun: +sunMood.toFixed(2),
             fog: scene.fog.color.toArray().map((v) => +v.toFixed(2)), sky: sky.material.color.toArray().map((v) => +v.toFixed(2)) }; },
@@ -13853,7 +14006,7 @@ varying vec3 vDetailPos;
         fall39: () => lastFall,
         gate39: (on) => { unlockGate = !!on; return unlockGate; },
         unlocked39: () => Object.fromEntries(UNLOCKS.map((u) => [u.id, unlocked(u.id)])),
-        unlocksAt39: (level) => { unlocksAt(level); if (unlockQueue.length) { clearTimeout(unlockTimer); showUnlock(); } return { shown: !$('unlock').hidden, title: $('unlock-title').textContent, next: $('unlock-next').textContent }; },
+        unlocksAt39: (level) => { unlocksAt(level); if (unlockQueue.length) { clearTimeout(unlockTimer); showUnlock(true); } return { shown: !$('unlock').hidden, title: $('unlock-title').textContent, next: $('unlock-next').textContent }; },
         lab39: () => ({ lab: LAB, tabs: [...document.querySelectorAll('#settings .tabs .pick')].filter((b) => b.offsetParent !== null).map((b) => b.textContent) }),
         coins39: (n) => { if (typeof n === 'number') { inventory.coins = n; afterInventory(); } return inventory.coins; },
         // (a check's player: hit for next to nothing, so a level-55 lord's moves can be watched at level 1)
@@ -14028,7 +14181,7 @@ varying vec3 vDetailPos;
       guard('mood', () => updateMood(dt));                  // (round 40: the world's look, the rifts, the towns, the disaster)
       guard('scars', () => updateScars(fdt));
       guard('towns', () => updateTowns(fdt));
-      guard('disaster', () => updateDisaster(fdt));
+      guard('disaster', () => { updateDisaster(fdt); updateWagon(fdt); });
       guard('auras', () => updateAuras());
       guard('boss moves', () => updateLooks38(fdt));
       guard('parry', () => updateParry38(fdt));

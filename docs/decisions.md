@@ -6,6 +6,14 @@ docs (each names the owner's request and what was decided).
 
 ---
 
+## 2026-12-23 — The opening: defend Oswin and Lissa, who fight beside you (round 44)
+- **Why:** owner (2026-12-23): "break the cariage not destroy it and not kill the first quest guy ... defend them from the waves
+  from the portal. they help you in the fight each does 20% of your damage. boss has 20% less hp".
+- **Decided:** three waves (2, 3, 4), some after them; a helper's damage is a fifth of what you do striking steadily; they are
+  knocked down, not killed, and a lost wave starts again; the opening quests now start on the shoulder by the broken wagon.
+- **Alternatives:** copying a fifth of each blow you land (they would stand idle whenever you do); losing for good if one falls
+  (too hard for a first fight).
+
 ## 2026-12-22 — A painted look over everything, at Soft (round 43)
 - **Why:** owner (2026-12-22), with a clip: "can we use a shader like this in the whole game ... make it light on the phone";
   after the sample: "lets use soft".

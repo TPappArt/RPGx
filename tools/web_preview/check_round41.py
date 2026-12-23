@@ -93,6 +93,9 @@ async def opening(page, mode, touch):
     check(gone is None and tb > ta, f"{mode}: {'DASH' if touch else 'moving'} goes on: time moves again ({ta}, {tb})")
     # the Riftborn's first blow: time stops: parry it
     await until(page, "(() => { const d = window.__rpgx.dis40(); return d && d.stage === 'hounds' ? d : null; })()", 60, 300)
+    for n in (1, 2):                                     # (round 44: three waves)
+        await R("window.__rpgx.killDis40()")
+        await until(page, f"(() => {{ const d = window.__rpgx.dis40(); if (d && d.wave === {n} && d.foes.length) return d; return null; }})()", 90, 200)
     await R("window.__rpgx.killDis40()")
     t = None
     for _ in range(3):
@@ -112,6 +115,10 @@ async def opening(page, mode, touch):
     # a new thing opens: time stops, the card and the hammer button in colour; Got it
     await R("window.__rpgx.setLevel(6)"); await R("window.__rpgx.unlocksAt39(6)")
     t = await until(page, FROZEN, 10, 150)
+    if t and t['id'] == 'unlock_gather':                 # (round 44: the waves took you to level 2: that card waited its turn)
+        await R("document.getElementById('unlock-ok').click()"); await page.wait_for_timeout(700)
+        await R("window.__rpgx.unlocksAt39(6)")            # (the next one waits for the fight's end by itself)
+        t = await until(page, "(() => { const t = window.__rpgx.teachNow41(); return t && t.id === 'unlock_build' ? t : null; })()", 12, 150)
     hole = t and t['holes'] and t['holes'][0]
     btn = await R("(() => { const r = document.getElementById('build-btn').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return [r.left - a.left + r.width / 2, r.top - a.top + r.height / 2]; })()")
     check(bool(t) and t['id'] == 'unlock_build' and t['card'] == 'unlock' and t['title'] == 'Building' and hole and abs(hole[0] - btn[0]) < 4 and abs(hole[1] - btn[1]) < 4,

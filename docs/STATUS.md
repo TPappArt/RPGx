@@ -469,6 +469,15 @@ Owner (2026-12-07): "more buildimg stuff. use copper and iron too for additional
   workshop here, A fenced yard here (both free, in front of you). Tests `tests/round37.js`, `check_round37.py`. The app
   is version 42.
 
+## Round 44 (2026-12-23): the opening is a fight for Oswin and Lissa
+Owner: "break the cariage not destroy it and not kill the first quest guy ... defend them from the waves from the portal. they
+help you in the fight each does 20% of your damage. boss has 20% less hp".
+- The boulder breaks the wagon where it stands. Three waves (2, 3, 4) come out of the rift for all three of you; Oswin (axe) and
+  Lissa (bow) fight beside you, each doing 20% of your damage. Knocked down, never killed: stand close to help them up.
+- The Riftborn has a fifth less health. Then Oswin, by the broken wagon, gives the beacon and, last, Lissa's walk to the camp.
+- `combat.js` has helpers now (`addHelper`, `dismiss`), ready for allies elsewhere.
+- Tests: `tests/round44.js`, `check_round44.py`.
+
 ## Round 43 (2026-12-22): the painted look
 - Brush strokes in the light on everything, violet and sea green edges: `paint.js`, inside the shader each surface already
   uses, one texture read per pixel. Strength Soft (the owner's choice). Settings → Game → Picture turns it off.
@@ -642,7 +651,7 @@ the same time".
 - Content scripts in `tools/web_preview/content/` write data into the JSON files (run with `node`); order if all are run:
   `round23.js`, `round24.js`, `villages24.js`, `castles24.js`, `dungeons24.js`, `opening25.js`, `capitals26.js`,
   `ancients26.js`, `bestiary26.js`, `story26.js`, `looks27.js`, `stones28.js`, `water30.js`, `loop30.js`, `r31.js`, `r32.js` (its quests' words in `social32.js`), `r33.js` (helpers in `placing.js`), `r34.js`, `music35.js` (the music), `r36.js` (Rift Trials, the new quest kinds), `r37.js` (copper and iron building; after `r31.js`), `r38.js` (the bosses' kits, the meals' words; after `round23.js` and `castles24.js`), `r39.js` (the parry, falls, unlocks), `r40.js` (the disaster start, the rifts, the mood; after `opening25.js`,
-  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`; then
+  `round23.js`, `castles24.js`, `r36.js`), `r41.js` (the intro, the narrator, the teach moments; after `r40.js`), `r42.js` (strikes, guard, clues, leaders, deals; after `r41.js`), `r44.js` (the opening's waves, helpers and texts; it also changes `data/world.json`; after `r42.js`; then
   `art/make_voice41.py` for the narrator's voice); then
   `python3 tools/web_preview/art/make_map30.py` (the map's picture, after `water30.js`) and `art/make_route30.py` (the
   loading screen's story road and levels, after `loop30.js`). Tests in
@@ -653,6 +662,7 @@ the same time".
 - The published page: https://claude.ai/artifact/Er1zvfbYDT4rABuajUEtNP
 
 ## Next up
+0. Owner playtest of round 44: are the three waves the right length and danger for a new player, and is it clear who needs help?
 0. Owner playtest of round 43: is the painted look right in dungeons and fights, and does the phone stay as smooth and cool?
 0. Owner playtest of round 42: do the people and the UI look like the Wakelanders board? In a fight press ATTACK (click) in
    threes and break a guard; take a bounty and beat its leader, then "Send word"; is anything too small on the phone?

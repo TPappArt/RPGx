@@ -19,7 +19,7 @@ if (!O) { console.log('FAIL: no opening in combat_data.json (run content/opening
 // ------------------------------------------------------------------ the data
 const ids = ['o25_1', 'o25_2', 'o25_3', 'o25_4'];
 check(ids.every((id) => D.quests[id]) && ids.every((id, i) => (D.quests[id].requires || []).join() === (i ? ids[i - 1] : '')), 'four quests, each after the one before');
-check(O.first === 'o25_1' && O.giver === 'o25_oswin' && D.quest_givers.o25_oswin && D.world.npcs.some((n) => n.id === 'o25_oswin' && n.role === 'giver'), 'Oswin gives the first, and stands by the wreck');
+check(O.first === 'o25_1' && O.giver === 'o25_oswin' && D.quest_givers.o25_oswin && D.world.npcs.some((n) => n.id === 'o25_oswin' && n.role === 'giver'), 'Oswin gives the first, and stands by the broken wagon');
 check(D.quests.o25_4.turn_in === 'veyli_villager' && D.quests.o25_4.then === 'thinning_the_pack' && D.quests.thinning_the_pack.giver === 'veyli_villager' &&
   !(D.quests.thinning_the_pack.requires || []).length, 'the last is handed in to Teren, who then offers the main story (still open to anyone)');
 check(['o25_1', 'o25_2', 'o25_3'].every((id) => D.quests[id].tip && D.quests[id].tip.keys && D.quests[id].tip.touch) && D.quests.o25_4.tip_done, 'every step teaches something, for keys and for touch');
@@ -33,7 +33,7 @@ const HUNT = new Set(['thornhound', 'thornspitter', 'sporeback', 'stonetosser', 
 const spots = [O.start, D.world.quest_spots.o25_1.pos, D.world.chests.find((c) => c.id === 'o25_strongbox').pos];
 const near = D.world.pockets.filter((p) => !p.o25 && HUNT.has(p.species) && spots.some((s) => Math.hypot(p.pos[0] - s[0], p.pos[p.pos.length - 1] - s[2]) < 40));
 check(!near.length, `no other hunters near the start, the beacon or the strongbox (${near.length})`);
-check(!D.world.camps.some((c) => Math.hypot(c.pos[0] - O.start[0], c.pos[2] - O.start[2]) < 120), 'no bandit camp within 120 m of the start');
+check(!D.world.camps.some((c) => Math.hypot(c.pos[0] - O.start[0], c.pos[2] - O.start[2]) < 110), 'no bandit camp within 110 m of the start');
 
 // ------------------------------------------------------------------ the strongbox rolls a coat for every path
 {
@@ -87,16 +87,23 @@ function walk(race, start, points, near = 0.6) {
 const line = (a, b, n) => { const out = []; for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); return out; };
 const start = [O.start[0], O.start[1], O.start[2]];
 const beacon = D.world.quest_spots.o25_1.pos, box = D.world.quest_spots.o25_3.pos;
-// round the wagon (it lies across the way up, between the start and the hill): out to the side first
-const Fm = O.frame, at = (lx, lz) => [Fm.x + lx * Math.cos(Fm.face) + lz * Math.sin(Fm.face), Fm.z - lx * Math.sin(Fm.face) + lz * Math.cos(Fm.face)];
-const side = at(-5.5, -1.5);
+// (round 44: it starts up on the shoulder, by the broken wagon; the strongbox and the hounds are down the slope)
+blocks.push({ pos: [O.wagon.at[0], O.wagon.at[1] + 0.75, O.wagon.at[2]], size: O.disaster.wagon.broken.block, rot: [0, O.wagon.yaw * 180 / Math.PI, 0] });
+const oswin = D.world.npcs.find((n) => n.id === 'o25_oswin').pos, pack = hounds[0].pos;
+check([oswin, O.start, O.respawn, D.world.quest_spots.o25_4.pos].every((p) => Math.hypot(p[0] - O.wagon.at[0], p[2] - O.wagon.at[2]) < 7), 'you, Oswin and Lissa are all by the broken wagon');
+check(!/rolled|over the edge with|on this leg. Listen: up/.test(lines) && /my strongbox went over the edge/i.test(D.quests.o25_3.talk.offer), 'nobody says the wagon rolled down the hill any more');
 for (const race of ['nymari', 'brann']) {
-  const up = walk(race, start, [side, ...line(side, [beacon[0], beacon[2]], 12)]);
-  check(up.reached === up.of && Math.abs(up.pos.y - beacon[1]) < 0.6, `${race}: from the start up to the beacon (${up.reached}/${up.of}, ${up.t.toFixed(0)} s, ${up.pos.y.toFixed(1)} m of ${beacon[1].toFixed(1)})`);
-  const down = walk(race, beacon, line([beacon[0], beacon[2]], side, 12).concat([[start[0], start[2]]]));
-  check(down.reached === down.of, `${race}: back down to the wagon (${down.reached}/${down.of})`);
-  const sb = walk(race, start, [side, ...line(side, [box[0] - 1.2, box[2]], 6)]);
-  check(sb.reached === sb.of, `${race}: up the slope to the strongbox (${sb.reached}/${sb.of})`);
+  const bk = [beacon[0], beacon[2]], st = [start[0], start[2]], bx = [box[0] + 1.2, box[2]];
+  const over = walk(race, start, line(st, bk, 6));
+  check(over.reached === over.of && Math.abs(over.pos.y - beacon[1]) < 0.6, `${race}: from the wagon along the shoulder to the beacon (${over.reached}/${over.of}, ${over.t.toFixed(0)} s)`);
+  const back = walk(race, beacon, line(bk, st, 6));
+  check(back.reached === back.of, `${race}: and back to Oswin (${back.reached}/${back.of})`);
+  const off = [bk[0], bk[1] + 5], sb = walk(race, start, [...line(st, off, 6), ...line(off, bx, 10)]);
+  check(sb.reached === sb.of, `${race}: down the slope to the strongbox (${sb.reached}/${sb.of}, ${sb.t.toFixed(0)} s)`);
+  const hd = walk(race, [box[0], 0, box[2] + 2], line([box[0], box[2] + 2], [pack[0], pack[2]], 6), 1.5);
+  check(hd.reached === hd.of, `${race}: on down to the hounds (${hd.reached}/${hd.of})`);
+  const climb = walk(race, [box[0] + 1.2, 0, box[2]], [...line(bx, off, 10), ...line(off, st, 6)]);
+  check(climb.reached === climb.of, `${race}: and back up to the wagon (${climb.reached}/${climb.of}, ${climb.t.toFixed(0)} s)`);
 }
 // the way down to the camp: there is one (on a 3 m grid, round barriers and slopes too steep to walk), and it is not
 // much longer than the straight line

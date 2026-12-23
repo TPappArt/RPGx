@@ -136,7 +136,7 @@
     // Round 42: the guard. Every foe has one (combat_data.json "guard": an ordinary one, an elite, a boss); blows wear it
     // down, it comes back when you leave off. Broken: an ordinary foe reels and can be executed; an elite or a boss
     // stands open for a while and takes more from everything.
-    guardMax() { const G = DATA.guard; return !G || this.isPlayer || this.isDummy ? 0 : this.boss || this.bossFight ? G.boss : this.elite ? G.elite : G.foe; }
+    guardMax() { const G = DATA.guard; return !G || this.isPlayer || this.isDummy || this.helper ? 0 : this.boss || this.bossFight ? G.boss : this.elite ? G.elite : G.foe; }
     broken(now = this.cw.time) { return !this.dead && (this.brokenUntil || 0) > now; }
     // Round 42 (owner: "fix the combat loop"): the player's own swing, asked for now: 'ok', 'queued' (comes as this one
     // ends, or once you are in reach), 'busy', 'blocked' or 'none' (nobody to hit). Three in time make a combo: the third
@@ -231,6 +231,7 @@
           projectile: w.projectile ? { kind: w.projectile.kind, speed: w.projectile.speed, homing: true } : null,
         };
       }
+      if (this.helper) return this.cw.helperBlow(this);
       const a = this.profile.attack;
       if (!a) return null;
       const ranged = this.behaviour === 'ranged' || !!a.ranged;              // (round 21: the ranged beasts)
@@ -437,7 +438,7 @@
         if (this.useAbility(this.queuedSlot || 0) === 'ok') return;
       }
       if (this.isPlayer && this.strikeUntil > now && this._strikeNow()) return;             // (round 42)
-      const fighting = this.isPlayer ? this.engaged : this.state === 'hostile';
+      const fighting = this.isPlayer || this.helper ? this.engaged : this.state === 'hostile';
       if (!fighting || !this.target || this.target.hidden) return;
       if (this.isPlayer && this.target.staggered(now)) return;          // (round 29: a reeling foe waits for its finisher)
       const atk = this.attack();
@@ -816,6 +817,50 @@
       this.events.push({ type: 'despawn', ch: c.ch, who: c });
     }
 
+    // Round 44 (owner, 2026-12-23: "they help you in the fight each does 20% of your damage"): someone who fights beside you.
+    // `ch` is a person already in the world; `spec`: name, weapon, health, share (of your damage), post [x, z] (where they
+    // stand and how far (`roam`) they go from it), every (s between blows). At 0 health they are knocked down, not killed
+    // ('helper_down'); helperUp() gets them on their feet. dismiss() makes them an ordinary person again.
+    addHelper(ch, spec) {
+      const c = this.add(ch, { id: spec.id, name: spec.name, faction: 'player', behaviour: 'helper', max_health: spec.health, weapon: spec.weapon });
+      c.helper = spec; c.state = 'helping'; c.autoTarget = false;
+      c.oldController = ch.controller;
+      ch.controller = new HelperController();
+      return c;
+    }
+    helpers() { return this.combatants.filter((c) => c.helper); }
+    helperUp(c, share = 1) {
+      c.dead = false; c.health = Math.max(1, Math.round(c.maxHealth * share)); c.statuses = []; c.stunLeft = 0; c.action = null; c.upAt = this.time;
+      this.events.push({ type: 'helper_up', who: c });
+    }
+    dismiss(c) {
+      const i = this.combatants.indexOf(c);
+      if (i >= 0) this.combatants.splice(i, 1);
+      c.ch.controller = c.oldController; c.ch.combat = null; c.dead = false;
+      for (const o of this.combatants) if (o.target === c) o.target = null;
+    }
+    // A helper's blow: `share` of what you do in the same time, striking steadily with what you hold (all three blows of
+    // the combo), whatever your weapon, level and gear.
+    helperBlow(c) {
+      const p = this.player, base = p.attack(), K = DATA.combo, w = c.weapon(), every = c.helper.every || w.interval;
+      const mean = K ? K.damage.reduce((s, v) => s + v, 0) / K.damage.length : 1, pace = K ? base.interval * (2 * K.rate + 1.1) / 3 : base.interval;
+      return {
+        damage: base.damage * mean / pace * every * c.helper.share, interval: every, reach: w.kind === 'melee' ? w.reach + 0.3 : 16, windup: 0.35, kind: w.kind, style: w.style,
+        projectile: w.projectile ? { kind: w.projectile.kind, speed: w.projectile.speed, homing: true } : null,
+      };
+    }
+    // Foes with nobody to fight (the one they were after is down) turn on the nearest of `sides`.
+    findFight(foes, sides) {
+      const up = sides.filter((s) => s && !s.dead);
+      if (!up.length) return;
+      for (const f of foes) {
+        if (f.dead || this.combatants.indexOf(f) < 0) continue;
+        if (f.state === 'hostile' && f.target && !f.target.dead && this.combatants.indexOf(f.target) >= 0) continue;
+        const t = up.reduce((a, b) => (flatDist(a.ch.position, f.ch.position) <= flatDist(b.ch.position, f.ch.position) ? a : b));
+        this.becomeHostile(f, t);
+      }
+    }
+
     // Create an enemy or dummy from combat_data.json.
     spawn(id, pos, opts = {}) {
       const e = DATA.enemies[id];
@@ -977,6 +1022,7 @@
         tgt.dps.total += amount;
         tgt.dps.last = now;
       }
+      if (src && src.isPlayer && tgt.target && tgt.target.helper && tgt.state === 'hostile') tgt.target = src;      // (round 44: hit one that is after a friend, and it comes for you)
       if (src && src !== tgt && src.isPlayer) tgt.provokedAt = now;       // (round 31: you hit it: even a passive one fights back)
       this.events.push({ type: 'damage', target: tgt, source: src, amount, crit, kind: opts.kind || 'hit', basic: !!opts.basic, riposte: !!opts.riposte });
       // round 21: the talents' lifesteal (a share of every hit you deal heals you; not bleeding or burning)
@@ -1032,6 +1078,7 @@
     // Being hit starts the fight: the victim turns on the attacker and its group joins in.
     // (round 31: a passive one too, and its herd with it: a hit is what provokes them; see becomeHostile)
     provoke(victim, attacker) {
+      if (victim.helper) return;                                   // (round 44: a helper picks its own foes)
       if (victim.isPlayer) {
         victim.defendPaused = false;      // being hit always switches self-defence back on
         victim.defend();
@@ -1102,6 +1149,7 @@
       c.statuses = [];
       c.stunLeft = 0;
       c.ch.setMoveInput(V.make(), false);
+      if (c.helper) { c.engaged = false; c.target = null; this.events.push({ type: 'helper_down', who: c, by: killer }); return; }   // (round 44: knocked down, never killed)
       this.events.push({ type: 'death', who: c, killer });
     }
 
@@ -1507,6 +1555,35 @@
     }
   }
 
+  // Round 44: someone fighting beside you. Whoever is after them first, then whoever is after the other friend, then the one
+  // you fight, then the nearest; never far from their post; an archer keeps out of reach. Nobody left: back to the post.
+  class HelperController {
+    updateIntent(ch) {
+      const c = ch.combat, stop = () => ch.setMoveInput(V.make(), false);
+      if (!c || !c.helper || c.dead) { stop(); return; }
+      const cw = c.cw, H = c.helper, post = V.make(H.post[0], 0, H.post[1]), roam = H.roam || 8, atk = c.attack();
+      const foes = cw.enemiesOf(c).filter((e) => e.state === 'hostile' && !e.isDummy && flatDist(e.ch.position, post) < roam + atk.reach + 1);
+      const rank = (e) => (e.target === c ? 0 : e.target && e.target.helper ? 6 : e === cw.player.target ? 9 : 14) + flatDist(e.ch.position, ch.position) + (e === c.target ? -2 : 0);
+      const t = foes.length ? foes.reduce((a, b) => (rank(a) <= rank(b) ? a : b)) : null;
+      c.target = t; c.engaged = !!t;
+      const home = flat(V.sub(post, ch.position)), away = V.len(home);
+      if (!t) {
+        if (away > 0.7) ch.setMoveInput(V.norm(home), false);
+        else { stop(); if (H.face) ch.setFaceDirection(V.make(H.face[0] - ch.position.x, 0, H.face[1] - ch.position.z)); }
+        return;
+      }
+      const to = flat(V.sub(t.ch.position, ch.position)), gap = edgeDist(ch, t.ch);
+      let move = V.make();
+      if (atk.kind === 'melee') { if (gap > atk.reach * 0.8 && flatDist(t.ch.position, post) < roam + 1) move = V.norm(to); }
+      else if (gap < 3 && away < roam) move = V.scale(V.norm(to), -1);
+      else if (gap > atk.reach || !cw.lineOfSight(ch, t.ch)) move = V.norm(to);
+      if (away > roam && V.dot(move, home) < 0) move = V.make();
+      if (c.action) move = V.make();
+      ch.setMoveInput(move, false);
+      if (V.len(move) < 0.01) ch.setFaceDirection(to);
+    }
+  }
+
   // Player movement with combat: walks into range of the target when you are not steering.
   // `input` is the direction from the keys/stick/touch (already camera-relative).
   function playerMove(c, input) {
@@ -1773,6 +1850,7 @@
   }
 
   const api = {
+    HelperController,
     DATA, Combatant, CombatWorld, EnemyController, ArenaChallenge, EnemyCamp, placeTrainingYard, playerMove,
     edgeDist, flatDist, chest, mulberry32, levelPower, levelHealth, makeElite, makeChief,
   };

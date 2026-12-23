@@ -76,13 +76,13 @@ async def parry_checks(page, mode, touch):
     how = "document.querySelector('#touch .tbtn.parry').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 })); document.querySelector('#touch .tbtn.parry').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 }));" if touch \
         else "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE', key: 'e', bubbles: true }));"
     got = 0
-    for _ in range(4):
+    for _ in range(12):                                   # (a slow machine sees few frames)
         seen = await R("""new Promise((res) => { const t0 = performance.now(); const tick = () => { const s = window.__rpgx.parried39();
           if (s.stars > 0) { %s res(true); } else if (performance.now() - t0 > 9000) res(false); else requestAnimationFrame(tick); }; tick(); })""" % how)
         await page.wait_for_timeout(450)
         s = await R("window.__rpgx.parried39()")
         if s['parries'] > got: got = s['parries']
-        if got >= 2: break
+        if got >= 1: break
         await page.wait_for_timeout(500)
     check(got >= 1, f"{mode}: a gold star over a foe about to hit; {'PARRY' if touch else 'E'} pressed as it shows parries ({got} parries)")
     if mode == 'desk': await page.screenshot(path=str(OUT / f'{mode}_parry.png'))
